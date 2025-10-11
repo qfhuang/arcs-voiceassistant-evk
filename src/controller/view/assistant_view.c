@@ -256,9 +256,8 @@ int change_info_page(void)
 
     workqueue_submit(view_handler->view->workq,
         EBUS_MESSAGE_PUB_BY_WORK_DECLARE(LISAUI_EBUS_CH_EVENT_U2M_PAGE_INFO_TOGGLE), NULL, 0);
-        // assist_controller_trigger_event(CONTROLLER_EVENT_OPT_ENTER_BLE_CONFIG, NULL, 0);
-    extern void play_enter_ble_config(void);
-    play_enter_ble_config();
+    void enter_ble_config(void);
+    enter_ble_config();
     return 0;
 }
 
