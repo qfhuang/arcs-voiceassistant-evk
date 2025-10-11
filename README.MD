@@ -107,6 +107,13 @@ adb push build/aiui.bin /RAW/NAND/600000
 ```bash
 adb shell reboot hard
 ```
-K1:点击唤醒
-K2:点击调出配置二维码
-K3:长按恢复出厂设置
+####工具获取路径：
+linux：
+https://listenai-firmware-delivery.oss-cn-beijing.aliyuncs.com/ARCS/tools/arcs_burn/cskburn
+windows:
+https://listenai-firmware-delivery.oss-cn-beijing.aliyuncs.com/ARCS/tools/arcs_burn/cskburn.exe
+
+### 按键功能
+* K1:点击唤醒
+* K2:点击调出配置二维码
+* K3:长按恢复出厂设置

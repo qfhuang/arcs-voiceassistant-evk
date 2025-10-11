@@ -46,6 +46,7 @@
 #include "lsfs.h"
 void shunt_down(void);
 
+#include "listen_volume.h"
 #include "led.h"
 #include "assistant_controller.h"
 
@@ -76,7 +77,7 @@ void shunt_down(void);
     printf("  - wifi-list delete: %s\n", ret4 == 0 ? "Success" : "Failed");
     
     // Add any additional reset operations here
-    
+    listen_set_volume(70);
     printf("=== Factory Reset Completed ===\n\n");
 }
 
