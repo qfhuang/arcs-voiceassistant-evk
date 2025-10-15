@@ -42,7 +42,7 @@ void led_red_control(bool state)
     uint32_t pin_value = !state;  // LED is active low
     
     /* Red LED is connected to GPIOB pin 9, low level to turn on */
-    GPIO_PinWrite(GPIOB(), pin_mask, pin_value);
+    GPIO_PinWrite(GPIOB(), pin_mask, !pin_value);
 }
 
 /**
@@ -54,7 +54,7 @@ void led_green_control(bool state)
     uint32_t pin_mask = 0x01 << 1;
     uint32_t pin_value = !state;  // LED is active low
     
-    GPIO_PinWrite(GPIOB(), pin_mask, pin_value);
+    GPIO_PinWrite(GPIOB(), pin_mask, !pin_value);
 }
 
 /* Concrete hardware hooks using RGB helpers */

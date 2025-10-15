@@ -18,6 +18,7 @@
 #include "lisaui_log.h"
 #include "lisaui_user_data.h"
 #include "lisa_display.h"
+#include "wifi_manager/wifi_manager.h"
 
 #include "../group_launcher.h"
 
@@ -28,6 +29,7 @@ static bool g_info_page_active = false;
 
 // 函数声明
 static void auto_return_timer_cb(lv_timer_t *timer);
+static void wifi_check_timer_cb(lv_timer_t *timer);
 bool is_info_page_active(void);
 void set_info_page_active(bool active);
 
@@ -36,6 +38,7 @@ typedef struct {
     lv_obj_t *label;
     lv_obj_t *g_ble_qr_img;
     lv_timer_t *auto_return_timer;
+    lv_timer_t *wifi_check_timer;
     ebus_chn_t *ebus_ch_base_event;
 } page_view_t;
 
@@ -93,6 +96,7 @@ static lisaui_page_t *create(lisaui_page_t *page)
 
     // 初始化定时器为NULL
     view->auto_return_timer = NULL;
+    view->wifi_check_timer = NULL;
     
     view->ebus_ch_base_event = ebus_chn_bind(LISAUI_EBUS_NAME, LISAUI_EBUS_CH_BASE_EVENT_NAME);
     if (view->ebus_ch_base_event != NULL) {
@@ -121,6 +125,10 @@ static lisaui_err_t destroy(lisaui_page_t *page)
             lv_timer_del(view->auto_return_timer);
             view->auto_return_timer = NULL;
         }
+        if (view->wifi_check_timer) {
+            lv_timer_del(view->wifi_check_timer);
+            view->wifi_check_timer = NULL;
+        }
 
         if (view->screen) {
             lv_obj_del(view->screen);
@@ -144,6 +152,30 @@ static void auto_return_timer_cb(lv_timer_t *timer)
                                LISAUI_GROUP_LAUNCHER_PAGE_INDEX_PRIMARY, 0);
    
     // 定时器会被自动删除，因为是一次性定时器
+}
+
+// WiFi状态检查定时器回调函数
+static void wifi_check_timer_cb(lv_timer_t *timer)
+{
+    page_view_t *view = (page_view_t *)timer->user_data;
+    
+    if (!view) {
+        LISAUI_LOGE(TAG, "Invalid view in wifi check timer");
+        return;
+    }
+    
+    wifi_mgr_connection_status_t wifi_status = wifi_mgr_sta_get_status();
+    
+    if (wifi_status == WIFI_MGR_STA_CONNECTED && !view->auto_return_timer) {
+        // WiFi已连接且还没有启动自动返回定时器，现在启动它
+        view->auto_return_timer = lv_timer_create(auto_return_timer_cb, 10000, NULL);
+        lv_timer_set_repeat_count(view->auto_return_timer, 1); // 一次性定时器
+        LISAUI_LOGI(TAG, "WiFi connected during info page display, auto return timer started (10s)");
+        
+        // 停止WiFi检查定时器，因为已经启动了自动返回定时器
+        lv_timer_del(view->wifi_check_timer);
+        view->wifi_check_timer = NULL;
+    }
 }
 
 void _ui_screen_change(lv_obj_t *target, lv_scr_load_anim_t fademode, int spd, int delay)
@@ -183,11 +215,21 @@ static lisaui_err_t show(lisaui_page_t *page)
     // 使用延时加载避免竞态条件
     lv_scr_load_anim(view->screen, LV_SCR_LOAD_ANIM_NONE, 0, 0, false);
     
-    // 启动10秒自动返回定时器
-    if (!view->auto_return_timer) {
-        view->auto_return_timer = lv_timer_create(auto_return_timer_cb, 10000, NULL);
-        lv_timer_set_repeat_count(view->auto_return_timer, 1); // 一次性定时器
-        LISAUI_LOGI(TAG, "Auto return timer started (10s)");
+    // 检查WiFi连接状态
+    wifi_mgr_connection_status_t wifi_status = wifi_mgr_sta_get_status();
+    if (wifi_status == WIFI_MGR_STA_CONNECTED) {
+        // 已联网，立即启动10秒自动返回定时器
+        if (!view->auto_return_timer) {
+            view->auto_return_timer = lv_timer_create(auto_return_timer_cb, 10000, NULL);
+            lv_timer_set_repeat_count(view->auto_return_timer, 1); // 一次性定时器
+            LISAUI_LOGI(TAG, "WiFi connected, auto return timer started (10s)");
+        }
+    } else {
+        // 未联网，启动WiFi状态检查定时器，每秒检查一次WiFi状态
+        if (!view->wifi_check_timer) {
+            view->wifi_check_timer = lv_timer_create(wifi_check_timer_cb, 1000, view);
+            LISAUI_LOGI(TAG, "WiFi not connected (status: %d), starting WiFi status monitor", wifi_status);
+        }
     }
     
     LISAUI_LOGI(TAG, "info page shown");
@@ -214,6 +256,11 @@ static lisaui_err_t close(lisaui_page_t *page)
         lv_timer_del(view->auto_return_timer);
         view->auto_return_timer = NULL;
         LISAUI_LOGI(TAG, "Auto return timer deleted");
+    }
+    if (view->wifi_check_timer) {
+        lv_timer_del(view->wifi_check_timer);
+        view->wifi_check_timer = NULL;
+        LISAUI_LOGI(TAG, "WiFi check timer deleted");
     }
     
     // 重置页面状态
