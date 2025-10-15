@@ -4,7 +4,7 @@
 #include "cJSON.h"
 #include <string.h>
 #include <stdio.h>
-#include "lisa_display.h"
+#include "app_display.h"
 
 #define TAG "brightness_control"
 
@@ -44,7 +44,7 @@ static mcp_result_t brightness_control_handler(const mcp_context_t *ctx, mcp_res
     current_brightness = rounded_brightness; // 使用四舍五入后的亮度值
 
     // 调用实际的亮度控制 API
-    int ret = lisa_display_set_brightness(lisa_display_get(), current_brightness);
+    int ret = app_display_set_brightness(current_brightness);
     if (ret != 0) {
         LISA_LOGE(TAG, "Failed to set display brightness: %d", ret);
         response->content = cJSON_CreateString("设置显示器亮度失败");

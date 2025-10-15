@@ -6,7 +6,6 @@ listenai_library_named(btn)
 listenai_library_sources(
     lisa_btn.c
     FlexibleButton/flexible_button.c
-    adc_button.c
 )
 
 listenai_include_directories(
