@@ -17,7 +17,7 @@
 #include "user_groups.h"
 #include "lisaui_log.h"
 #include "lisaui_user_data.h"
-#include "lisa_display.h"
+#include "app_display.h"
 
 // 添加新的组件头文件
 #include "lisa_ui_llm_primary.h"
@@ -447,8 +447,9 @@ static void emoji_stage_timer_cb(lv_timer_t *timer)
             anim_state->loop_start_time = lv_tick_get();
             anim_state->loop_duration = config->loop_duration_ms;
             
-            // 设置循环阶段动画（set_staged_emoji_animation内部已经自动启动）
+            // 设置循环阶段动画
             set_staged_emoji_animation(view->inter, anim_state->current_emoji, EMOJI_ANIM_STAGE_LOOP);
+            lisa_ui_llm_primary_start_emoji_animation(view->inter);
             
             // 设置循环持续时间定时器
             lv_timer_set_period(anim_state->stage_timer, config->loop_duration_ms);
@@ -462,8 +463,9 @@ static void emoji_stage_timer_cb(lv_timer_t *timer)
             // 循环阶段时间到，切换到退出阶段
             anim_state->current_stage = EMOJI_ANIM_STAGE_EXIT;
             
-            // 设置退出阶段动画（set_staged_emoji_animation内部已经自动启动）
+            // 设置退出阶段动画
             set_staged_emoji_animation(view->inter, anim_state->current_emoji, EMOJI_ANIM_STAGE_EXIT);
+            lisa_ui_llm_primary_start_emoji_animation(view->inter);
             
             // 设置退出阶段持续时间
             uint32_t exit_duration = config->duration / 3;
@@ -565,8 +567,9 @@ static void start_staged_emoji_animation(page_view_t *view, lisa_ui_emoji_type_e
     // 更新视图的当前表情
     view->current_emoji = emoji_type;
     
-    // 设置进入阶段动画（set_staged_emoji_animation内部已经自动启动）
+    // 设置进入阶段动画
     set_staged_emoji_animation(view->inter, emoji_type, EMOJI_ANIM_STAGE_ENTER);
+    lisa_ui_llm_primary_start_emoji_animation(view->inter);
     
     LISAUI_LOGI(TAG, "[%s] Setting enter stage animation", __FUNCTION__);
     
@@ -648,7 +651,7 @@ static void sleepy_timer_cb(lv_timer_t *timer)
     
     set_emoji_animation_by_type(view->inter, view->current_emoji);
     lisa_ui_llm_primary_start_emoji_animation(view->inter);
-    lisa_display_set_brightness(lisa_display_get(), 10);  // 设置屏幕亮度为10%
+    app_display_set_brightness(10);  // 设置屏幕亮度为10%
     
     LISAUI_LOGI(TAG, "Switch to sleepy mode");
     
@@ -674,7 +677,7 @@ static void start_sleepy_timer(page_view_t *view)
     
     // 重置犯困模式状态并恢复亮度
     if (view->is_sleepy_mode) {
-        lisa_display_set_brightness(lisa_display_get(), 80);  // 恢复亮度为80%
+        app_display_set_brightness( 80);  // 恢复亮度为80%
         LISAUI_LOGI(TAG, "Wake up from sleepy mode, brightness restored to 80%%");
     }
     view->is_sleepy_mode = false;
@@ -704,7 +707,7 @@ static void stop_sleepy_timer(page_view_t *view)
     
     // 重置犯困模式状态并恢复亮度
     if (view->is_sleepy_mode) {
-        lisa_display_set_brightness(lisa_display_get(), 80);  // 恢复亮度为80%
+        app_display_set_brightness(80);  // 恢复亮度为80%
         LISAUI_LOGI(TAG, "Wake up from sleepy mode, brightness restored to 80%%");
     }
     view->is_sleepy_mode = false;
@@ -1143,9 +1146,6 @@ static int update_battery_info(page_view_t *view)
             view->last_charging_state = 1;
         }
         else {
-            // 电量图标已删除
-            // lisa_ui_llm_primary_set_battery_img(view->inter, battery_level_img[battery_level]);
-            
             // 检测充电结束
             if (view->last_charging_state == 1) {
                 // 充电刚结束 - 显示结束充电表情

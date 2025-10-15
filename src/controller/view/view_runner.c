@@ -55,7 +55,7 @@ int view_runner_start(assistant_view_t *view)
         .blacklight = {
             .dev = GPT0_PWM(),
             .pin = {.pad = CSK_IOMUX_PAD_A, .pin = 0, .func = CSK_IOMUX_FUNC_ALTER12},
-            .channel = 1,
+            .channel = 0,
             .freq = 1000,
         },
         .reset = {

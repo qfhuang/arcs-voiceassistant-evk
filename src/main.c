@@ -31,7 +31,6 @@
 #include "power/power_manager.h"
 #include "lisa_aiui.h"
 #include "bt_app_if.h"
-#include "adc_button.h"
 #if(CONFIG_FLEXIBLE_BUTTON)
 #include "lisa_btn.h"
 
@@ -165,48 +164,43 @@ void play_enter_ble_config(void){
 static void button_callback_handle(lisa_btn_event_t event, void *user)
 {
     int btn_id = (int)(intptr_t)user;
-    LISA_LOGI(TAG, "Power button event:%d btn_id: %d", event, btn_id);
+    const char *btn_names[] = {"ADC_1", "ADC_2", "ADC_3"};
+    const char *btn_name = (btn_id < LISA_BTN_ID_MAX) ? btn_names[btn_id] : "UNKNOWN";
+    
+    LISA_LOGI(TAG, "ADC button %s(id:%d) event:%d", btn_name, btn_id, event);
 
-    /* 只处理Power按键 */
-    if (btn_id != LISA_BTN_ID_POWER) {
-        return;
-    }
-
-    switch (event) {
-        case LISA_BTN_PRESS_CLICK:
-            /* 单击：唤醒功能 */
-            {
+    /* 根据按键ID处理不同的按键 */
+    switch (btn_id) {
+        case LISA_BTN_ID_ADC_1:
+            /* ADC按键1：唤醒功能 */
+            if (event == LISA_BTN_PRESS_CLICK) {
                 extern void app_btn_wakeup(void);
                 app_btn_wakeup();
+                printf("ADC button 1 click - wakeup\n");
             }
             break;
             
-        case LISA_BTN_PRESS_DOUBLE_CLICK:
-            /* 双击：切换信息页面 */
-            printf("power button double click, toggle info page\n");
-            assist_controller_trigger_event(CONTROLLER_EVENT_OPT_TOGGLE_INFO_PAGE, NULL, 0);
+        case LISA_BTN_ID_ADC_2:
+            /* ADC按键2：切换信息页面 */
+            if (event == LISA_BTN_PRESS_CLICK) {
+                printf("ADC button 2 click - toggle info page\n");
+                assist_controller_trigger_event(CONTROLLER_EVENT_OPT_TOGGLE_INFO_PAGE, NULL, 0);
+            }
             break;
             
-        case LISA_BTN_PRESS_LONG_UP:
-            /* 长按释放：关机功能（已注释） */
-            // printf("shunt down LISA_BTN_PRESS_LONG_UP \n");
-            // shunt_down();
-            break;
-            
-        case LISA_BTN_PRESS_REPEAT_CLICK:
-            /* 重复点击：恢复出厂设置 */
-            {
-                printf("factory reset LISA_BTN_PRESS_REPEAT_CLICK\n");
-
+        case LISA_BTN_ID_ADC_3:
+            /* ADC按键3：3次点击恢复出厂设置 */
+            if (event == LISA_BTN_PRESS_TRIPLE_CLICK) {
+                printf("ADC button 3 triple click - factory reset\n");
                 factory_reset();
                 extern int play_factory_reset_audio(void);
                 wifi_mgr_sta_disconnect(false);
                 play_factory_reset_audio();
             }
             break;
-
-
+            
         default:
+            LISA_LOGW(TAG, "Unknown button ID: %d", btn_id);
             break;
     }
 }
@@ -365,7 +359,6 @@ static void app_task(void *param)
 
 #if(CONFIG_FLEXIBLE_BUTTON)
     lisa_btn_init(button_callback_handle, NULL);
-    adc_button_init();
 #endif
 
 #if(CONFIG_BATTERY_COLLECTION)
