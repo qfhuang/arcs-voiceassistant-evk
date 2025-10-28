@@ -27,6 +27,7 @@
 
 #include "../group_launcher.h"
 
+
 #define TAG "launcher.page.main"
 
 #define STATUS_TEXT_MAX_LEN 32
@@ -372,6 +373,8 @@ typedef struct {
     lv_obj_t *inter;              /**< 主要UI组件 - 使用lisa_ui_llm_primary */
     ebus_chn_t *ebus_ch_base_event;
     
+    /* 导航按钮已移到组件内部 */
+    
     /* 任务栏状态管理 */
     bool wifi_connected;          /**< WiFi连接状态 */
     uint8_t battery_level;        /**< 电量等级 0-4 */
@@ -394,6 +397,31 @@ typedef struct {
 
 // 当前主页面视图指针
 static page_view_t *g_current_primary_view = NULL;
+
+// 下拉手势已移除
+
+// ===================== 按钮事件处理 =====================
+
+/**
+ * @brief 设置按钮点击事件处理
+ */
+static void settings_btn_event_cb(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    LISAUI_LOGI(TAG, "Settings icon event received, code: %d", code);
+    
+    if (code == LV_EVENT_CLICKED) {
+        LISAUI_LOGI(TAG, "Settings icon clicked, entering settings page...");
+        
+        // 进入设置页面
+        int result = lisaui_manager_group_enter(LISAUI_GROUP_INDEX_LAUNCHER,
+                                 GROUP_ENTER_PAGE_METHOD_FIX_PAGE_INDEX,
+                                 LISAUI_GROUP_LAUNCHER_PAGE_INDEX_SETTING,
+                                 LISAUI_PAGE_SAVE_TO_HISTORY);
+        LISAUI_LOGI(TAG, "Group enter result: %d", result);
+    }
+}
+
 
 // ===================== 函数声明 =====================
 static void stop_staged_emoji_animation(page_view_t *view);
@@ -496,7 +524,7 @@ static void emoji_stage_timer_cb(lv_timer_t *timer)
             // 检查是否为充电表情动画完成
             if (anim_state->current_emoji == LISA_UI_EMOJI_START_BATTERY_CHANGE) {
                 // 充电表情动画完成后，显示唤醒提示
-                set_content_text(view, "请使用小聆小聆唤醒我");
+                set_content_text(view, "请使用\"小聆小聆\"唤醒我");
                 LISAUI_LOGI(TAG, "Battery charging animation completed, showing wake-up prompt");
             }
 
@@ -782,6 +810,26 @@ static void set_content_text(page_view_t *view, const char *text)
         lisa_ui_llm_primary_set_content_text(view->inter, text);
     }
 }
+
+/**
+ * @brief 设置图标点击事件处理函数
+ */
+static void setting_icon_event_handler(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    
+    if (code == LV_EVENT_CLICKED) {
+        LISAUI_LOGI(TAG, "Setting icon clicked, entering settings page");
+        
+        // 进入设置页面
+        lisaui_manager_group_enter(LISAUI_GROUP_INDEX_LAUNCHER,
+                                 GROUP_ENTER_PAGE_METHOD_FIX_PAGE_INDEX,
+                                 LISAUI_GROUP_LAUNCHER_PAGE_INDEX_SETTING,
+                                 LISAUI_PAGE_SAVE_TO_HISTORY);
+    }
+}
+
+// 下拉手势事件处理函数已删除
 
 static void add_content_text(page_view_t *view, const char *text)
 {
@@ -1258,6 +1306,15 @@ static lisaui_page_t *create(lisaui_page_t *page)
         LISAUI_LOGE(TAG, "Failed to create lisa_ui_llm_primary component");
         goto _ERR;
     }
+    
+    // 设置图标事件监听（使用组件内部的设置图标）
+    lisa_ui_llm_primary_set_settings_icon_event_cb(view->inter, settings_btn_event_cb, NULL);
+    LISAUI_LOGI(TAG, "Settings icon event registered");
+    
+    
+    // 下拉手势事件监听已移除
+    
+    // 设置图标相关事件已移除，现在使用独立的设置按钮
     
     // 设置初始显示状态
     update_taskbar_status(view);

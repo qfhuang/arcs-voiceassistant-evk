@@ -16,6 +16,7 @@ if (CONFIG_LISAUI_ENV_ARCS_SDK)
     set(${LISAUI_COMMON_TARGET_NAME}_UI_FONTS_RESOURCES
         ${${LISAUI_COMMON_TARGET_NAME}_UI_FONTS_RESOURCES}
         assets/fonts/lv_font_chinese_18_bin.c
+        assets/fonts/lv_font_notosans_cs_medium_14.c
     )
 else()
     set(${LISAUI_COMMON_TARGET_NAME}_UI_FONTS_RESOURCES

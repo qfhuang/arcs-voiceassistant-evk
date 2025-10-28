@@ -1,6 +1,7 @@
 #include "lisa_ui_res.h"
 #include "lisa_ui_llm_base.h"
 #include "lisa_ui_llm_primary.h"
+#include "lisa_ui_assets.h"
 #include "lisa_log.h"
 #include <string.h>
 
@@ -85,7 +86,11 @@ static void lisa_ui_llm_primary_class_constructor(const lv_obj_class_t *class_p,
     lv_obj_set_style_min_height(bar, 36, LV_PART_MAIN);
     lv_obj_set_style_base_dir(bar, LV_BASE_DIR_LTR, LV_PART_MAIN);
 
-    // 创建WiFi图标（左边）
+    // 创建设置图标（左边）
+    llm_primary->settings_icon = lv_img_create(bar);
+    lv_obj_add_flag(llm_primary->settings_icon, LV_OBJ_FLAG_CLICKABLE);
+
+    // 创建WiFi图标（右边）
     llm_primary->wifi_icon = lv_img_create(bar);
 
     // 创建状态文本标签（中间）
@@ -121,8 +126,12 @@ lv_obj_t *lisa_ui_llm_primary_create(lv_obj_t *parent)
 
     lisa_ui_llm_primary_t *llm_primary = (lisa_ui_llm_primary_t *)obj;
 
-    // 设置WiFi图标
-    lv_obj_align(llm_primary->wifi_icon, LV_ALIGN_LEFT_MID, 0, 0);
+    // 设置图标初始化和位置（左边）
+    lv_img_set_src(llm_primary->settings_icon, &LISA_UI_ASSETS_IMG_DSC(img_png_ic_launch_setting));
+    lv_obj_align(llm_primary->settings_icon, LV_ALIGN_LEFT_MID, 0, 0);
+    
+    // 设置WiFi图标位置（右边）
+    lv_obj_align(llm_primary->wifi_icon, LV_ALIGN_RIGHT_MID, 0, 0);
 
     // 设置状态文本标签
     lv_label_set_text(llm_primary->status_label, "Ready");
@@ -209,6 +218,15 @@ lv_obj_t *lisa_ui_llm_primary_create(lv_obj_t *parent)
     llm_primary->loop_mode_enabled = false;
 
     return obj;
+}
+
+lv_obj_t *lisa_ui_llm_primary_settings_icon_get(lv_obj_t *obj)
+{
+    if (!lisa_ui_llm_primary_is_valid(obj)) {
+        return NULL;
+    }
+    lisa_ui_llm_primary_t *llm_primary = (lisa_ui_llm_primary_t *)obj;
+    return llm_primary->settings_icon;
 }
 
 lv_obj_t *lisa_ui_llm_primary_wifi_icon_get(lv_obj_t *obj)
@@ -389,4 +407,16 @@ void lisa_ui_llm_primary_set_loop_count(lv_obj_t *obj, uint32_t loop_count)
     llm_primary->target_loops = loop_count;
     llm_primary->loop_mode_enabled = (loop_count > 0);
     llm_primary->loop_count = 0;  // 重置当前循环计数
+}
+
+void lisa_ui_llm_primary_set_settings_icon_event_cb(lv_obj_t *obj, lv_event_cb_t event_cb, void *user_data)
+{
+    if (!lisa_ui_llm_primary_is_valid(obj)) {
+        return;
+    }
+    
+    lisa_ui_llm_primary_t *llm_primary = (lisa_ui_llm_primary_t *)obj;
+    if (llm_primary->settings_icon && event_cb) {
+        lv_obj_add_event_cb(llm_primary->settings_icon, event_cb, LV_EVENT_CLICKED, user_data);
+    }
 }

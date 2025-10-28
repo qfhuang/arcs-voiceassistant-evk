@@ -42,7 +42,7 @@
 #define ADC_BUTTON_IOMUX_FUNC               CSK_AON_IOMUX_FUNC_ALTER3  /* 复用功能 */
 
 /* 调试配置宏定义 */
-#define ADC_BUTTON_DEBUG_ENABLE             (1)                     /* 启用调试日志 */
+#define ADC_BUTTON_DEBUG_ENABLE             (0)                     /* 启用调试日志 */
 
 struct lisa_btn_ctx {
     void *user;

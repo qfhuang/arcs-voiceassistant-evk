@@ -28,6 +28,7 @@
 #include "listen_wifi.h"
 #include "listen_system.h"
 #include "assistant_controller.h"
+#include "lisa_timer.h"
 #include "test.h"
 #include "alarm_aiui.h"
 #include "lisa_aiui.h"
@@ -154,27 +155,70 @@ static int btn_wakeup_runnable(void *arg)
 
 void app_btn_wakeup(void)
 {
-    // int mode = lisa_aiui_get_interactive_mode();
+    int mode = lisa_aiui_get_interactive_mode();
 
-    // if (mode != INTER_BUTTON) {
-    //     LISA_LOGW(TAG, "not in button wakeup mode, current mode: %d", mode);
-    //     return;
-    // }
+    if (mode != INTER_BUTTON) {
+        LISA_LOGW(TAG, "not in button wakeup mode, current mode: %d", mode);
+        return;
+    }
 
     evs_handler_post_runnable(btn_wakeup_runnable, NULL);
+}
+
+// 全局定时器变量
+static lisa_timer_t *g_btn_release_timer = NULL;
+
+// 定时器回调函数，在按键松手1秒后触发界面恢复
+static void btn_release_timeout_callback(void *arg)
+{
+    (void)arg; // 避免未使用参数警告
+    
+    LISA_LOGI(TAG, "Button release timeout - triggering UI recovery to default state");
+    
+    // 触发界面恢复到默认状态
+    assist_controller_trigger_event(CONTROLLER_EVENT_STATE_AUDIO_PRE_IDLE, NULL, 0);
+    
+    // 清理定时器
+    if (g_btn_release_timer) {
+        lisa_timer_delete(g_btn_release_timer);
+        g_btn_release_timer = NULL;
+    }
+}
+
+// 取消按键松手定时器的公共函数
+void app_btn_cancel_release_timer(void)
+{
+    if (g_btn_release_timer) {
+        lisa_timer_stop(g_btn_release_timer);
+        lisa_timer_delete(g_btn_release_timer);
+        g_btn_release_timer = NULL;
+        LISA_LOGI(TAG, "Button release timer cancelled");
+    }
 }
 
 void app_btn_wakeup_release(void)
 {
     int mode = lisa_aiui_get_interactive_mode();
 
-    // if (mode != INTER_BUTTON) {
-    //     LISA_LOGW(TAG, "not in button wakeup mode, current mode: %d", mode);
-    //     return;
-    // }
+    if (mode != INTER_BUTTON) {
+        LISA_LOGW(TAG, "not in button wakeup mode, current mode: %d", mode);
+        return;
+    }
 
     extern void recognizer_manual_stop(void);
     recognizer_manual_stop();
+    
+    // 停止之前的定时器（如果存在）
+    app_btn_cancel_release_timer();
+    
+    // 创建1秒定时器
+    g_btn_release_timer = lisa_timer_create(2000, btn_release_timeout_callback, NULL);
+    if (g_btn_release_timer) {
+        lisa_timer_start(g_btn_release_timer);
+        LISA_LOGI(TAG, "Started 1s timer for UI recovery after button release");
+    } else {
+        LISA_LOGE(TAG, "Failed to create button release timer");
+    }
 }
 
 void app_client_wakeup(const uint8_t *data, uint32_t len)
@@ -251,11 +295,45 @@ static int alarm_aiui_runnable(void *arg)
 	return 0;
 }
 
+// 将timestamp转换为显示格式
+static void format_alarm_timestamp(uint64_t timestamp, char *time_str, size_t time_size, char *date_str, size_t date_size)
+{
+	time_t alarm_time = (time_t)timestamp;
+	struct tm *tm_info = localtime(&alarm_time);
+	
+	if (tm_info) {
+		// 格式化时间 "HH:MM"
+		strftime(time_str, time_size, "%H:%M", tm_info);
+		
+		// 格式化日期 "MM月DD日 周X"
+		const char *weekdays[] = {"周日", "周一", "周二", "周三", "周四", "周五", "周六"};
+		snprintf(date_str, date_size, "%d月%d日 %s", 
+				tm_info->tm_mon + 1, tm_info->tm_mday, weekdays[tm_info->tm_wday]);
+	} else {
+		// 备用默认值
+		strncpy(time_str, "7:00", time_size - 1);
+		strncpy(date_str, "4月3日 周四", date_size - 1);
+	}
+}
+
 static void alarm_aiui_user_callback(uint64_t timestamp, const uint8_t *text)
 {
 	char *s = NULL;
 
     LISA_LOGI(TAG, "alarm_aiui_user_callback, timestamp:%lld, text:%s, %p", timestamp, text, text);
+
+	// 显示闹钟响起页面
+	char time_str[16];
+	char date_str[32];
+	format_alarm_timestamp(timestamp, time_str, sizeof(time_str), date_str, sizeof(date_str));
+	
+	LISA_LOGI(TAG, "Alarm triggered! Showing alarm ring page with time: %s, date: %s", time_str, date_str);
+	
+	// 调用闹钟响起页面
+	int result = show_alarm_ring_page_with_time(time_str, date_str);
+	if (result != 0) {
+		LISA_LOGW(TAG, "Failed to show alarm ring page, error: %d", result);
+	}
 
 	if (text && strlen((const char *)text) > 0) {
 		s = lisa_mem_alloc(strlen((const char *)text) + 1);

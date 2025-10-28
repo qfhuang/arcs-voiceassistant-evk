@@ -331,6 +331,11 @@ static int ctrl_event_audio_pre_idle_handler(void *arg, uint32_t len)
     bool is_enter_idle = false;
 
     LISA_LOGI(TAG, "%s", __FUNCTION__);
+    
+    // 取消按键松手定时器（如果存在）
+    extern void app_btn_cancel_release_timer(void);
+    app_btn_cancel_release_timer();
+    
     if (assist_controller->status.is_tts_playing == true) {
         assist_controller->status.view_idle_wait_for_tts_finish = true;
     } else if (assist_controller->status.is_sound_playing == true) {

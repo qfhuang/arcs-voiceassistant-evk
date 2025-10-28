@@ -310,7 +310,7 @@ static int _parser_intent(cJSON *root)
 		if (strcmp(service->valuestring, "scheduleX") == 0) {
 			/* alarm msg */
 			LISA_LOGI(TAG, "aiui alarm intent match");
-			// alarm_aiui_intent_process(root);
+			alarm_aiui_intent_process(root);
 			return 0;
 		}
 	}
@@ -493,6 +493,12 @@ static int _proc_msg_continue(void *arg)
 				LISA_LOGI(TAG, "emoji: %s", emo_id->valuestring);
 				assist_controller_trigger_event(CONTROLLER_EVENT_STATE_ROLE_EMOJI_UPDATE, emo_id->valuestring, strlen(emo_id->valuestring)+1);
 			}
+		}
+
+		// 暂时屏蔽画画技能，避免死机
+		if (nlp_origin && cJSON_IsString(nlp_origin) && strcmp(nlp_origin->valuestring, "image_generation") == 0) {
+			LISA_LOGI(TAG, "Ignoring image_generation skill to prevent crash");
+			goto PARSER_END;
 		}
 
 		// 不处理reply_text

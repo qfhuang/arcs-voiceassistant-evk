@@ -33,6 +33,11 @@ static void lisa_ui_llm_base_class_constructor(const lv_obj_class_t *class_p, lv
     lv_obj_add_style(obj, &lisa_ui_base_style, LV_PART_MAIN);
     lv_obj_set_size(obj, LV_PCT(100), LV_PCT(100));
     
+    // 禁用主对象的拖动/滚动功能
+    lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollbar_mode(obj, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_set_scroll_dir(obj, LV_DIR_NONE);
+    
     // 设置flex布局和对齐方式
     lv_obj_set_layout(obj, LV_LAYOUT_FLEX);
     lv_obj_set_style_flex_flow(obj, LV_FLEX_FLOW_COLUMN, LV_PART_MAIN);
@@ -57,6 +62,11 @@ static void lisa_ui_llm_base_class_constructor(const lv_obj_class_t *class_p, lv
     lv_obj_set_style_border_width(llm_base->bar, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(llm_base->bar, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(llm_base->bar, 0, LV_PART_MAIN);
+    
+    // 禁用任务栏的拖动/滚动功能
+    lv_obj_clear_flag(llm_base->bar, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollbar_mode(llm_base->bar, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_set_scroll_dir(llm_base->bar, LV_DIR_NONE);
 
     // 创建容器
     llm_base->container = lv_obj_create(obj);

@@ -51,6 +51,8 @@ typedef enum {
     LISAUI_EBUS_CH_EVENT_U2M_SETTING_MIC_GAIN_UPDATE,
     LISAUI_EBUS_CH_EVENT_U2M_SETTING_MIC_MUTE_UPDATE,
     LISAUI_EBUS_CH_EVENT_U2M_PAGE_INFO_TOGGLE,
+    LISAUI_EBUS_CH_EVENT_U2M_PAGE_ALARM_SUCCESS_SHOW,
+    LISAUI_EBUS_CH_EVENT_U2M_PAGE_ALARM_RING_SHOW,
     LISAUI_EBUS_CH_EVENT_U2M_SETTING_HOME_UPDATE,
 
 } lisaui_ebus_ch_event_e;
@@ -58,6 +60,12 @@ typedef enum {
 typedef struct {
     lisaui_ebus_ch_event_e event;
 } lisaui_ebus_userdata_message_t;
+
+// 闹钟时间参数结构
+typedef struct {
+    char alarm_time[16];  // 闹钟时间，格式如"8:30"
+    char alarm_date[32];  // 闹钟日期，格式如"4月3日 周四"
+} lisaui_alarm_time_params_t;
 
 typedef enum {
 

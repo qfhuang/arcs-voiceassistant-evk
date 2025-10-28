@@ -36,6 +36,54 @@ static int event_page_toggle_handler(ebus_chn_t *chn, uint32_t code, void *messa
             lisaui_manager_group_enter(LISAUI_GROUP_INDEX_LAUNCHER, GROUP_ENTER_PAGE_METHOD_FIX_PAGE_INDEX,
                 LISAUI_GROUP_LAUNCHER_PAGE_INDEX_INFO, LISAUI_PAGE_SAVE_TO_HISTORY);
             break;
+        case LISAUI_EBUS_CH_EVENT_U2M_PAGE_ALARM_SUCCESS_SHOW:
+            // 显示闹钟设置成功页面
+            {
+                lisaui_alarm_time_params_t *params = (lisaui_alarm_time_params_t *)message;
+                if (params && msg_size == sizeof(lisaui_alarm_time_params_t)) {
+                    LISAUI_LOGI(TAG, "Switching to alarm success page - time: %s, date: %s", 
+                               params->alarm_time, params->alarm_date);
+                    
+                    // 更新闹钟成功页面的时间显示
+                    extern void update_alarm_success_time(const char *alarm_time, const char *alarm_date);
+                    update_alarm_success_time(params->alarm_time, params->alarm_date);
+                } else {
+                    LISAUI_LOGI(TAG, "Switching to alarm success page (no time params)");
+                }
+                
+                lisaui_manager_group_enter(LISAUI_GROUP_INDEX_LAUNCHER, GROUP_ENTER_PAGE_METHOD_FIX_PAGE_INDEX,
+                    LISAUI_GROUP_LAUNCHER_PAGE_INDEX_ALARM_SUCCESS, LISAUI_PAGE_SAVE_TO_HISTORY);
+                
+                // 释放内存
+                if (params) {
+                    free(params);
+                }
+            }
+            break;
+        case LISAUI_EBUS_CH_EVENT_U2M_PAGE_ALARM_RING_SHOW:
+            // 显示闹钟响起页面
+            {
+                lisaui_alarm_time_params_t *params = (lisaui_alarm_time_params_t *)message;
+                if (params && msg_size == sizeof(lisaui_alarm_time_params_t)) {
+                    LISAUI_LOGI(TAG, "Switching to alarm ring page - time: %s, date: %s", 
+                               params->alarm_time, params->alarm_date);
+                    
+                    // 更新闹钟响起页面的时间显示
+                    extern void update_alarm_ring_time(const char *alarm_time, const char *alarm_date);
+                    update_alarm_ring_time(params->alarm_time, params->alarm_date);
+                } else {
+                    LISAUI_LOGI(TAG, "Switching to alarm ring page (no time params)");
+                }
+                
+                lisaui_manager_group_enter(LISAUI_GROUP_INDEX_LAUNCHER, GROUP_ENTER_PAGE_METHOD_FIX_PAGE_INDEX,
+                    LISAUI_GROUP_LAUNCHER_PAGE_INDEX_ALARM_RING, LISAUI_PAGE_SAVE_TO_HISTORY);
+                
+                // 释放内存
+                if (params) {
+                    free(params);
+                }
+            }
+            break;
         case LISAUI_EBUS_CH_EVENT_U2M_SETTING_HOME_UPDATE:
             lisaui_manager_group_enter(LISAUI_GROUP_INDEX_LAUNCHER, GROUP_ENTER_PAGE_METHOD_FIX_PAGE_INDEX,
                 LISAUI_GROUP_LAUNCHER_PAGE_INDEX_PRIMARY, LISAUI_PAGE_SAVE_TO_HISTORY);
@@ -60,7 +108,20 @@ static lisaui_err_t group_launcher_setup(lisaui_group_t *group)
                         LISAUI_EBUS_CH_EVENT_U2M_PAGE_INFO_TOGGLE,
                         event_page_toggle_handler, 
                         NULL);
-        LISAUI_LOGI(TAG, "ebus channel subscribed successfully");
+        
+        ebus_message_subscribe(ebus_ch_base_event, 
+                        EBUS_SUBSCRIBER_TYPE_SYNC, 
+                        LISAUI_EBUS_CH_EVENT_U2M_PAGE_ALARM_SUCCESS_SHOW,
+                        event_page_toggle_handler, 
+                        NULL);
+        
+        ebus_message_subscribe(ebus_ch_base_event, 
+                        EBUS_SUBSCRIBER_TYPE_SYNC, 
+                        LISAUI_EBUS_CH_EVENT_U2M_PAGE_ALARM_RING_SHOW,
+                        event_page_toggle_handler, 
+                        NULL);
+        
+        LISAUI_LOGI(TAG, "ebus channel subscribed successfully (info + alarm events)");
     } else {
         LISAUI_LOGW(TAG, "failed to bind ebus channel");
     }

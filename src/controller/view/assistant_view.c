@@ -16,6 +16,12 @@
 #include "view_runner.h"
 #include "view_events.h"
 #include "lisaui_user_data.h"
+#include "assistant_controller.h"
+#include "lisa_aiui.h"
+#include "config_parser.h"
+#include "../../../modules/lisaui/user/data/lisaui_user_data.h"
+#include <stdlib.h>
+
 #include "assistant_view.h"
 
 #include "lisa_log.h"
@@ -115,6 +121,8 @@ EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_M2U_INTER_END)
 EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_M2U_SETTING_WIFI_UPDATE)
 EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_M2U_SETTING_BATTERY_UPDATE)
 EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_U2M_PAGE_INFO_TOGGLE)
+EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_U2M_PAGE_ALARM_SUCCESS_SHOW)
+EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_U2M_PAGE_ALARM_RING_SHOW)
 EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_U2M_SETTING_HOME_UPDATE)
 static int setup(void)
 {
@@ -258,6 +266,64 @@ int change_info_page(void)
         EBUS_MESSAGE_PUB_BY_WORK_DECLARE(LISAUI_EBUS_CH_EVENT_U2M_PAGE_INFO_TOGGLE), NULL, 0);
     void enter_ble_config(void);
     enter_ble_config();
+    return 0;
+}
+
+// 显示闹钟设置成功页面 - 使用EBUS机制
+int show_alarm_success_page_with_time(const char *alarm_time, const char *alarm_date)
+{
+    printf("Showing alarm success page - time: %s, date: %s\n", 
+           alarm_time ? alarm_time : "7:00", 
+           alarm_date ? alarm_date : "4月3日 周四");
+    
+    // 创建闹钟时间参数结构
+    lisaui_alarm_time_params_t *params = malloc(sizeof(lisaui_alarm_time_params_t));
+    if (!params) {
+        printf("Failed to allocate memory for alarm params\n");
+        return -1;
+    }
+    
+    // 填充闹钟时间参数
+    strncpy(params->alarm_time, alarm_time ? alarm_time : "7:00", sizeof(params->alarm_time) - 1);
+    params->alarm_time[sizeof(params->alarm_time) - 1] = '\0';
+    
+    strncpy(params->alarm_date, alarm_date ? alarm_date : "4月3日 周四", sizeof(params->alarm_date) - 1);
+    params->alarm_date[sizeof(params->alarm_date) - 1] = '\0';
+    
+    // 使用工作队列提交任务，携带时间参数
+    workqueue_submit(view_handler->view->workq,
+        EBUS_MESSAGE_PUB_BY_WORK_DECLARE(LISAUI_EBUS_CH_EVENT_U2M_PAGE_ALARM_SUCCESS_SHOW), 
+        params, sizeof(lisaui_alarm_time_params_t));
+    
+    return 0;
+}
+
+// 显示闹钟响起页面 - 使用EBUS机制
+int show_alarm_ring_page_with_time(const char *alarm_time, const char *alarm_date)
+{
+    printf("Showing alarm ring page - time: %s, date: %s\n", 
+           alarm_time ? alarm_time : "7:00", 
+           alarm_date ? alarm_date : "4月3日 周四");
+    
+    // 创建闹钟时间参数结构
+    lisaui_alarm_time_params_t *params = malloc(sizeof(lisaui_alarm_time_params_t));
+    if (!params) {
+        printf("Failed to allocate memory for alarm params\n");
+        return -1;
+    }
+    
+    // 填充闹钟时间参数
+    strncpy(params->alarm_time, alarm_time ? alarm_time : "7:00", sizeof(params->alarm_time) - 1);
+    params->alarm_time[sizeof(params->alarm_time) - 1] = '\0';
+    
+    strncpy(params->alarm_date, alarm_date ? alarm_date : "4月3日 周四", sizeof(params->alarm_date) - 1);
+    params->alarm_date[sizeof(params->alarm_date) - 1] = '\0';
+    
+    // 使用工作队列提交任务，携带时间参数
+    workqueue_submit(view_handler->view->workq,
+        EBUS_MESSAGE_PUB_BY_WORK_DECLARE(LISAUI_EBUS_CH_EVENT_U2M_PAGE_ALARM_RING_SHOW), 
+        params, sizeof(lisaui_alarm_time_params_t));
+    
     return 0;
 }
 

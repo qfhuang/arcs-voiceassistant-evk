@@ -3,6 +3,8 @@
 
 #include "lvgl.h"
 
+LV_FONT_DECLARE(lv_font_notosans_cs_medium_14);
+LV_FONT_DECLARE(lv_font_chinese_18);
 
 #define LISA_UI_ASSETS_DECLARE(_type, _name) extern _type _name
 
@@ -15,6 +17,16 @@ LISA_UI_ASSETS_IMG_DEC(LISA_UI_ASSETS_IMG_DSC(img_png_wifi1));
 LISA_UI_ASSETS_IMG_DEC(LISA_UI_ASSETS_IMG_DSC(img_png_wifi2));
 LISA_UI_ASSETS_IMG_DEC(LISA_UI_ASSETS_IMG_DSC(img_png_wifi3));
 LISA_UI_ASSETS_IMG_DEC(LISA_UI_ASSETS_IMG_DSC(img_png_wifi4));
+
+LISA_UI_ASSETS_IMG_DEC(LISA_UI_ASSETS_IMG_DSC(img_png_ic_launch_setting));
+
+// 设置页面专用图标声明
+LISA_UI_ASSETS_IMG_DEC(LISA_UI_ASSETS_IMG_DSC(img_png_icon_wifi));
+LISA_UI_ASSETS_IMG_DEC(LISA_UI_ASSETS_IMG_DSC(img_png_icon_basics));
+LISA_UI_ASSETS_IMG_DEC(LISA_UI_ASSETS_IMG_DSC(img_png_icon_wake_up));
+LISA_UI_ASSETS_IMG_DEC(LISA_UI_ASSETS_IMG_DSC(img_png_icon_alarm));
+LISA_UI_ASSETS_IMG_DEC(LISA_UI_ASSETS_IMG_DSC(img_png_icon_back));
+LISA_UI_ASSETS_IMG_DEC(LISA_UI_ASSETS_IMG_DSC(img_png_icon_close));
 
 LISA_UI_ASSETS_IMG_DEC(LISA_UI_ASSETS_IMG_DSC(img_png_charging0));
 LISA_UI_ASSETS_IMG_DEC(LISA_UI_ASSETS_IMG_DSC(img_png_charging1));

@@ -20,6 +20,7 @@ if (CONFIG_LISAUI_ENV_ARCS_SDK)
     set(WIDGETS_FONTS_SOURCES
         assets/fonts/lv_font_chinese_18.c
         assets/png/qr/ble_qr.c
+        assets/fonts/lv_font_notosans_cs_medium_14.c
     )
 else()
     set(WIDGETS_FONTS_SOURCES

@@ -16,6 +16,16 @@ UI_RES_IMG_NAME(img_png_wifi2, LISA_UI_ASSETS_PNG_PATH("wifi/ic_status_wifi2.png
 UI_RES_IMG_NAME(img_png_wifi3, LISA_UI_ASSETS_PNG_PATH("wifi/ic_status_wifi3.png"))
 UI_RES_IMG_NAME(img_png_wifi4, LISA_UI_ASSETS_PNG_PATH("wifi/ic_status_wifi4.png"))
 
+UI_RES_IMG_NAME(img_png_ic_launch_setting, LISA_UI_ASSETS_PNG_PATH("icon/ic_launch_setting.png"))
+
+// 设置页面专用图标
+UI_RES_IMG_NAME(img_png_icon_wifi, LISA_UI_ASSETS_PNG_PATH("icon/Icon_wifi.png"))
+UI_RES_IMG_NAME(img_png_icon_basics, LISA_UI_ASSETS_PNG_PATH("icon/Icon_basics.png"))
+UI_RES_IMG_NAME(img_png_icon_wake_up, LISA_UI_ASSETS_PNG_PATH("icon/Icon_wake_up.png"))
+UI_RES_IMG_NAME(img_png_icon_alarm, LISA_UI_ASSETS_PNG_PATH("icon/Icon_alarm.png"))
+UI_RES_IMG_NAME(img_png_icon_back, LISA_UI_ASSETS_PNG_PATH("icon/icon_back.png"))
+UI_RES_IMG_NAME(img_png_icon_close, LISA_UI_ASSETS_PNG_PATH("icon/icon_closs.png"))
+
 UI_RES_IMG_NAME(img_png_charging0, LISA_UI_ASSETS_PNG_PATH("battery/ic_status2_charging0.png"))
 UI_RES_IMG_NAME(img_png_charging1, LISA_UI_ASSETS_PNG_PATH("battery/ic_status2_charging1.png"))
 UI_RES_IMG_NAME(img_png_charging2, LISA_UI_ASSETS_PNG_PATH("battery/ic_status2_charging2.png"))
@@ -320,6 +330,16 @@ void lisa_ui_assets_init(void)
     lv_img_png_src_init(UI_RES_IMG_PNG(img_png_wifi2));
     lv_img_png_src_init(UI_RES_IMG_PNG(img_png_wifi3));
     lv_img_png_src_init(UI_RES_IMG_PNG(img_png_wifi4));
+
+    lv_img_png_src_init(UI_RES_IMG_PNG(img_png_ic_launch_setting));
+
+    // 初始化设置页面专用图标
+    lv_img_png_src_init(UI_RES_IMG_PNG(img_png_icon_wifi));
+    lv_img_png_src_init(UI_RES_IMG_PNG(img_png_icon_basics));
+    lv_img_png_src_init(UI_RES_IMG_PNG(img_png_icon_wake_up));
+    lv_img_png_src_init(UI_RES_IMG_PNG(img_png_icon_alarm));
+    lv_img_png_src_init(UI_RES_IMG_PNG(img_png_icon_back));
+    lv_img_png_src_init(UI_RES_IMG_PNG(img_png_icon_close));
 
     lv_img_png_src_init(UI_RES_IMG_PNG(img_png_charging0));
     lv_img_png_src_init(UI_RES_IMG_PNG(img_png_charging1));

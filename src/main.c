@@ -172,12 +172,22 @@ static void button_callback_handle(lisa_btn_event_t event, void *user)
     /* 根据按键ID处理不同的按键 */
     switch (btn_id) {
         case LISA_BTN_ID_ADC_1:
-            /* ADC按键1：唤醒功能 */
-            if (event == LISA_BTN_PRESS_CLICK) {
+            /* ADC按键1：长按说话功能 */
+            if (event == LISA_BTN_PRESS_DOWN) {
+                /* 长按开始 - 开始录音 */
                 extern void app_btn_wakeup(void);
                 app_btn_wakeup();
-                printf("ADC button 1 click - wakeup\n");
+                LISA_LOGI(TAG, "ADC button 1 long press start - start recording\n");
+            } else if (event == LISA_BTN_PRESS_LONG_UP || event == LISA_BTN_PRESS_SHORT_UP ||
+                 event == LISA_BTN_PRESS_CLICK || event == LISA_BTN_PRESS_DOUBLE_CLICK ||
+                 event == LISA_BTN_PRESS_TRIPLE_CLICK || event == LISA_BTN_PRESS_QUADRUPLE_CLICK ||
+                 event == LISA_BTN_PRESS_QUINTUPLE_CLICK || event == LISA_BTN_PRESS_REPEAT_CLICK    ) {
+                /* 长按松开 - 结束录音 */
+                extern void app_btn_wakeup_release(void);
+                app_btn_wakeup_release();
+                LISA_LOGI(TAG, "ADC button 1 long press release - stop recording\n");
             }
+           
             break;
             
         case LISA_BTN_ID_ADC_2:
@@ -346,7 +356,7 @@ static void app_task(void *param)
     app_player_init();
     LISA_LOGI(TAG, "app_player init end");
 
-    lisa_aiui_set_interactive_mode(INTER_CONTINUE);
+    // lisa_aiui_set_interactive_mode(INTER_BUTTON);
 
     // Welcome
     extern void app_main(void);

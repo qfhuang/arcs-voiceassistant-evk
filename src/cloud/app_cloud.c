@@ -23,9 +23,6 @@
 #define TJE_IMPLEMENTATION
 #include "tiny_jpeg.h"
 
-#define PREF_KEY_AIUI_APPID "aiui_appid"
-#define PREF_KEY_AIUI_APPKEY "aiui_appkey"
-
 static void _ws_conn_cb();
 static void _ws_disconnect_cb();
 static void _ws_ms_cb(const char *msg, int len);
@@ -53,45 +50,13 @@ app_cloud_t *app_cloud_create(app_client_t *client)
 		return NULL;
 	}
 
-	int r;
-	char *appid = NULL;
-	char *appkey = NULL;
-	bool is_kv_appid = true;
-	bool is_kv_appkey = true;
 
-	r = lisa_kv_get_string(KV_KEY_APPID, &appid);
-	if (r || appid == NULL) {
-		LISA_LOGW(TAG, "get appid from kv failed, use default appid");
-		appid = AIUI_APPID;
-		is_kv_appid = false;
-	}
-
-	r = lisa_kv_get_string(KV_KEY_APPKEY, &appkey);
-	if (r || appkey == NULL) {
-		LISA_LOGW(TAG, "get appkey from kv failed, use default appkey");
-		appkey = AIUI_API_KEY;
-		is_kv_appkey = false;
-	}
-
-	LISA_LOGI(TAG, "appid: %s", appid);
-	LISA_LOGI(TAG, "appkey: %s", appkey);
-
-	lisa_aiui_config_t config;
-	config.api_key = appkey;
-	config.appid = appid;
-	handle->aiui = lisa_aiui_create(&config, &s_aiui_cb);
+	handle->aiui = lisa_aiui_create( &s_aiui_cb);
 	handle->m_client = client;
 	handle->m_rec = recognizer_create(
 			client->short_player, client->tts_player, client->audio_mgr, handle->aiui);
 	app_proc_init(client, handle);
 	s_cloud = handle;
-
-	if (is_kv_appid) {
-		lisa_kv_free(appid);
-	}
-	if (is_kv_appkey) {
-		lisa_kv_free(appkey);
-	}
 
 	// 使用默认配置
 	mcp_integration_init(NULL);
@@ -210,7 +175,7 @@ static int _wifi_conn_runnable(void *arg)
 	LISA_LOGI(TAG, "cloud connect, curr state: %d", s_cloud->ws_state);
 	listen_soundplayer_play(s_cloud->m_client->sound_player, TONE_ID_59, 0);
 	if (s_cloud->ws_state == LS_WS_DISCONNECT) {
-		lisa_aiui_connect(s_cloud->aiui, false);
+		lisa_aiui_connect(s_cloud->aiui, true);
 		s_cloud->ws_state = LS_WS_CONNECTING;
 	}
 
@@ -243,7 +208,7 @@ static int _ws_reconnect(void *arg)
 	// 重连前需要主动调用断开链接
 	s_cloud->ws_state = LS_WS_DISCONNECT;
 	lisa_aiui_disconnect(s_cloud->aiui);
-	if (LISA_OK != lisa_aiui_connect(s_cloud->aiui, s_cloud->m_fast_reconnect)) {
+	if (LISA_OK != lisa_aiui_connect(s_cloud->aiui, true)) {
 		evs_handler_post_runnable_delay(_ws_reconnect, NULL, 1000);
 	} else {
 		s_cloud->ws_state = LS_WS_CONNECTING;
@@ -457,7 +422,7 @@ void app_chat_start(void)
 
 	app_client_t *client = app_client_get_instance();
     /* 打开全双工链路 */
-    lisa_aiui_set_interactive_mode(INTER_CONTINUE);
+    // lisa_aiui_set_interactive_mode(INTER_BUTTON);
     assist_controller_trigger_event(CONTROLLER_EVENT_STATE_AUDIO_RECORD_START, NULL, 0);
     pa_manager_refresh(PA_MGR_ON, LS_PA_BASE_TIME, "wakeup");
     app_cloud_wakeup(client->cloud);

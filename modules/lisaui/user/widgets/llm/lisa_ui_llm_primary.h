@@ -80,10 +80,9 @@ struct lisa_ui_llm_primary {
     lisa_ui_llm_base_t base_obj;                           /*!< 基础对象 */
     
     /* 任务栏元素 */
+    lv_obj_t *settings_icon;                               /*!< 设置图标 */
     lv_obj_t *wifi_icon;                                   /*!< WiFi图标 */
     lv_obj_t *status_label;                                /*!< 状态文本标签 */
-    // 电量图标已删除
-    
     /* 容器内容元素 */
     lv_obj_t *emoji_container;                             /*!< emoji 动画容器 */
     lv_obj_t *emoji_img;                                   /*!< emoji 动画图片 */
@@ -136,6 +135,14 @@ extern const lv_obj_class_t lisa_ui_llm_primary_class;
  * @endcode
  */
 lv_obj_t *lisa_ui_llm_primary_create(lv_obj_t *parent);
+
+/**
+ * @brief 获取设置图标对象
+ * 
+ * @param obj LLM UI主要组件对象
+ * @return lv_obj_t* 设置图标对象，失败返回NULL
+ */
+lv_obj_t *lisa_ui_llm_primary_settings_icon_get(lv_obj_t *obj);
 
 /**
  * @brief 获取WiFi图标对象
@@ -240,6 +247,16 @@ void lisa_ui_llm_primary_set_custom_emoji_animation(lv_obj_t *obj, const void **
  * @param loop_count 循环次数，0表示无限循环
  */
 void lisa_ui_llm_primary_set_loop_count(lv_obj_t *obj, uint32_t loop_count);
+
+
+/**
+ * @brief 设置设置图标事件回调
+ * 
+ * @param obj LLM UI主要组件对象
+ * @param event_cb 事件回调函数
+ * @param user_data 用户数据
+ */
+void lisa_ui_llm_primary_set_settings_icon_event_cb(lv_obj_t *obj, lv_event_cb_t event_cb, void *user_data);
 
 /*===========================================
  * 内联函数
