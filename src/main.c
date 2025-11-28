@@ -18,6 +18,8 @@
 #include "listen_flash.h"
 #include "app_client.h"
 #include "listen_wifi.h"
+#include "controller/assistant_controller.h"
+#include "controller/view/assistant_view.h"
 #include "assistant_controller.h"
 #include "assistant_view.h"
 #include "ic_message.h"
@@ -37,7 +39,8 @@
 #endif
 #include "lisa_kv.h"
 
-// #include "video_camera.h"
+#include "video_camera.h"
+#include "wifi_scan_manager.h"
 
 #include "IOMuxManager.h"
 #include "Driver_GPIO.h"
@@ -48,6 +51,7 @@ void shunt_down(void);
 #include "listen_volume.h"
 #include "led.h"
 #include "assistant_controller.h"
+#include "qrcode_manager.h"
 
 // 是否使用Litedac
 // 需要配合lisaplayer的arcs_track.c中的配置项同步修改
@@ -74,6 +78,13 @@ void shunt_down(void);
     int ret4 = lisa_kv_del("wifi-list");
     printf("  - wifi-info-count delete: %s\n", ret3 == 0 ? "Success" : "Failed");
     printf("  - wifi-list delete: %s\n", ret4 == 0 ? "Success" : "Failed");
+    
+    // Clear QR code manager data
+    printf("Clearing QR code data...\n");
+    qrcode_manager_clear_image();
+    qrcode_manager_set_status(QR_STATUS_OFFLINE);
+    qrcode_manager_set_error_message(NULL);
+    printf("  - QR code data cleared\n");
     
     // Add any additional reset operations here
     listen_set_volume(70);
@@ -169,32 +180,56 @@ static void button_callback_handle(lisa_btn_event_t event, void *user)
     
     LISA_LOGI(TAG, "ADC button %s(id:%d) event:%d", btn_name, btn_id, event);
 
-    /* 根据按键ID处理不同的按键 */
     switch (btn_id) {
         case LISA_BTN_ID_ADC_1:
-            /* ADC按键1：唤醒功能 */
-            if (event == LISA_BTN_PRESS_CLICK) {
+            /* ADC按键1：长按说话功能 */
+            if (event == LISA_BTN_PRESS_DOWN) {
+                /* 长按开始 - 开始录音 */
                 extern void app_btn_wakeup(void);
                 app_btn_wakeup();
-                printf("ADC button 1 click - wakeup\n");
+                LISA_LOGI(TAG, "ADC button 1 long press start - start recording\n");
+            } else if (event == LISA_BTN_PRESS_LONG_UP || event == LISA_BTN_PRESS_SHORT_UP ||
+                 event == LISA_BTN_PRESS_CLICK || event == LISA_BTN_PRESS_DOUBLE_CLICK ||
+                 event == LISA_BTN_PRESS_TRIPLE_CLICK || event == LISA_BTN_PRESS_QUADRUPLE_CLICK ||
+                 event == LISA_BTN_PRESS_QUINTUPLE_CLICK || event == LISA_BTN_PRESS_SEXTUPLE_CLICK ||
+                 event == LISA_BTN_PRESS_SEPTUPLE_CLICK || event == LISA_BTN_PRESS_REPEAT_CLICK    ) {
+                /* 长按松开 - 结束录音 */
+                extern void app_btn_wakeup_release(void);
+                app_btn_wakeup_release();
+                LISA_LOGI(TAG, "ADC button 1 long press release - stop recording\n");
             }
+           
             break;
             
         case LISA_BTN_ID_ADC_2:
-            /* ADC按键2：切换信息页面 */
+            /* ADC按键2：拍照识别 */
             if (event == LISA_BTN_PRESS_CLICK) {
-                printf("ADC button 2 click - toggle info page\n");
-                assist_controller_trigger_event(CONTROLLER_EVENT_OPT_TOGGLE_INFO_PAGE, NULL, 0);
+                printf("ADC button 2 click - photo recognition\n");
+                extern int photo_recognition_trigger(void);
+                photo_recognition_trigger();
             }
             break;
             
         case LISA_BTN_ID_ADC_3:
-            /* ADC按键3：3次点击恢复出厂设置 */
-            if (event == LISA_BTN_PRESS_TRIPLE_CLICK) {
+            /* 切换信息页面 */
+            if (event == LISA_BTN_PRESS_CLICK) {
+                printf("ADC button 2 click - toggle info page\n");
+                assist_controller_trigger_event(CONTROLLER_EVENT_OPT_TOGGLE_INFO_PAGE, NULL, 0);
+            }else if (event == LISA_BTN_PRESS_REPEAT_CLICK) {
+                // 恢复出厂设置
                 printf("ADC button 3 triple click - factory reset\n");
                 factory_reset();
                 extern int play_factory_reset_audio(void);
                 wifi_mgr_sta_disconnect(false);
+                
+                // 手动触发WiFi断开事件，更新UI图标状态
+                view_wifi_info_t wifi_info = {
+                    .is_enable = wifi_mgr_sta_is_enable(),
+                    .state = VIEW_WIFI_STATE_DISCONNECTED
+                };
+                assist_controller_trigger_event(CONTROLLER_EVENT_STATE_WIFI_DISCONNECTED, &wifi_info, sizeof(view_wifi_info_t));
+                printf("WiFi disconnected event triggered to update UI\n");
+                
                 play_factory_reset_audio();
             }
             break;
@@ -230,6 +265,13 @@ int arcs_nvs_init(void)
     return 0;
 }
 #endif
+
+static void log_shell_backend_output(const uint8_t *log, uint32_t len, void *data)
+{
+    extern void lisa_shell_output_raw(const char *data, int len);
+    lisa_shell_output_raw((const char *)log, len);
+}
+
 static void app_task(void *param)
 {
     ipc_mem_init(1);
@@ -240,12 +282,17 @@ static void app_task(void *param)
     LISA_LOGI(TAG, "system init end");
 
     extern int lisa_shell_init(void);
-    extern void lisa_shell_output_raw(const char *data, int len);
-	lisa_shell_init();
 
-    extern int lisa_log_init(void);
-    lisa_log_init();
-    lisa_log_output_handle_set(lisa_shell_output_raw);
+    lisa_shell_init();
+
+    /* shell的串口和系统默认的日志输出串口是同一个, 这里暂停系统默认的日志输出 */
+    lisa_log_backend_pause("sys.log");
+    lisa_log_backend_add("user.shell", log_shell_backend_output, NULL);
+
+
+    // extern int lisa_log_init(void);
+    // lisa_log_init();
+    // lisa_log_output_handle_set(lisa_shell_output_raw);
 
     /**
 	 * AP侧先核间通信建立后再进行wifi初始化
@@ -346,7 +393,7 @@ static void app_task(void *param)
     app_player_init();
     LISA_LOGI(TAG, "app_player init end");
 
-    lisa_aiui_set_interactive_mode(INTER_CONTINUE);
+    // lisa_aiui_set_interactive_mode(INTER_BUTTON);
 
     // Welcome
     extern void app_main(void);
@@ -366,49 +413,25 @@ static void app_task(void *param)
 #endif
     listen_mic_gain_init();
     assistant_view_userdata_load();
-    // video_camera_init();
+
+    video_camera_init();
+    camera_senor_release();
+
+    /* 初始化二维码管理器 */
+    qrcode_manager_init();
+    LISA_LOGI(TAG, "QR code manager initialized");
 
     assist_controller_init();
+    
+    /* 初始化WiFi扫描管理器（懒加载模式，实际线程创建在第一次触发扫描时） */
+    wifi_scan_manager_init();
+    LISA_LOGI(TAG, "WiFi scan manager initialized");
 
-    // Check if WiFi account is already configured
-    bool has_wifi_config = false;
-    
-    // Use the same API as wifi list command to get saved WiFi networks
-    wifi_mgr_sta_config_t *matched_list = NULL;
-    ret = wifi_mgr_storage_search_ap(&matched_list, SEARCH_ALL, NULL);
-    
-    if (ret > 0 && matched_list != NULL) {
-        printf("Found %d saved WiFi network(s)\n", ret);
-        
-        // Print the found WiFi configurations for debugging
-        for (int i = 0; i < ret; i++) {
-            printf("WiFi config [%d]: SSID=[%s], BSSID=[%02x:%02x:%02x:%02x:%02x:%02x]\n", 
-                   i + 1,
-                   matched_list[i].ssid,
-                   matched_list[i].bssid[0], matched_list[i].bssid[1], matched_list[i].bssid[2],
-                   matched_list[i].bssid[3], matched_list[i].bssid[4], matched_list[i].bssid[5]);
-        }
-        
-        has_wifi_config = true;
-        
-        // Free the matched list
-        free(matched_list);
-    } else if (ret == 0) {
-        printf("No saved WiFi networks found\n");
-    } else {
-        printf("Failed to get saved WiFi networks, error: %d\n", ret);
-    }
-    
-    if (!has_wifi_config) {
-        printf("No valid WiFi configuration found\n");
-        extern int change_info_page(void);
-        change_info_page();
-        enter_ble_config();
-    } else {
-        ;
-    }
+    /* 启动LVGL heap监控线程（临时调试用） */
+    // extern void lvgl_heap_monitor_start(void);
+    // lvgl_heap_monitor_start();
+    // LISA_LOGI(TAG, "LVGL heap monitor started");
 
-    // Add your logic here based on has_wifi_config
 }
 
 static void *cjson_malloc(size_t sz){
@@ -441,7 +464,7 @@ int main(int argc, char **argv)
     cJSON_InitHooks(&cjson_hooks);
 
     uint32_t time = xTaskGetTickCount();
-    const Config *config = config_init((const char *)0x300f0000);
+    const Config *config = config_init((const char *)0x301f0000);
     time = xTaskGetTickCount() - time;
     if (config) {
         config_print(config);

@@ -16,10 +16,25 @@
 #include "view_runner.h"
 #include "view_events.h"
 #include "lisaui_user_data.h"
+#include "assistant_controller.h"
+#include "lisa_aiui.h"
+#include "config_parser.h"
+#include "lisaui_user_data.h"
+#include <stdlib.h>
+
 #include "assistant_view.h"
 
 #include "lisa_log.h"
+#include "cJSON.h"
+#include "lisaui_manager.h"  /* 使用lisaui_group_t和lisaui_manager_get_current_group */
+#include "user_groups.h"     /* 使用LISAUI_GROUP_INDEX_SETTING */
+#include "sound_player.h"    /* 使用sound_player_t和listen_soundplayer_play */
 // #include "ui.h"
+
+/* 外部函数声明 */
+extern bool is_primary_page_active(void);
+extern sound_player_t *s_sound_player;
+extern void listen_soundplayer_play(sound_player_t *handle, uint16_t toneid, bool print_log);
 
 static const char *TAG = "assistant_view";
 
@@ -111,11 +126,17 @@ EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_M2U_INTER_WAKEUP)
 EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_M2U_ROLES_UPDATE)
 EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_M2U_ROLE_EMOJI_UPDATE)
 EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_M2U_MCP_EMOJI_UPDATE)
+EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_M2U_STANDBY_TEXTS_UPDATE)
 EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_M2U_INTER_END)
+EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_M2U_TTS_PLAY_FINISH)
 EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_M2U_SETTING_WIFI_UPDATE)
 EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_M2U_SETTING_BATTERY_UPDATE)
 EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_U2M_PAGE_INFO_TOGGLE)
+EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_U2M_PAGE_ALARM_SUCCESS_SHOW)
+EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_U2M_PAGE_ALARM_RING_SHOW)
 EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_U2M_SETTING_HOME_UPDATE)
+EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_M2U_CAMERA_IMAGE_SHOW)
+EBUS_MESSAGE_PUB_BY_WORK_DEFINE(LISAUI_EBUS_CH_EVENT_M2U_CAMERA_IMAGE_HIDE)
 static int setup(void)
 {
     return 0;
@@ -176,6 +197,9 @@ static int update_event(view_event_e event)
             }
             is_wakeup = true;
             is_inter_state_update = true;
+            
+            // Hide camera image on wakeup
+            assistant_view_hide_camera_image();
             break;
         case VIEW_EVENT_AUDIO_CONNECT_CLOUD_FAILED:
             _userdata->inter.local_state = LISAUI_USERDATA_INTER_LOCAL_STATE_IDLE;
@@ -189,10 +213,16 @@ static int update_event(view_event_e event)
                 _userdata->inter.iat_text[0] = '\0';
             }
             is_inter_state_update = true;
+            
+            // Hide camera image when ASR starts
+            assistant_view_hide_camera_image();
             break;
         case VIEW_EVENT_AUDIO_TRIGGERED_VAD:
             _userdata->inter.remote_state = LISAUI_USERDATA_INTER_REMOTE_STATE_THINKING;
             is_inter_state_update = true;
+            
+            // Hide camera image when ASR result is received
+            assistant_view_hide_camera_image();
             break;
         case VIEW_EVENT_AUDIO_PLAY_START:
             break;
@@ -231,6 +261,27 @@ static int update_event(view_event_e event)
     if(is_wakeup){
         workqueue_submit(view_handler->view->workq,
             EBUS_MESSAGE_PUB_BY_WORK_DECLARE(LISAUI_EBUS_CH_EVENT_M2U_INTER_WAKEUP), NULL, 0);
+        // 按需求：外部唤醒时切回主界面，使用EBUS方式
+        // 仅当不在主界面时发送，且增加简单防抖
+        // 但如果在设置页面，则不切换（设置页面已禁用唤醒录音）
+        static uint32_t last_home_evt_ms = 0;
+        uint32_t now_ms = 0;
+        struct timeval _tv_now;
+        if (gettimeofday(&_tv_now, NULL) == 0) {
+            now_ms = (uint32_t)(_tv_now.tv_sec * 1000ULL + _tv_now.tv_usec / 1000ULL);
+        }
+        
+        /* 检查当前是否在设置组，如果是则不切换页面 */
+        lisaui_group_t *current_group = lisaui_manager_get_current_group();
+        bool is_in_setting_group = (current_group && current_group->info.id == LISAUI_GROUP_INDEX_SETTING);
+        
+        if (!is_primary_page_active() && !is_in_setting_group && (now_ms - last_home_evt_ms > 300)) {
+            last_home_evt_ms = now_ms;
+            workqueue_submit(view_handler->view->workq,
+                EBUS_MESSAGE_PUB_BY_WORK_DECLARE(LISAUI_EBUS_CH_EVENT_U2M_SETTING_HOME_UPDATE), NULL, 0);
+        } else if (is_in_setting_group) {
+            LISA_LOGI(TAG, "Wakeup ignored: currently in settings page");
+        }
     }
 
     if(is_cloud_end){
@@ -245,7 +296,8 @@ static int update_event(view_event_e event)
 
     return 0;
 }
-int change_info_page(void)
+/* 显示info页面，根据场景执行不同逻辑 */
+int show_info_page(info_page_scenario_e scenario)
 {
     // 检查是否已经在info页面
     extern bool is_info_page_active(void);
@@ -254,10 +306,178 @@ int change_info_page(void)
         return 0;
     }
 
+    // 显示info页面
     workqueue_submit(view_handler->view->workq,
         EBUS_MESSAGE_PUB_BY_WORK_DECLARE(LISAUI_EBUS_CH_EVENT_U2M_PAGE_INFO_TOGGLE), NULL, 0);
-    void enter_ble_config(void);
-    enter_ble_config();
+    
+    // 根据场景执行不同逻辑
+    switch (scenario) {
+        case INFO_PAGE_SCENARIO_OFFLINE:
+            /* 未联网：启动BLE配网，播放TONE_ID_70 */
+            {
+                void enter_ble_config(void);
+                enter_ble_config();  // 这会触发播放TONE_ID_70
+                printf("Info page: offline scenario, BLE config started\n");
+            }
+            break;
+            
+        case INFO_PAGE_SCENARIO_ONLINE:
+            /* 联网：不启动BLE配网，不播放提示音 */
+            printf("Info page: online scenario, no BLE config\n");
+            break;
+            
+        case INFO_PAGE_SCENARIO_OUT_OF_LIMIT:
+            /* 额度用完：不启动BLE配网，播放TONE_ID_60 */
+            // listen_soundplayer_play(s_sound_player, 60, 0);  // TONE_ID_60
+            printf("Info page: out of limit scenario, playing error tone\n");
+            break;
+            
+        default:
+            printf("Info page: unknown scenario %d\n", scenario);
+            break;
+    }
+    
+    return 0;
+}
+
+/* 兼容旧接口：仅显示info页面，不启动BLE配网 */
+int show_info_page_only(void)
+{
+    return show_info_page(INFO_PAGE_SCENARIO_ONLINE);
+}
+
+/* 兼容旧接口：显示info页面并启动BLE配网 */
+int change_info_page(void)
+{
+    return show_info_page(INFO_PAGE_SCENARIO_OFFLINE);
+}
+
+// 显示闹钟设置成功页面 - 使用EBUS机制
+int show_alarm_success_page_with_time(const char *alarm_time, const char *alarm_date)
+{
+    printf("Showing alarm success page - time: %s, date: %s\n", 
+           alarm_time ? alarm_time : "7:00", 
+           alarm_date ? alarm_date : "4月3日 周四");
+    
+    // 创建闹钟时间参数结构（使用exram_malloc）
+    lisaui_alarm_time_params_t *params = exram_malloc(32, sizeof(lisaui_alarm_time_params_t));
+    if (!params) {
+        printf("Failed to allocate memory for alarm params\n");
+        return -1;
+    }
+    
+    // 填充闹钟时间参数
+    strncpy(params->alarm_time, alarm_time ? alarm_time : "7:00", sizeof(params->alarm_time) - 1);
+    params->alarm_time[sizeof(params->alarm_time) - 1] = '\0';
+    
+    strncpy(params->alarm_date, alarm_date ? alarm_date : "4月3日 周四", sizeof(params->alarm_date) - 1);
+    params->alarm_date[sizeof(params->alarm_date) - 1] = '\0';
+    
+    printf("DEBUG: Prepared params - time: %s, date: %s, size: %zu\n", 
+           params->alarm_time, params->alarm_date, sizeof(lisaui_alarm_time_params_t));
+    
+    // 使用工作队列提交任务，携带时间参数
+    int result = workqueue_submit(view_handler->view->workq,
+        EBUS_MESSAGE_PUB_BY_WORK_DECLARE(LISAUI_EBUS_CH_EVENT_U2M_PAGE_ALARM_SUCCESS_SHOW), 
+        params, sizeof(lisaui_alarm_time_params_t));
+    
+    printf("DEBUG: workqueue_submit result: %d\n", result);
+    
+    /* 如果提交失败，释放内存 */
+    if (result != 0) {
+        exram_free(params);
+        printf("ERROR: Failed to submit alarm success event, memory freed\n");
+        return -1;
+    }
+    
+    return 0;
+}
+
+// 显示闹钟响起页面 - 使用EBUS机制
+int show_alarm_ring_page_with_time(const char *alarm_time, const char *alarm_date)
+{
+    printf("Showing alarm ring page - time: %s, date: %s\n", 
+           alarm_time ? alarm_time : "7:00", 
+           alarm_date ? alarm_date : "4月3日 周四");
+    
+    // 创建闹钟时间参数结构（使用exram_malloc）
+    lisaui_alarm_time_params_t *params = exram_malloc(32, sizeof(lisaui_alarm_time_params_t));
+    if (!params) {
+        printf("Failed to allocate memory for alarm params\n");
+        return -1;
+    }
+    
+    // 填充闹钟时间参数
+    strncpy(params->alarm_time, alarm_time ? alarm_time : "7:00", sizeof(params->alarm_time) - 1);
+    params->alarm_time[sizeof(params->alarm_time) - 1] = '\0';
+    
+    strncpy(params->alarm_date, alarm_date ? alarm_date : "4月3日 周四", sizeof(params->alarm_date) - 1);
+    params->alarm_date[sizeof(params->alarm_date) - 1] = '\0';
+    
+    // 使用工作队列提交任务，携带时间参数
+    int result = workqueue_submit(view_handler->view->workq,
+        EBUS_MESSAGE_PUB_BY_WORK_DECLARE(LISAUI_EBUS_CH_EVENT_U2M_PAGE_ALARM_RING_SHOW), 
+        params, sizeof(lisaui_alarm_time_params_t));
+    
+    /* 如果提交失败，释放内存 */
+    if (result != 0) {
+        exram_free(params);
+        printf("ERROR: Failed to submit alarm ring event, memory freed\n");
+        return -1;
+    }
+    
+    return 0;
+}
+
+static void camera_image_show_work(void *param)
+{
+    ebus_message_pub(view_handler->view->ebus_info.base_event_chn,
+                     LISAUI_EBUS_CH_EVENT_M2U_CAMERA_IMAGE_SHOW,
+                     param,
+                     sizeof(lisaui_camera_image_params_t));
+}
+
+// 显示拍照图片到页面
+int assistant_view_show_camera_image(const uint16_t *rgb565_data, uint32_t width, uint32_t height)
+{
+    if (!rgb565_data) {
+        printf("Invalid rgb565_data\n");
+        return -1;
+    }
+    
+    // 使用exram_malloc动态分配内存（ebus系统需要动态内存）
+    lisaui_camera_image_params_t *params = exram_malloc(32, sizeof(lisaui_camera_image_params_t));
+    if (!params) {
+        printf("ERROR: Failed to allocate memory for camera image params\n");
+        return -1;
+    }
+    
+    params->rgb565_data = rgb565_data;
+    params->width = width;
+    params->height = height;
+    
+    printf("DEBUG: Sending camera image event: params=%p, buffer=%p, size=%dx%d, params_size=%zu\n",
+           params, rgb565_data, width, height, sizeof(lisaui_camera_image_params_t));
+    
+    // 使用工作队列提交任务（接收端会用exram_free释放内存）
+    int result = workqueue_submit(view_handler->view->workq,
+                                  camera_image_show_work,
+                                  params,
+                                  0);
+    
+    printf("DEBUG: workqueue_submit result: %d\n", result);
+    
+    return 0;
+}
+
+// 隐藏拍照图片
+int assistant_view_hide_camera_image(void)
+{
+    // 使用工作队列提交任务，无需参数
+    workqueue_submit(view_handler->view->workq,
+        EBUS_MESSAGE_PUB_BY_WORK_DECLARE(LISAUI_EBUS_CH_EVENT_M2U_CAMERA_IMAGE_HIDE), 
+        NULL, 0);
+    
     return 0;
 }
 
@@ -592,6 +812,16 @@ static int update_role_emoji(const char *emoji_string) {
     return 0;
 }
 
+static int update_wifi_scan_complete(void) {
+    LISA_LOGI(TAG, "[%s] WiFi scan complete, calling UI handler", __FUNCTION__);
+    
+    // 调用WiFi设置页面的处理函数
+    extern void page_setting_network_on_wifi_scan_complete(void);
+    page_setting_network_on_wifi_scan_complete();
+    
+    return 0;
+}
+
 static int update_mcp_emoji(const char *emoji_string) {
     if (!emoji_string) {
         LISA_LOGE(TAG, "[%s] emoji_string is NULL", __FUNCTION__);
@@ -744,6 +974,7 @@ assistant_view_t *assistant_view_init(assistant_view_cbs_t *cbs)
     view->ops.update_mcp_emoji = update_mcp_emoji;
     view->ops.update_reply_text = update_reply_text;
     view->ops.update_battery_status = update_battery_info_work;
+    view->ops.update_wifi_scan_complete = update_wifi_scan_complete;
 
     view_setting_init(view);
 
@@ -765,4 +996,122 @@ assistant_view_t *assistant_view_init(assistant_view_cbs_t *cbs)
     _bus_init(view);
     view_runner_start(view);
     return view;
+}
+
+/**
+ * @brief 更新待机轮播文本
+ * @param banner_json_str banner JSON字符串
+ * @return 0 on success, negative on error
+ */
+int assistant_view_update_standby_texts(const char *banner_json_str)
+{
+    if (!banner_json_str || !view_handler || !view_handler->view) {
+        LISA_LOGE(TAG, "[%s] Invalid parameters", __FUNCTION__);
+        return -EINVAL;
+    }
+    
+    cJSON *banner = cJSON_Parse(banner_json_str);
+    if (!banner) {
+        LISA_LOGE(TAG, "[%s] Failed to parse banner JSON", __FUNCTION__);
+        return -EINVAL;
+    }
+    
+    cJSON *resources = cJSON_GetObjectItem(banner, "resources");
+    cJSON *interval = cJSON_GetObjectItem(banner, "interval_ms");
+    
+    if (!resources || !cJSON_IsArray(resources) || !interval || !cJSON_IsNumber(interval)) {
+        LISA_LOGE(TAG, "[%s] Invalid banner format", __FUNCTION__);
+        cJSON_Delete(banner);
+        return -EINVAL;
+    }
+    
+    int resources_count = cJSON_GetArraySize(resources);
+    uint32_t interval_ms = (uint32_t)interval->valueint;
+    
+    if (resources_count <= 0 || resources_count > 10) {
+        LISA_LOGE(TAG, "[%s] Invalid resources count: %d", __FUNCTION__, resources_count);
+        cJSON_Delete(banner);
+        return -EINVAL;
+    }
+    
+    // 提取文本数组
+    const char *texts[10];  // 最大数量
+    int valid_count = 0;
+    
+    for (int i = 0; i < resources_count && i < 10; i++) {
+        cJSON *resource = cJSON_GetArrayItem(resources, i);
+        if (resource) {
+            cJSON *text_item = cJSON_GetObjectItem(resource, "text");
+            if (text_item && cJSON_IsString(text_item)) {
+                texts[valid_count] = text_item->valuestring;
+                LISA_LOGI(TAG, "[%s] Found standby text: %s", __FUNCTION__, texts[valid_count]);
+                valid_count++;
+            }
+        }
+    }
+    
+    if (valid_count == 0) {
+        LISA_LOGE(TAG, "[%s] No valid texts found", __FUNCTION__);
+        cJSON_Delete(banner);
+        return -EINVAL;
+    }
+    
+    int ret = lisaui_userdata_set_standby_texts(texts, valid_count, interval_ms, true);
+    
+    cJSON_Delete(banner);
+    
+    if (ret != 0) {
+        LISA_LOGE(TAG, "[%s] Failed to set standby texts, ret=%d", __FUNCTION__, ret);
+        return ret;
+    }
+    
+    LISA_LOGI(TAG, "[%s] Successfully set %d standby texts with interval %dms", 
+             __FUNCTION__, valid_count, interval_ms);
+    
+    // 触发待机文本更新事件，通知 UI 层数据已更新
+    workqueue_submit(view_handler->view->workq,
+        EBUS_MESSAGE_PUB_BY_WORK_DECLARE(LISAUI_EBUS_CH_EVENT_M2U_STANDBY_TEXTS_UPDATE), 
+        NULL, 0);
+    
+    return 0;
+}
+
+/* finish帧标志：用于区分TTS播放完成和finish帧 */
+static bool g_is_finish_frame = false;
+
+/**
+ * @brief 设置finish帧标志（由proc_mgr调用）
+ */
+void assistant_view_set_finish_frame_flag(void)
+{
+    g_is_finish_frame = true;
+    LISA_LOGI(TAG, "Finish frame flag set");
+}
+
+/**
+ * @brief 获取并清除finish帧标志（由page_primary调用）
+ */
+bool assistant_view_get_and_clear_finish_frame_flag(void)
+{
+    bool flag = g_is_finish_frame;
+    g_is_finish_frame = false;
+    if (flag) {
+        LISA_LOGI(TAG, "Finish frame flag retrieved and cleared");
+    }
+    return flag;
+}
+
+/**
+ * @brief 触发TTS播放完成事件
+ */
+void assistant_view_trigger_tts_finish(void)
+{
+    if (!view_handler || !view_handler->view || !view_handler->view->workq) {
+        LISA_LOGE(TAG, "[%s] Invalid view_handler or workq", __FUNCTION__);
+        return;
+    }
+    
+    workqueue_submit(view_handler->view->workq,
+        EBUS_MESSAGE_PUB_BY_WORK_DECLARE(LISAUI_EBUS_CH_EVENT_M2U_TTS_PLAY_FINISH), 
+        NULL, 0);
 }

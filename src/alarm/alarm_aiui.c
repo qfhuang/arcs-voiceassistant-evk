@@ -1,6 +1,7 @@
 #include "string.h"
 #include "stdint.h"
 #include "cJSON.h"
+#include <stdio.h>
 
 #include <time.h>
 
@@ -52,6 +53,27 @@ static void alarm_aiui_unknown_intent_handle(uint64_t timestamp, const uint8_t *
 	LISA_LOGD(TAG, "unsupported intent");
 }
 
+// 将timestamp转换为显示格式
+static void format_timestamp_to_display(uint64_t timestamp, char *time_str, size_t time_size, char *date_str, size_t date_size)
+{
+	time_t alarm_time = (time_t)timestamp;
+	struct tm *tm_info = localtime(&alarm_time);
+	
+	if (tm_info) {
+		// 格式化时间 "HH:MM"
+		strftime(time_str, time_size, "%H:%M", tm_info);
+		
+		// 格式化日期 "MM月DD日 周X"
+		const char *weekdays[] = {"周日", "周一", "周二", "周三", "周四", "周五", "周六"};
+		snprintf(date_str, date_size, "%d月%d日 %s", 
+				tm_info->tm_mon + 1, tm_info->tm_mday, weekdays[tm_info->tm_wday]);
+	} else {
+		// 备用默认值
+		strncpy(time_str, "7:00", time_size - 1);
+		strncpy(date_str, "4月3日 周四", date_size - 1);
+	}
+}
+
 static void alarm_aiui_create_intent_handle(uint64_t timestamp, const uint8_t *text)
 {
 	struct timeval tm;
@@ -65,8 +87,24 @@ static void alarm_aiui_create_intent_handle(uint64_t timestamp, const uint8_t *t
 		return;
 	}
 
+	// 设置系统闹钟
 	ls_alarm_insert_by_timestamp(timestamp, text);
+	
+	// 触发控制器事件
 	assist_controller_trigger_event(CONTROLLER_EVENT_STATE_ALARM_ADD_ITEM, &timestamp, sizeof(timestamp));
+	
+	// 显示闹钟设置成功页面
+	char time_str[16];
+	char date_str[32];
+	format_timestamp_to_display(timestamp, time_str, sizeof(time_str), date_str, sizeof(date_str));
+	
+	LISA_LOGD(TAG, "Alarm set successfully - showing success page with time: %s, date: %s", time_str, date_str);
+	
+	// 调用闹钟设置成功页面
+	int result = show_alarm_success_page_with_time(time_str, date_str);
+	if (result != 0) {
+		LISA_LOGW(TAG, "Failed to show alarm success page, error: %d", result);
+	}
 }
 
 static void alarm_aiui_cancel_intent_handle(uint64_t timestamp, const uint8_t *text)
@@ -219,7 +257,7 @@ static int alarm_aiui_slots_item_parse(cJSON *slots_item, char **out)
 
 int alarm_aiui_intent_process(cJSON *intent_root)
 {
-	int alarm_intent;
+    int alarm_intent;
 
 	cJSON *semantic = cJSON_GetObjectItem(intent_root, "semantic");
 	if (semantic == NULL) {
@@ -274,9 +312,18 @@ int alarm_aiui_intent_process(cJSON *intent_root)
 		}
 	}
 
-	alarm_aiui_intent_handle_dispatch(alarm_intent, alarm_type, datetime_string, content_string);
-	lisa_mem_free(datetime_string);
-	lisa_mem_free(content_string);
+    // 过滤无效的创建请求：没有携带 datetime 的第一段JSON会导致后续流程访问空指针
+    // 这里直接跳过派发，避免崩溃（第二段含 datetime 的JSON会正常进入派发）
+    if (datetime_string == NULL) {
+        LISA_LOGI(TAG, "Filter alarm create: missing datetime slot, skip dispatch");
+        lisa_mem_free(datetime_string);
+        lisa_mem_free(content_string);
+        return 0;
+    }
+
+    alarm_aiui_intent_handle_dispatch(alarm_intent, alarm_type, datetime_string, content_string);
+    lisa_mem_free(datetime_string);
+    lisa_mem_free(content_string);
 
 	return 0;
 }
@@ -286,4 +333,9 @@ int alarm_aiui_init(alarm_aiui_user_callback_t cb)
 	ls_alarm_init((ls_alarm_user_callback_t)cb);
 
 	return 0;
+}
+
+void alarm_aiui_cleanup_expired(void)
+{
+	ls_alarm_cleanup_expired();
 }

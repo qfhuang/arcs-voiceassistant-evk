@@ -28,6 +28,9 @@
 #include "alarm_aiui.h"
 #include "lisa_aiui_rid_man.h"
 #include "mcp_integration.h"
+#include "lisa_thread.h"
+#include "assistant_view.h"
+#include "qrcode_manager.h"
 
 typedef enum {
 	NLP_RESULT_INIT,
@@ -110,7 +113,11 @@ void app_proc_msg(const char *msg, int len)
 	}
 	memcpy(data, msg, len);
 	data[len] = '\0';
-	evs_handler_post_runnable(_proc_msg_continue, (void *)data);
+	int ret = evs_handler_post_runnable(_proc_msg_continue, (void *)data);
+	if (ret != 0) {
+		LISA_LOGE(TAG, "Failed to post runnable, freeing allocated memory");
+		lisa_mem_free(data);
+	}
 }
 
 static int play_timeout_audio(void)
@@ -143,6 +150,16 @@ int play_factory_reset_audio(void)
     return 0;
 }
 
+int play_device_config_audio(void)
+{
+    listen_soundplayer_play(s_sound_player, TONE_ID_104, 0);
+    return 0;
+}
+int play_auth_failed_audio(void)
+{
+    listen_soundplayer_play(s_sound_player, TONE_ID_105, 0);
+    return 0;
+}
 static void _release_audio_list()
 {
 	if (s_audio_list) lisa_mem_free(s_audio_list);
@@ -161,9 +178,6 @@ static void _on_tts_focus_state(focus_state_e state, channel_type_e by_which)
 				audioplayer->on_directive(audioplayer, AUDIO_PLAY, s_audio_list, s_audio_size);
 				_release_audio_list();
 			}
-            if (lisa_aiui_get_interactive_mode() == INTER_CONTINUE) {
-                lisa_timer_start(tts_timer);
-            }
 		} else if (by_which == AIP) {  // TTS被唤醒打断, 不清除资源
 
 		} else {  // tts被资源播放、闹钟打断，不播放歌曲，不反问
@@ -283,7 +297,7 @@ int weather_aiui_intent_process(cJSON *intent_root)
 	char *json_str = cJSON_PrintUnformatted(item); // 格式化成字符串
 	LISA_LOGI(TAG, "weather_aiui_intent_process, text: %s", json_str);
 	assist_controller_trigger_event(CONTROLLER_EVENT_STATE_WEATHER_UPDATE, json_str, strlen(json_str) + 1);
-    free(json_str);
+    cJSON_free(json_str);  /* Use cJSON_free instead of free */
 
 	return 0;
 }
@@ -310,8 +324,30 @@ static int _parser_intent(cJSON *root)
 		if (strcmp(service->valuestring, "scheduleX") == 0) {
 			/* alarm msg */
 			LISA_LOGI(TAG, "aiui alarm intent match");
-			// alarm_aiui_intent_process(root);
+			alarm_aiui_intent_process(root);
 			return 0;
+		}
+
+		if (strcmp(service->valuestring, "AIUI.control") == 0) {
+			/* AIUI control msg - check for exitFullDuplex */
+			cJSON *semantic = cJSON_GetObjectItem(root, "semantic");
+			if (semantic) {
+				cJSON *sema_item = cJSON_GetArrayItem(semantic, 0);
+				if (sema_item) {
+					cJSON *intent = cJSON_GetObjectItem(sema_item, "intent");
+					if (intent && cJSON_IsString(intent)) {
+						if (strcmp(intent->valuestring, "exitFullDuplex") == 0) {
+							LISA_LOGI(TAG, "exit full duplex - stop music");
+							audio_player_stop_by_user();
+							return 0;
+						} else if (strcmp(intent->valuestring, "EXIT") == 0) {
+							LISA_LOGI(TAG, "exit play - stop music");
+							audio_player_stop_by_user();
+							return 0;
+						}
+					}
+				}
+			}
 		}
 	}
 	LISA_LOGW(TAG, "[%s %d]", __FUNCTION__,__LINE__);
@@ -452,7 +488,7 @@ static int _proc_msg_continue(void *arg)
 	}
 
 	cJSON *action = cJSON_GetObjectItem(root, "action");
-	if (!action) {
+	if (!action || !cJSON_IsString(action)) {
 		LISA_LOGD(TAG, "%s@%d parser failed", __FUNCTION__, __LINE__);
 		goto PARSER_END;
 	}
@@ -495,17 +531,86 @@ static int _proc_msg_continue(void *arg)
 			}
 		}
 
-		// 暂时屏蔽画画技能，避免死机
+		/* 处理图片生成技能 - 提取二维码URL和错误信息 */
 		if (nlp_origin && cJSON_IsString(nlp_origin) && strcmp(nlp_origin->valuestring, "image_generation") == 0) {
-			LISA_LOGI(TAG, "Ignoring image_generation skill to prevent crash");
-			goto PARSER_END;
+			LISA_LOGI(TAG, "Processing image_generation skill");
+		
+			cJSON *_data = cJSON_GetObjectItem(data, "data");
+			if (_data) {
+				cJSON *result_array = cJSON_GetObjectItem(_data, "result");
+				if (result_array && cJSON_IsArray(result_array)) {
+					/* 获取第一个结果 */
+					cJSON *first_result = cJSON_GetArrayItem(result_array, 0);
+					if (first_result) {
+						/* 先获取URL（无论是否有错误） */
+						cJSON *url = cJSON_GetObjectItem(first_result, "url");
+						
+						/* 检查是否有错误信息 */
+						cJSON *error = cJSON_GetObjectItem(first_result, "error");
+						if (error) {
+							cJSON *error_code = cJSON_GetObjectItem(error, "code");
+							cJSON *error_msg = cJSON_GetObjectItem(error, "message");
+							
+							if (error_code && cJSON_IsString(error_code)) {
+								LISA_LOGI(TAG, "Image generation error: %s", error_code->valuestring);
+								
+								/* 检查是否是额度用完错误 */
+								if (strcmp(error_code->valuestring, "OutOfLimit") == 0) {
+									LISA_LOGI(TAG, "Out of limit error detected");
+									qrcode_manager_set_status(QR_STATUS_OUT_OF_LIMIT);
+									
+									/* 设置错误信息 */
+									if (error_msg && cJSON_IsString(error_msg)) {
+										LISA_LOGI(TAG, "Error message: %s", error_msg->valuestring);
+										qrcode_manager_set_error_message(error_msg->valuestring);
+									} else {
+										/* 使用默认错误信息（仅上方标题） */
+										qrcode_manager_set_error_message("今日交互额度已用完");
+									}
+									
+									/* 额度用完时，下载充值二维码（云端返回的URL） */
+									if (url && cJSON_IsString(url)) {
+										LISA_LOGI(TAG, "Downloading recharge QR code: %s", url->valuestring);
+										if (qrcode_manager_download_image(url->valuestring)) {
+											LISA_LOGI(TAG, "Recharge QR code downloaded successfully");
+										} else {
+											LISA_LOGW(TAG, "Failed to download recharge QR code");
+										}
+									}
+									
+									/* 显示info页面：额度用完场景（播放TONE_ID_60，不启动BLE配网） */
+									extern int show_info_page(info_page_scenario_e scenario);
+									show_info_page(INFO_PAGE_SCENARIO_OUT_OF_LIMIT);
+									LISA_LOGI(TAG, "Info page triggered for out of limit error");
+								}
+							}
+						} else {
+							/* 没有错误，获取二维码URL */
+							if (url && cJSON_IsString(url)) {
+								LISA_LOGI(TAG, "QR code URL received: %s", url->valuestring);
+								qrcode_manager_set_status(QR_STATUS_NORMAL);
+								qrcode_manager_set_error_message(NULL);
+								
+								/* 下载二维码图片到PSRAM */
+								if (qrcode_manager_download_image(url->valuestring)) {
+									LISA_LOGI(TAG, "QR code image downloaded successfully");
+									
+									// /* 播放配置成功提示音 (TONE_ID_72: config_net_success) */
+									// listen_soundplayer_play(s_sound_player, TONE_ID_72, 0);
+									
+									/* 联网成功后不自动显示info页面，只有按键或MCP调用时才显示 */
+									LISA_LOGI(TAG, "QR code ready, waiting for user trigger to display");
+								} else {
+									LISA_LOGW(TAG, "Failed to download QR code image");
+								}
+							}
+						}
+					}
+				}
+			}
 		}
 
-		// 不处理reply_text
-		// if (nlp_origin && cJSON_IsString(nlp_origin) && strcmp(nlp_origin->valuestring, "reply_text") == 0) {
-		// 	cJSON *nlp = cJSON_GetObjectItem(data, "nlp");
-		// 	if (nlp) {
-		// 		LISA_LOGI(TAG, "nlp: %s", nlp->valuestring);
+	// 		LISA_LOGI(TAG, "nlp: %s", nlp->valuestring);
 		// 		cJSON *stream_url = cJSON_GetObjectItem(nlp, "stream_url");
 		// 		if (stream_url && cJSON_IsString(stream_url)) {
 		// 			assist_controller_trigger_event(CONTROLLER_EVENT_STATE_REPLY_TEXT_UPDATE, stream_url->valuestring, strlen(stream_url->valuestring)+1);
@@ -513,8 +618,47 @@ static int _proc_msg_continue(void *arg)
 		// 	}
 		// }
 
+		cJSON *theme = cJSON_GetObjectItem(data, "theme");
+		if (theme) {
+			// 解析主题配置，提取待机文本
+			cJSON *frontend = cJSON_GetObjectItem(theme, "frontend");
+			if (frontend) {
+				cJSON *banner = cJSON_GetObjectItem(frontend, "banner");
+				if (banner) {
+					cJSON *resources = cJSON_GetObjectItem(banner, "resources");
+					if (resources && cJSON_IsArray(resources)) {
+						// 将整个 banner 对象转换为字符串，通过事件总线发送
+						char *banner_str = cJSON_Print(banner);
+						if (banner_str) {
+							LISA_LOGI(TAG, "Sending standby texts update: %s", banner_str);
+							assistant_view_update_standby_texts(banner_str);
+							cJSON_free(banner_str);
+						}
+					}
+				}
+			}
+		}
+
+		/* 处理小程序配置中的二维码链接 */
+		cJSON *mp_guide = cJSON_GetObjectItem(data, "mp_guide");
+		if (mp_guide) {
+			cJSON *role_config = cJSON_GetObjectItem(mp_guide, "role_config");
+			if (role_config) {
+				cJSON *image_url = cJSON_GetObjectItem(role_config, "image_url");
+				if (image_url && cJSON_IsString(image_url)) {
+					LISA_LOGI(TAG, "QR code image URL received: %s", image_url->valuestring);
+					/* 下载二维码图片到PSRAM */
+					if (qrcode_manager_download_image(image_url->valuestring)) {
+						LISA_LOGI(TAG, "QR code image downloaded successfully");
+					} else {
+						LISA_LOGW(TAG, "Failed to download QR code image");
+					}
+				}
+			}
+		}
+
 		cJSON *vad_sub = cJSON_GetObjectItem(data, "sub");
-		if (strcmp(vad_sub->valuestring, "vad") == 0) {
+		if (vad_sub && (strcmp(vad_sub->valuestring, "vad") == 0)) {
 			if (lisa_aiui_get_interactive_mode() == INTER_ONESHOT) {
 				// assist_controller_trigger_event(CONTROLLER_EVENT_STATE_VAD_END, NULL, 0);
 				recognizer_stop_record(s_rec);
@@ -661,10 +805,11 @@ static int _proc_msg_continue(void *arg)
 				// recognizer_stop_record(s_rec);
 				// recognizer_recognize_end(s_rec);
 				assist_controller_trigger_event(CONTROLLER_EVENT_STATE_AUDIO_PRE_IDLE, NULL, 0);
-
-				if (lisa_aiui_get_interactive_mode() == INTER_CONTINUE) {
-					lisa_timer_stop(tts_timer);
-				}
+				/* finish帧表示对话真正结束，无论什么模式都显示轮播 */
+				/* 通过设置一个标志，让页面知道这是finish帧触发的 */
+				extern void assistant_view_set_finish_frame_flag(void);
+				assistant_view_set_finish_frame_flag();
+				assistant_view_trigger_tts_finish();
 			}
 		}
 
@@ -673,8 +818,6 @@ static int _proc_msg_continue(void *arg)
 		// } else {
 		// 	recognizer_stop_record(s_rec);
 		// 	recognizer_recognize_end(s_rec);
-		// 	if (lisa_aiui_get_interactive_mode() == INTER_CONTINUE) {
-		// 		lisa_timer_stop(tts_timer);
 		// 		// play_timeout_audio();
 		// 	}
 		// 	assist_controller_trigger_event(CONTROLLER_EVENT_STATE_AUDIO_PRE_IDLE, NULL, 0);
@@ -692,9 +835,10 @@ static int _proc_msg_continue(void *arg)
 		if (!err_code) {
 			LISA_LOGE(TAG, "invalid error frame");
 		} else {
-			if (strcmp(err_code->valuestring, "401") == 0) {  // Token invalid
+			if (strcmp(err_code->valuestring, "10114") == 0) {  // Token invalid
 				LISA_LOGE(TAG, "invalid token, updating");
 				app_cloud_token_error();
+				play_auth_failed_audio();
 			}
 		}
 		app_cloud_disconnect();

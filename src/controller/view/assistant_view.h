@@ -48,6 +48,13 @@ typedef enum {
 
 } view_event_e;
 
+/* Info page display scenario */
+typedef enum {
+    INFO_PAGE_SCENARIO_OFFLINE,        /* WiFi not connected, show BLE QR code, play TONE_ID_70 */
+    INFO_PAGE_SCENARIO_ONLINE,         /* WiFi connected, show cloud QR code, no tone */
+    INFO_PAGE_SCENARIO_OUT_OF_LIMIT,   /* Quota used up, show error message, play TONE_ID_60 */
+} info_page_scenario_e;
+
 typedef enum {
 
     VIEW_WIFI_STATE_CONNECTING,
@@ -105,6 +112,7 @@ typedef struct {
     int (*update_mcp_emoji)(const char * emoji);
     int (*update_battery_status)(view_battery_info_t *battery_info);
     int (*update_reply_text)(const char *text, lisaui_userdata_text_mode_e mode);
+    int (*update_wifi_scan_complete)(void);  // WiFi扫描完成回调
 
 } assistant_view_ops_t;
 
@@ -141,6 +149,22 @@ typedef struct {
 } assistant_view_t;
 void assistant_view_userdata_load(void);
 assistant_view_t *assistant_view_init(assistant_view_cbs_t *cbs);
+
+// 显示拍照图片到页面
+int assistant_view_show_camera_image(const uint16_t *rgb565_data, uint32_t width, uint32_t height);
+
+// 隐藏拍照图片
+int assistant_view_hide_camera_image(void);
+
+// 更新待机轮播文本
+int assistant_view_update_standby_texts(const char *banner_json_str);
+
+// 触发TTS播放完成事件
+void assistant_view_trigger_tts_finish(void);
+
+// finish帧标志相关函数
+void assistant_view_set_finish_frame_flag(void);
+bool assistant_view_get_and_clear_finish_frame_flag(void);
 
 #ifdef __cplusplus
 }

@@ -1,0 +1,94 @@
+{
+    "version": "2.0",
+    "app_name": "evb",
+    "icon": {
+        "file": "default.png",
+        "type": "png"
+    },
+    "image": [
+        {
+            "file": "ap.bin",
+            "fmt": "raw",
+            "md5": "926633bdef61896b329120ab110cfed4",
+            "check": {
+                "type": "none",
+                "value": "0"
+            },
+            "copy_to": {
+                "type": "nor",
+                "addr": "0x100000",
+                "size": "390496"
+            }
+        },
+        {
+            "file": "app-config.json",
+            "fmt": "raw",
+            "md5": "972974fbf9bea447ce6a4113dae4e4e4",
+            "check": {
+                "type": "none",
+                "value": "0"
+            },
+            "copy_to": {
+                "type": "nor",
+                "addr": "0x1F0000",
+                "size": "2945"
+            }
+        },
+        {
+            "file": "tone.bin",
+            "fmt": "raw",
+            "md5": "81dd46302c914475633047642b871676",
+            "check": {
+                "type": "none",
+                "value": "0"
+            },
+            "copy_to": {
+                "type": "nor",
+                "addr": "0x200000",
+                "size": "797796"
+            }
+        },
+        {
+            "file": "wrap.json",
+            "fmt": "raw",
+            "md5": "9039385ec8076953c30ef63cb9e3f759",
+            "check": {
+                "type": "none",
+                "value": "0"
+            },
+            "copy_to": {
+                "type": "nor",
+                "addr": "0x300000",
+                "size": "763"
+            }
+        },
+        {
+            "file": "esr.bin",
+            "fmt": "raw",
+            "md5": "c72142d7c3c26dda7380db5e29946f4c",
+            "check": {
+                "type": "none",
+                "value": "0"
+            },
+            "copy_to": {
+                "type": "nor",
+                "addr": "0x310000",
+                "size": "1436480"
+            }
+        },
+        {
+            "file": "aiui.bin",
+            "fmt": "raw",
+            "md5": "0af0b0c13374d220c6c0da74b91d473e",
+            "check": {
+                "type": "none",
+                "value": "0"
+            },
+            "copy_to": {
+                "type": "nor",
+                "addr": "0x600000",
+                "size": "5923760"
+            }
+        }
+    ]
+}

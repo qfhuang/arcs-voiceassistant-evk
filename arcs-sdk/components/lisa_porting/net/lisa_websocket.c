@@ -355,7 +355,7 @@ static void _send_thread(void *param)
 									}
 									need_flush_data_size = nopoll_conn_pending_write_bytes(nopoll_conn);
 
-									if (lisa_os_get_tick_ms() - time > 3 * 1000) {
+									if (lisa_os_get_tick_ms() - time > CONFIG_LISA_NETWORK_SEND_TIME_OUT) {
 										LISA_LOGE(TAG, "send audio timeout");
 										lisa_mem_free(chunk.m_msg);
 										if (!ins->ws_stop) {
@@ -562,6 +562,21 @@ lisa_ws_err_e lisa_ws_disconnect(lisa_ws_t *ins)
         return LISA_WS_COMMON_ERR;
     }
 	ins->ws_stop = true;
+	ins->ws_conn = false;  // Immediately mark as disconnected to stop new data
+	
+	// Clear send queue immediately to prevent recorder from filling it
+	if (ins->tx_msg_queue) {
+		lisa_ws_msg_t chunk;
+		memset(&chunk, 0, sizeof(lisa_ws_msg_t));
+		while (lisa_queue_pop(ins->tx_msg_queue, &chunk, sizeof(lisa_ws_msg_t), 0) == LISA_OK) {
+			if (chunk.m_msg != NULL) {
+				lisa_mem_free(chunk.m_msg);
+			}
+			memset(&chunk, 0, sizeof(lisa_ws_msg_t));
+		}
+		LISA_LOGI(TAG, "Send queue cleared on disconnect");
+	}
+	
 	lisa_thread_mdelay(10);
     return LISA_WS_OK;
 }

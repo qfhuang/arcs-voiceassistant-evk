@@ -49,6 +49,8 @@ typedef enum
     FLEX_BTN_PRESS_TRIPLE_CLICK,
     FLEX_BTN_PRESS_QUADRUPLE_CLICK,
     FLEX_BTN_PRESS_QUINTUPLE_CLICK,
+    FLEX_BTN_PRESS_SEXTUPLE_CLICK,
+    FLEX_BTN_PRESS_SEPTUPLE_CLICK,
     FLEX_BTN_PRESS_REPEAT_CLICK,
     FLEX_BTN_PRESS_SHORT_START,
     FLEX_BTN_PRESS_SHORT_UP,
@@ -140,8 +142,8 @@ typedef struct flex_button
 
     uint8_t id;
     uint8_t pressed_logic_level : 1;
-    uint8_t event               : 4;
-    uint8_t status              : 3;
+    uint8_t event               : 5;
+    uint8_t status              : 2;
 } flex_button_t;
 
 #ifdef __cplusplus

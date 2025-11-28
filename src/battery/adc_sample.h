@@ -16,7 +16,7 @@ extern "C" {
 
 
 void adc_sample_init(uint32_t ref, bool enable_scale, uint32_t channel);
-
+void adc_mutex_init(void);
 uint16_t adc_sample_get_channel_value(uint32_t channel);
 
 
