@@ -107,6 +107,7 @@ typedef struct {
     wifi_manager_os_ops_t os_ops;
     wifi_manager_wifi_ops_t wifi_ops;
     wifi_storage_ctx_t storage_ctx;
+    volatile bool scan_in_progress;
 } wifi_mgr_obj_t;
 
 static wifi_mgr_obj_t *s_wifi_mgr_obj = NULL;
@@ -233,8 +234,10 @@ static void wifi_mgr_dispatch_user_callbacks(wifi_mgr_wifi_event_t event, void *
             entry->connection_handler(&connection_info, entry->arg);
 
         } else if (event & WIFI_MGR_WIFI_EVT_STA_DISCONNECTED) {
-            // 只有在之前已连接的情况下才触发断开回调
-            if (s_wifi_mgr_obj->sta_device.sta_status == WIFI_MGR_STA_CONNECTED) {
+            // 在已连接或正在连接的情况下触发断开回调
+            // 这样才能处理4WAY_HANDSHAKE期间的密码错误断开
+            if (s_wifi_mgr_obj->sta_device.sta_status == WIFI_MGR_STA_CONNECTED ||
+                s_wifi_mgr_obj->sta_device.sta_status == WIFI_MGR_STA_CONNECTING) {
                 s_wifi_mgr_obj->sta_device.sta_status = WIFI_MGR_STA_DISCONNECTED;
                 wifi_mgr_connection_info_t connection_info = {0};
                 connection_info.sta_info = event_data;
@@ -242,7 +245,7 @@ static void wifi_mgr_dispatch_user_callbacks(wifi_mgr_wifi_event_t event, void *
                 connection_info.reason = 0;
                 entry->connection_handler(&connection_info, entry->arg);
             } else {
-                LISA_LOGD(TAG, "Received disconnect event but device was not connected, ignoring user callback");
+                LISA_LOGD(TAG, "Received disconnect event but device was not in connected/connecting state, ignoring user callback");
             }
 
         } else if (event & WIFI_MGR_WIFI_EVT_SCAN_DONE) {
@@ -271,6 +274,21 @@ static void wifi_mgr_dispatch_user_callbacks(wifi_mgr_wifi_event_t event, void *
 static void wifi_event_handler(wifi_mgr_wifi_event_t events, void *event_data, uint32_t data_len, void *arg)
 {
     LISA_LOGI(TAG, "%s: wifi_event: 0x%02X,event_data:%p ", __FUNCTION__, events,event_data);
+    
+    if (events & WIFI_MGR_WIFI_EVT_SCAN_DONE) {
+        WIFI_MGR_MUTEX_LOCK();
+        s_wifi_mgr_obj->scan_in_progress = false;
+        LISA_LOGI(TAG, "Scan completed, scan_in_progress = false");
+        WIFI_MGR_MUTEX_UNLOCK();
+    }
+    
+    if (events & WIFI_MGR_WIFI_EVT_SCAN_FAILED) {
+        WIFI_MGR_MUTEX_LOCK();
+        s_wifi_mgr_obj->scan_in_progress = false;
+        LISA_LOGI(TAG, "Scan failed, scan_in_progress = false");
+        WIFI_MGR_MUTEX_UNLOCK();
+    }
+    
     if (events & WIFI_MGR_WIFI_EVT_STA_CONNECTED) {
         wifi_mgr_sta_config_t *sta_config = event_data;
         s_wifi_mgr_obj->sta_device.sta_status = WIFI_MGR_STA_CONNECTED;
@@ -377,6 +395,7 @@ int wifi_mgr_init(wifi_mgr_ops_t *ops)
     memcpy(&s_wifi_mgr_obj->wifi_ops, ops->wifi_ops, sizeof(wifi_manager_wifi_ops_t));
 
     s_wifi_mgr_obj->sta_device.sta_status = WIFI_MGR_STA_DISCONNECTED;
+    s_wifi_mgr_obj->scan_in_progress = false;
 
     sys_dlist_init(&s_wifi_mgr_obj->wifi_callback_list);
 
@@ -482,7 +501,39 @@ int wifi_mgr_sta_enable()
 
 int wifi_mgr_sta_disable()
 {
-    return s_wifi_mgr_obj->wifi_ops.sta_disable();
+    WIFI_MGR_MUTEX_LOCK();
+    
+    if (s_wifi_mgr_obj->scan_in_progress) {
+        LISA_LOGW(TAG, "WiFi scan in progress, cannot disable WiFi");
+        WIFI_MGR_MUTEX_UNLOCK();
+        return -EBUSY;
+    }
+    
+    if (s_wifi_mgr_obj->sta_device.sta_status == WIFI_MGR_STA_CONNECTING) {
+        LISA_LOGW(TAG, "WiFi is connecting, cannot disable WiFi now");
+        WIFI_MGR_MUTEX_UNLOCK();
+        return -EBUSY;
+    }
+    
+    WIFI_MGR_MUTEX_UNLOCK();
+    
+    if (s_wifi_mgr_obj->sta_device.sta_status == WIFI_MGR_STA_CONNECTED) {
+        LISA_LOGI(TAG, "Disconnecting WiFi before disable");
+        s_wifi_mgr_obj->wifi_ops.sta_disconnect(false);
+    }
+    
+    int ret = s_wifi_mgr_obj->wifi_ops.sta_disable();
+    
+    if (ret == 0) {
+        WIFI_MGR_MUTEX_LOCK();
+        s_wifi_mgr_obj->sta_device.sta_status = WIFI_MGR_STA_DISCONNECTED;
+        LISA_LOGI(TAG, "WiFi disabled successfully, status updated to DISCONNECTED");
+        WIFI_MGR_MUTEX_UNLOCK();
+    } else {
+        LISA_LOGE(TAG, "WiFi disable failed: %d", ret);
+    }
+    
+    return ret;
 }
 
 bool wifi_mgr_sta_is_enable(void)
@@ -500,6 +551,11 @@ int wifi_mgr_sta_connect(wifi_mgr_sta_config_t *sta_config, bool asynchronous)
     ret = s_wifi_mgr_obj->wifi_ops.sta_connect(sta_config, wait);
     if (ret < 0) {
         LISA_LOGW(TAG,"station connect failed, ret: %d", ret);
+        // -116 (EINPROGRESS) 表示WiFi正在初始化，但连接会在后台继续
+        // 需要设置CONNECTING状态，以便后续DISCONNECTED事件能触发回调
+        if (asynchronous && ret == -116) {
+            s_wifi_mgr_obj->sta_device.sta_status = WIFI_MGR_STA_CONNECTING;
+        }
     } else if (ret == 0) {
         if (asynchronous) {
             s_wifi_mgr_obj->sta_device.sta_status = WIFI_MGR_STA_CONNECTING;
@@ -531,6 +587,15 @@ int wifi_mgr_sta_disconnect(bool asynchronous)
     int ret = s_wifi_mgr_obj->wifi_ops.sta_disconnect(wait);
     if (ret < 0) {
         LISA_LOGW(TAG, "station disconnect failed, ret: %d", ret);
+    } else {
+        // 主动更新状态为DISCONNECTED
+        // 因为SCANNING状态下disconnect不会触发WIFI_MGR_WIFI_EVT_STA_DISCONNECTED事件
+        WIFI_MGR_MUTEX_LOCK();
+        if (s_wifi_mgr_obj->sta_device.sta_status != WIFI_MGR_STA_DISCONNECTED) {
+            LISA_LOGI(TAG, "Disconnect successful, updating sta_status to DISCONNECTED");
+            s_wifi_mgr_obj->sta_device.sta_status = WIFI_MGR_STA_DISCONNECTED;
+        }
+        WIFI_MGR_MUTEX_UNLOCK();
     }
     return ret;
 }
@@ -551,16 +616,34 @@ int wifi_mgr_sta_get_connected_info(wifi_mgr_sta_config_t *sta_info)
 
 int wifi_mgr_scan_ap(wifi_mgr_scan_info_t *ap_info, uint32_t size, bool asynchronous)
 {
+    WIFI_MGR_MUTEX_LOCK();
+    
     if (!s_wifi_mgr_obj->wifi_ops.sta_is_enable()) {
         LISA_LOGW(TAG, "STA is disabled, scan not allowed");
+        WIFI_MGR_MUTEX_UNLOCK();
         return -ENODEV;
     }
+    
+    if (s_wifi_mgr_obj->scan_in_progress) {
+        LISA_LOGW(TAG, "Scan already in progress, rejecting new scan request");
+        WIFI_MGR_MUTEX_UNLOCK();
+        return -EBUSY;
+    }
+    
+    s_wifi_mgr_obj->scan_in_progress = true;
+    LISA_LOGI(TAG, "Scan started, scan_in_progress = true");
+    
+    WIFI_MGR_MUTEX_UNLOCK();
     
     uint32_t wait = asynchronous ? LISA_NO_WAIT : LISA_WAIT_FOREVER;
     int ret = s_wifi_mgr_obj->wifi_ops.scan_ap(ap_info, size, wait);
     
     if (ret < 0) {
-        LISA_LOGW(TAG, "Scan failed, ret: %d", ret);
+        LISA_LOGW(TAG, "Scan failed to start, ret: %d", ret);
+        WIFI_MGR_MUTEX_LOCK();
+        s_wifi_mgr_obj->scan_in_progress = false;
+        LISA_LOGI(TAG, "Scan failed, scan_in_progress = false");
+        WIFI_MGR_MUTEX_UNLOCK();
     }
     return ret;
 }

@@ -4,4 +4,10 @@ menu "lisa network configuration"
         bool "lisa network support"
         default n
 
+    config LISA_NETWORK_SEND_TIME_OUT
+        int "lisa network send timeout"
+        depends on LISA_NETWORK
+        default 3000
+        help
+            lisa network send timeout
 endmenu

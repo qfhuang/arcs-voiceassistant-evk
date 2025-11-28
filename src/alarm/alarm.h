@@ -14,6 +14,7 @@ struct ls_alarm {
 	struct ls_alarm *prev;
 	struct ls_alarm *next;
 	uint64_t timestamp;
+	uint32_t sequence_id;  // Sequence ID for tracking insertion order
 	ls_alarm_callbacks_t cb;
 	uint8_t text[LS_ALARM_TEXT_MAX_LEN];
 };
@@ -30,5 +31,6 @@ void ls_alarm_init(ls_alarm_user_callback_t cb);
 int ls_alarm_insert_by_timestamp(uint64_t timestamp, const uint8_t *text);
 int ls_alarm_delete_by_timestamp(uint64_t timestamp);
 struct ls_alarm *ls_alarm_get(void);
+void ls_alarm_cleanup_expired(void);
 
 #endif

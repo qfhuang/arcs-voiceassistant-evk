@@ -23,6 +23,7 @@
 #include "ebus/ebus.h"
 #include "lisaui_user_data.h"
 #include "led.h"
+#include "qrcode_manager.h"
 
 #define TAG "controller"
 #include "lisa_log.h"
@@ -328,24 +329,26 @@ static int ctrl_event_audio_idle_handler(void *arg, uint32_t len)
 /*wait for tts play finish*/
 static int ctrl_event_audio_pre_idle_handler(void *arg, uint32_t len)
 {
-    bool is_enter_idle = false;
-
     LISA_LOGI(TAG, "%s", __FUNCTION__);
+    
+    // 取消按键松手定时器（如果存在）
+    extern void app_btn_cancel_release_timer(void);
+    app_btn_cancel_release_timer();
+    
     if (assist_controller->status.is_tts_playing == true) {
         assist_controller->status.view_idle_wait_for_tts_finish = true;
     } else if (assist_controller->status.is_sound_playing == true) {
         assist_controller->status.view_idle_wait_for_sound_finish = true;
     } else {
-        if (assist_controller->view->ops.update_event != NULL) {
-            assist_controller->view->ops.update_event(VIEW_EVENT_AUDIO_IDLE);
-            is_enter_idle = true;
-        }
+        /* Even if TTS/sound is not playing now, it might start soon (finish frame arrives before TTS starts)
+         * So we set the wait flag and send INTER_IDLE event, TTS finish handler will trigger real IDLE */
+        assist_controller->status.view_idle_wait_for_tts_finish = true;
+        LISA_LOGI(TAG, "No TTS/sound playing, but set wait flag for potential delayed TTS");
     }
 
-    if (!is_enter_idle) {
-        if (assist_controller->view->ops.update_event != NULL) {
-            assist_controller->view->ops.update_event(VIEW_EVENT_AUDIO_INTER_IDLE);
-        }
+    /* Always send INTER_IDLE event when finish frame arrives, wait for TTS to complete */
+    if (assist_controller->view->ops.update_event != NULL) {
+        assist_controller->view->ops.update_event(VIEW_EVENT_AUDIO_INTER_IDLE);
     }
 
     return 0;
@@ -506,6 +509,8 @@ static int ctrl_event_tts_play_start_handler(void *arg, uint32_t len)
     if (assist_controller->view->ops.update_event != NULL) {
         assist_controller->view->ops.update_event(VIEW_EVENT_TTS_PLAY_START);
     }
+    
+    return 0;
 }
 
 static int ctrl_event_tts_play_finish_handler(void *arg, uint32_t len)
@@ -620,6 +625,25 @@ static int ctrl_event_wifi_scanning_handler(void *arg, uint32_t len)
 
 static int ctrl_event_wifi_scanned_handler(void *arg, uint32_t len)
 {
+    (void)arg;
+    (void)len;
+    
+    LISA_LOGI(TAG, "WiFi scan completed");
+    
+    if (assist_controller && assist_controller->view && assist_controller->view->ops.update_wifi_scan_complete) {
+        assist_controller->view->ops.update_wifi_scan_complete();
+    } else {
+        LISA_LOGE(TAG, "Error: update_wifi_scan_complete callback is not set");
+        return -ENOTSUP;
+    }
+    
+    return 0;
+}
+
+// 旧的处理逻辑（已废弃）
+#if 0
+static int ctrl_event_wifi_scanned_handler_old(void *arg, uint32_t len)
+{
     view_wifi_info_t *info = (view_wifi_info_t *)arg;
 
     if (assist_controller && assist_controller->view && assist_controller->view->ops.update_wifi_state) {
@@ -637,13 +661,14 @@ static int ctrl_event_wifi_scanned_handler(void *arg, uint32_t len)
             // 触发信息页面显示 - 发送页面切换事件
             if (assist_controller && assist_controller->view) {
                 // 发布页面切换事件
-                change_info_page();
+                // change_info_page();
         }
     }
 
 
     return 0;
 }
+#endif
 
 static int ctrl_event_role_emoji_update_handler(void *arg, uint32_t len)
 {
@@ -812,26 +837,20 @@ static int ctrl_event_opt_wifi_disconnect_handler(ctr_event_message_t *msg)
 
 static int ctrl_event_opt_wifi_scan_handler(ctr_event_message_t *msg)
 {
-
-    (void *)msg;
-    view_wifi_info_t info = {
-        .is_enable = true,
-        .state = VIEW_WIFI_STATE_SCANNING,
-        .hotspot_list =
-            {
-                .count = 0,
-            },
-    };
-    /*Update scanning state*/
-    info.is_enable = wifi_mgr_sta_is_enable();
-    assist_controller->view->ops.update_wifi_state(&info);
-
-    /*Start scan,result by callback*/
-    wifi_mgr_scan_info_t *ap_info;
-    ap_info = exram_malloc(4, sizeof(wifi_mgr_scan_info_t) * WIFI_HOTSPOT_LIST_MAX_NUMBER);
-    wifi_mgr_scan_ap(ap_info, WIFI_HOTSPOT_LIST_MAX_NUMBER, false);
-    exram_free(ap_info);
-
+    (void)msg;
+    
+    LISA_LOGI(TAG, "WiFi scan request received");
+    
+    // 使用WiFi扫描管理器触发扫描
+    extern int wifi_scan_manager_trigger(void);
+    int ret = wifi_scan_manager_trigger();
+    
+    if (ret != 0) {
+        LISA_LOGE(TAG, "Failed to trigger WiFi scan: %d", ret);
+        return ret;
+    }
+    
+    LISA_LOGI(TAG, "WiFi scan triggered successfully");
     return 0;
 }
 
@@ -1029,8 +1048,31 @@ static int ctrl_event_opt_toggle_info_page_handler(ctr_event_message_t *msg)
 {
     LISA_LOGI(TAG, "Toggle info page event received");
 
-    extern int change_info_page(void);
-    change_info_page();
+    /* Clear out-of-limit status when user manually triggers info page */
+    qrcode_status_e current_status = qrcode_manager_get_status();
+    
+    if (current_status == QR_STATUS_OUT_OF_LIMIT) {
+        LISA_LOGI(TAG, "Clearing OUT_OF_LIMIT status, user manually triggered info page");
+        qrcode_manager_set_status(QR_STATUS_NORMAL);
+        qrcode_manager_set_error_message(NULL);
+    }
+
+    /* Check WiFi connection status to decide scenario */
+    extern bool ls_wifi_is_connected(void);
+    extern int show_info_page(info_page_scenario_e scenario);
+    
+    bool is_wifi_connected = ls_wifi_is_connected();
+    
+    if (is_wifi_connected) {
+        /* WiFi is connected, show info page without BLE config and no tone */
+        show_info_page(INFO_PAGE_SCENARIO_ONLINE);
+        play_device_config_audio();
+        LISA_LOGI(TAG, "WiFi connected, showing info page (online scenario)");
+    } else {
+        /* WiFi not connected, show info page with BLE config and play TONE_ID_70 */
+        show_info_page(INFO_PAGE_SCENARIO_OFFLINE);
+        LISA_LOGI(TAG, "WiFi not connected, showing info page (offline scenario)");
+    }
     
     return 0;
 }

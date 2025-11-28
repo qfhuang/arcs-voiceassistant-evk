@@ -1,5 +1,33 @@
 # 快速上手
 
+## 克隆仓库
+
+本项目使用了 Git LFS 来管理大文件（如资源文件、固件等），并包含子模块。克隆仓库时需要：
+
+```bash
+# 1. 安装 Git LFS（如果尚未安装）
+git lfs install
+
+# 2. 克隆仓库（包含子模块和 LFS 文件）
+git clone --recursive <repository-url>
+cd voiceassistant
+
+# 3. 拉取 LFS 文件
+git lfs pull
+```
+
+如果已经克隆了仓库但没有初始化子模块：
+
+```bash
+# 初始化并更新子模块
+git submodule update --init --recursive
+
+# 拉取 LFS 文件
+git lfs pull
+```
+
+> **注意：** 由于项目包含大文件，首次克隆可能需要较长时间，请确保网络连接稳定。
+
 ## 环境搭建
 
 **系统要求：** Ubuntu 18.04 以上
@@ -32,6 +60,7 @@
 
 > **注意：** 目前仅支持 `Linux` 平台，推荐使用 `Ubuntu 18.04` 以上版本
 
+
 ## 编译工程
 
 ```bash
@@ -57,11 +86,11 @@
 | 分区名称 | 分区起始地址 | 备注 |
 |----------|-------------|------|
 | `boot` | `0x0` | Boot 程序，用于引导/烧录 |
-| `ap` | `0x40000` | AP 固件 |
-| `app-config.json` | `0xF0000` | App 配置文件 |
-| `tone` | `0x100000` | 提示音资源 |
-| `wrap.json` | `0x200000` | 算法资源 |
-| `esr.bin` | `0x210000` | 算法资源 |
+| `ap` | `0x100000` | AP 固件 |
+| `app-config.json` | `0x1F0000` | App 配置文件 |
+| `tone` | `0x200000` | 提示音资源 |
+| `wrap.json` | `0x300000` | 算法资源 |
+| `esr.bin` | `0x310000` | 算法资源 |
 | `aiui.bin` | `0x600000` | CP 固件 |
 
 ## 固件及资源烧录
@@ -94,11 +123,11 @@ adb shell recovery
 进入恢复模式后，可通过 `adb push` 命令烧录固件和资源：
 
 ```bash
-adb push res/ap.bin /RAW/NAND/40000
-adb push res/app-config.json /RAW/NAND/F0000
-adb push res/tone.bin /RAW/NAND/100000
-adb push res/wrap.json /RAW/NAND/200000
-adb push res/esr.bin /RAW/NAND/210000
+adb push res/ap.bin /RAW/NAND/100000
+adb push res/app-config.json /RAW/NAND/1F0000
+adb push res/tone.bin /RAW/NAND/200000
+adb push res/wrap.json /RAW/NAND/300000
+adb push res/esr.bin /RAW/NAND/310000
 adb push build/aiui.bin /RAW/NAND/600000
 ```
 
@@ -114,6 +143,18 @@ windows:
 https://listenai-firmware-delivery.oss-cn-beijing.aliyuncs.com/ARCS/tools/arcs_burn/cskburn.exe
 
 ### 按键功能
-* K1:点击唤醒
-* K2:点击调出配置二维码
-* K3:长按恢复出厂设置
+* K1:按住录音交互（需要切换到按键唤醒模式）
+* K2:拍照识别
+* K3:点击显示配置页面，8次及以上点击恢复出厂设置
+
+AP tx1:A21
+
+CP rx0:A2
+CP tx0:A3
+
+
+## 开发文档
+
+- [开发指南](docs/开发指南.md) - **项目架构、模块详解、运行流程**
+- [云端NLP协议帧处理文档](docs/云端NLP协议帧处理文档.md)
+- [ARCS SDK 官方文档](https://arcs-sdk-documentation.readthedocs.io/zh-cn/latest/)

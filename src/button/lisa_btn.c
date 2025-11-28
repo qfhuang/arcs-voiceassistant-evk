@@ -42,7 +42,7 @@
 #define ADC_BUTTON_IOMUX_FUNC               CSK_AON_IOMUX_FUNC_ALTER3  /* 复用功能 */
 
 /* 调试配置宏定义 */
-#define ADC_BUTTON_DEBUG_ENABLE             (1)                     /* 启用调试日志 */
+#define ADC_BUTTON_DEBUG_ENABLE             (0)                     /* 启用调试日志 */
 
 struct lisa_btn_ctx {
     void *user;
@@ -126,7 +126,7 @@ const char *lisa_btn_evt_desc_get(lisa_btn_event_t evt)
 {
     const char *evt_descs[] = {
         "down",       "click",   "double_click", "triple_click", "quadruple_click", "quintuple_click",
-        "repeat_click", "short_start", "short_up", "long_start", "long_up", "long_hold",
+        "sextuple_click", "septuple_click", "repeat_click", "short_start", "short_up", "long_start", "long_up", "long_hold",
         "long_hold_up", "max", "none",
     };
 
@@ -173,8 +173,7 @@ void lisa_btn_init(lisa_btn_cb_t cb, void *user)
     adc_button_pin_init();
     
     /* 初始化ADC采样模块 */
-    adc_sample_init(ADC_SAMPLE_PRECISION, ADC_SAMPLE_ENABLE_FILTER, ADC_SAMPLE_REFERENCE_CHANNEL);
-    
+    adc_mutex_init();
     /* 清空按键数组 */
     memset(&btn_ctx.btns[0], 0x0, sizeof(btn_ctx.btns));
     

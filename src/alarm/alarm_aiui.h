@@ -8,5 +8,6 @@ int alarm_aiui_intent_process(cJSON *intent_root);
 typedef void (*alarm_aiui_user_callback_t)(uint64_t timestamp, const uint8_t *text);
 int alarm_aiui_init(alarm_aiui_user_callback_t cb);
 int ls_alarm_count_get(void);
+void alarm_aiui_cleanup_expired(void);
 
 #endif

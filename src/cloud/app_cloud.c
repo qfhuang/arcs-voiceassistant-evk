@@ -1,5 +1,8 @@
 #define TAG "cloud"
 
+// WebSocket reconnection configuration
+#define WS_RECONNECT_DELAY_MS       1000    // 重连间隔时间（毫秒）
+
 #include <stdint.h>
 #include <string.h>
 #include "app_cloud.h"
@@ -14,13 +17,15 @@
 #include "proc_mgr.h"
 #include "sound_player.h"
 #include "assistant_controller.h"
+#include "assistant_view.h"
 #include "haoxueduo.h"
 #include "mcp_integration.h"
+#include "wifi_manager/wifi_manager.h"
 
 #include "lisa_kv.h"
 #include "kv.h"
 #define NDEBUG
-#define TJE_IMPLEMENTATION
+// TJE_IMPLEMENTATION已在image_convert.c中定义，这里只声明
 #include "tiny_jpeg.h"
 
 static void _ws_conn_cb();
@@ -56,6 +61,10 @@ app_cloud_t *app_cloud_create(app_client_t *client)
 	handle->m_rec = recognizer_create(
 			client->short_player, client->tts_player, client->audio_mgr, handle->aiui);
 	app_proc_init(client, handle);
+	
+	// 初始化用户交互标志
+	handle->is_user_interaction = false;
+	
 	s_cloud = handle;
 
 	// 使用默认配置
@@ -129,6 +138,15 @@ bool app_cloud_is_connected()
 	return (s_cloud->ws_state == LS_WS_CONNECT);
 }
 
+bool app_cloud_is_retrying()
+{
+	if (s_cloud == NULL) {
+		return false;
+	}
+	// Check if WiFi is connected but WebSocket is not (retrying state)
+	return (s_cloud->m_wifi_conn && s_cloud->ws_state != LS_WS_CONNECT);
+}
+
 void app_cloud_audio(app_cloud_t *cloud, const char *audio, uint32_t len)
 {
 	if (cloud == NULL || cloud->ws_state != LS_WS_CONNECT) {
@@ -139,9 +157,8 @@ void app_cloud_audio(app_cloud_t *cloud, const char *audio, uint32_t len)
 
 void app_cloud_wakeup(app_cloud_t *cloud)
 {
-	if (cloud == NULL) {
-		return;
-	}
+	// 标记为用户交互开始
+	cloud->is_user_interaction = true;
 	recognizer_recognize(cloud->m_rec);
 	assist_controller_trigger_event(CONTROLLER_EVENT_STATE_AUDIO_RECORD_START, NULL, 0);
 }
@@ -172,23 +189,27 @@ void app_cloud_token_error()
 
 static int _wifi_conn_runnable(void *arg)
 {
+	(void)arg;
 	LISA_LOGI(TAG, "cloud connect, curr state: %d", s_cloud->ws_state);
-	listen_soundplayer_play(s_cloud->m_client->sound_player, TONE_ID_59, 0);
 	if (s_cloud->ws_state == LS_WS_DISCONNECT) {
 		lisa_aiui_connect(s_cloud->aiui, true);
 		s_cloud->ws_state = LS_WS_CONNECTING;
 	}
+	vTaskDelay(500);
+	listen_soundplayer_play(s_cloud->m_client->sound_player, TONE_ID_59, 0);
 
 	return 0;
 }
 
 static int _wifi_disconn_runnable(void *arg)
 {
-	listen_soundplayer_play(s_cloud->m_client->sound_player, TONE_ID_60, 0);
+	(void)arg;
 	if (s_cloud->ws_state != LS_WS_DISCONNECT) {
 		lisa_aiui_disconnect(s_cloud->aiui);
 		s_cloud->ws_state = LS_WS_DISCONNECT;
 	}
+	vTaskDelay(800);
+	listen_soundplayer_play(s_cloud->m_client->sound_player, TONE_ID_60, 0);
 	return 0;
 }
 
@@ -199,19 +220,49 @@ void app_token_fresh(bool re_fresh)
 
 static int _ws_reconnect(void *arg)
 {
-	LISA_LOGI(TAG, "_ws_reconnect, ws_state: %d, ntp: %d", s_cloud->ws_state, s_cloud->m_ntp_conn);
-
+	(void)arg;
+	
 	if (s_cloud->ws_state != LS_WS_DISCONNECT) {
 		return 0;
 	}
 
+	LISA_LOGI(TAG, "_ws_reconnect, ws_state: %d, ntp: %d", 
+			s_cloud->ws_state, s_cloud->m_ntp_conn);
+
+	// 检查WiFi连接状态
+	wifi_mgr_connection_status_t wifi_status = wifi_mgr_sta_get_status();
+	LISA_LOGI(TAG, "WiFi status check: %d (0=disconnected, 1=connecting, 2=connected)", wifi_status);
+	
+	// 如果WiFi已断开，触发UI更新事件并继续等待WiFi重连
+	if (wifi_status == WIFI_MGR_STA_DISCONNECTED) {
+		LISA_LOGW(TAG, "WiFi is disconnected, triggering UI update event");
+		view_wifi_info_t wifi_info = {
+			.is_enable = wifi_mgr_sta_is_enable(),
+			.state = VIEW_WIFI_STATE_DISCONNECTED
+		};
+		assist_controller_trigger_event(CONTROLLER_EVENT_STATE_WIFI_DISCONNECTED, &wifi_info, sizeof(view_wifi_info_t));
+		
+		// 标记为WiFi断开导致的断开（不播放错误提示音）
+		s_cloud->m_wifi_conn = false;
+		
+		// 继续定期检查WiFi状态，等待WiFi重连
+		LISA_LOGI(TAG, "Waiting for WiFi reconnection, will retry in %dms", WS_RECONNECT_DELAY_MS);
+		evs_handler_post_runnable_delay(_ws_reconnect, NULL, WS_RECONNECT_DELAY_MS);
+		return 0;
+	}
+
+	// 标记为自动重连（非用户交互）
+	s_cloud->is_user_interaction = false;
+	
 	// 重连前需要主动调用断开链接
 	s_cloud->ws_state = LS_WS_DISCONNECT;
 	lisa_aiui_disconnect(s_cloud->aiui);
 	if (LISA_OK != lisa_aiui_connect(s_cloud->aiui, true)) {
-		evs_handler_post_runnable_delay(_ws_reconnect, NULL, 1000);
+		LISA_LOGW(TAG, "Reconnect failed, retrying in %dms", WS_RECONNECT_DELAY_MS);
+		evs_handler_post_runnable_delay(_ws_reconnect, NULL, WS_RECONNECT_DELAY_MS);
 	} else {
 		s_cloud->ws_state = LS_WS_CONNECTING;
+		LISA_LOGI(TAG, "Reconnecting...");
 	}
 	return 0;
 }
@@ -219,15 +270,33 @@ static int _ws_reconnect(void *arg)
 static void _ws_conn_cb()
 {
 	s_cloud->ws_state = LS_WS_CONNECT;
+	LISA_LOGI(TAG, "WebSocket connected successfully");
 }
 
 static void _ws_disconnect_cb()
 {
 	s_cloud->ws_state = LS_WS_DISCONNECT;
-	LISA_LOGI(TAG, "websocket disconnect, reconnect after 1000ms");
+	LISA_LOGI(TAG, "websocket disconnect, reconnect after %dms", WS_RECONNECT_DELAY_MS);
+	
+	// 检查是否是WiFi断开导致的WebSocket断开
+	wifi_mgr_connection_status_t wifi_status = wifi_mgr_sta_get_status();
+	bool wifi_disconnected = (wifi_status == WIFI_MGR_STA_DISCONNECTED);
+	
+	// 只有在WiFi正常但WebSocket断开时才播放错误提示音
+	// WiFi断开导致的WebSocket断开不播放提示音（这是正常的网络断开）
+	if (s_cloud->m_wifi_conn && s_cloud->is_user_interaction && !wifi_disconnected) {
+		LISA_LOGW(TAG, "User interaction disconnect (WiFi connected), play network error tone");
+		listen_soundplayer_play(s_cloud->m_client->sound_player, TONE_ID_65, 0);
+		// Reset flag after playing tone
+		s_cloud->is_user_interaction = false;
+	} else if (wifi_disconnected) {
+		LISA_LOGI(TAG, "WiFi disconnected, skip error tone");
+		s_cloud->is_user_interaction = false;
+	}
+	
 	assist_controller_trigger_event(CONTROLLER_EVENT_STATE_AUDIO_PRE_IDLE, NULL, 0);
 	if (s_cloud->m_wifi_conn) {
-		evs_handler_post_runnable_delay(_ws_reconnect, NULL, 1000);
+		evs_handler_post_runnable_delay(_ws_reconnect, NULL, WS_RECONNECT_DELAY_MS);
 	}
 }
 
@@ -422,7 +491,7 @@ void app_chat_start(void)
 
 	app_client_t *client = app_client_get_instance();
     /* 打开全双工链路 */
-    lisa_aiui_set_interactive_mode(INTER_CONTINUE);
+    // lisa_aiui_set_interactive_mode(INTER_BUTTON);
     assist_controller_trigger_event(CONTROLLER_EVENT_STATE_AUDIO_RECORD_START, NULL, 0);
     pa_manager_refresh(PA_MGR_ON, LS_PA_BASE_TIME, "wakeup");
     app_cloud_wakeup(client->cloud);

@@ -46,4 +46,19 @@ void app_client_algo_timeout();
  */
 void app_client_stop();
 
+/**
+ * @brief 	按键唤醒
+ */
+void app_btn_wakeup(void);
+
+/**
+ * @brief 	按键松手
+ */
+void app_btn_wakeup_release(void);
+
+/**
+ * @brief 	取消按键松手定时器
+ */
+void app_btn_cancel_release_timer(void);
+
 #endif

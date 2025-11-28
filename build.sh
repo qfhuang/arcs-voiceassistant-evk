@@ -27,7 +27,7 @@ TARGET=""
 CLEAN=false
 OUTPUT="build"
 WARNINGS_AS_ERRORS=false
-ARCS_BASE_DIR_NAME="arcs-sdk/arcs-base"
+ARCS_BASE_DIR_NAME="arcs-sdk"
 ARCS_DEV_TOOLS_DIR_NAME="listenai-dev-tools"
 ARCS_DEV_TOOL_TOOLCHAIN_DIR_NAME="gcc"
 ARCS_DEV_TOOL_LISTENAI_TOOLS_DIR_NAME="listenai-tools"
@@ -157,4 +157,14 @@ if [ -z "$TARGET" ]; then
     $CMAKE_PROGRAM --build "$OUTPUT" -j4
 else
     $CMAKE_PROGRAM --build "$OUTPUT" --target "$TARGET"
+fi
+
+# 将生成的aiui.bin拷贝到res目录
+if [ -f "$OUTPUT/aiui.bin" ]; then
+    DEST_DIR="$PROJECT_PATH/res"
+    mkdir -p "$DEST_DIR"
+    cp "$OUTPUT/aiui.bin" "$DEST_DIR/"
+    echo "Copied aiui.bin to $DEST_DIR"
+else
+    echo "Warning: $OUTPUT/aiui.bin not found, skip copy"
 fi

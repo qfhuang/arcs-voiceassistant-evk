@@ -28,7 +28,7 @@
             "wake-up": {
                 "voice": {
                     "enable": true,
-                    "keywords-filter": false,
+                    "keywords_filter": true,
                     "keywords": [
                         "xiao ling xiao ling"
                     ]
@@ -74,17 +74,17 @@
             "resources": [
                 {
                     "name": "wrap",
-                    "address": 807403520,
+                    "address": 808452096,
                     "size": 761
                 },
                 {
                     "name": "esr",
-                    "address": 807469056,
+                    "address": 808517632,
                     "size": 2621440
                 },
                 {
                     "name": "tone",
-                    "address": 806354944,
+                    "address": 807403520,
                     "size": 4389
                 }
             ]

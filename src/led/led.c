@@ -45,17 +45,7 @@ void led_red_control(bool state)
     GPIO_PinWrite(GPIOB(), pin_mask, !pin_value);
 }
 
-/**
- * @brief Control green LED
- * @param state true: LED on, false: LED off
- */
-void led_green_control(bool state)
-{
-    uint32_t pin_mask = 0x01 << 1;
-    uint32_t pin_value = !state;  // LED is active low
-    
-    GPIO_PinWrite(GPIOB(), pin_mask, !pin_value);
-}
+
 
 /* Concrete hardware hooks using RGB helpers */
 void led_hw_init(void)
@@ -65,17 +55,14 @@ void led_hw_init(void)
     
     /* Configure IO Mux for LED pins */
     IOMuxManager_PinConfigure(CSK_IOMUX_PAD_B, 9, CSK_IOMUX_FUNC_DEFAULT);  /* Red LED - Pin9 */
-    IOMuxManager_PinConfigure(CSK_IOMUX_PAD_B, 1, CSK_IOMUX_FUNC_DEFAULT);  /* Green LED - Pin1 */
+    // IOMuxManager_PinConfigure(CSK_IOMUX_PAD_B, 1, CSK_IOMUX_FUNC_DEFAULT);  /* Green LED - Pin1 */
     
     /* Configure Red LED - GPIOB Pin9 */
     uint32_t red_pin_mask = 0x01 << 9;
     GPIO_SetDir(GPIOB(), red_pin_mask, CSK_GPIO_DIR_OUTPUT);
     GPIO_PinWrite(GPIOB(), red_pin_mask, 1); /* LED off (high level) */
 
-    /* Configure Green LED - GPIOB Pin1 */
-    uint32_t green_pin_mask = 0x01 << 1;
-    GPIO_SetDir(GPIOB(), green_pin_mask, CSK_GPIO_DIR_OUTPUT);
-    GPIO_PinWrite(GPIOB(), green_pin_mask, 1); /* LED off (high level) */
+
 }
 
 void led_hw_on(void)

@@ -24,6 +24,7 @@ static struct ls_alarm *g_alarm_head = NULL;
 static lisa_timer_t *g_alarm_timer = NULL;
 static lisa_mutex_t *g_alarm_mutex = NULL;
 static ls_alarm_user_callback_t g_alarm_user_callback = NULL;
+static uint32_t g_alarm_sequence_counter = 0;  // Global sequence counter for tracking insertion order
 int ls_alarm_count_get(void);
 
 static void ls_alarm_timer_callback_handle(void *arg);
@@ -310,7 +311,10 @@ static int ls_alarm_insert(struct ls_alarm *alarm)
 	LISA_LOGI(TAG, "current alarm cnt:%d", alarm_cnt);
 
 	/* node is not exist, insert it to alarm list */
-	LISA_LOGI(TAG, "insert new alarm, timestamp:%lld, text:%s\r\n", alarm->timestamp, alarm->text);
+	/* Assign sequence ID for tracking insertion order */
+	alarm->sequence_id = ++g_alarm_sequence_counter;
+	LISA_LOGI(TAG, "insert new alarm, timestamp:%lld, sequence_id:%u, text:%s\r\n", 
+			alarm->timestamp, alarm->sequence_id, alarm->text);
 	ls_alarm_print_timestamp(alarm->timestamp);
 	DL_INSERT_INORDER(g_alarm_head, alarm, ls_alarm_cmp);
 
@@ -397,9 +401,10 @@ static bool ls_alarm_timestamp_is_valid(uint64_t timestamp)
 	return valid;
 }
 
-static int ls_alarm_insert_inner_by_timestamp(uint64_t timestamp, const uint8_t *text, ls_alarm_callbacks_t cb)
+static int ls_alarm_insert_inner_by_timestamp_ex(uint64_t timestamp, const uint8_t *text, ls_alarm_callbacks_t cb, bool check_valid)
 {
-	if (!ls_alarm_timestamp_is_valid(timestamp)) {
+	/* 如果需要检查有效性且时间戳无效，则返回错误 */
+	if (check_valid && !ls_alarm_timestamp_is_valid(timestamp)) {
 		return -1;
 	}
 
@@ -427,6 +432,12 @@ static int ls_alarm_insert_inner_by_timestamp(uint64_t timestamp, const uint8_t 
 	}
 
 	return 0;
+}
+
+static int ls_alarm_insert_inner_by_timestamp(uint64_t timestamp, const uint8_t *text, ls_alarm_callbacks_t cb)
+{
+	/* 新建闹钟时需要检查时间戳有效性 */
+	return ls_alarm_insert_inner_by_timestamp_ex(timestamp, text, cb, true);
 }
 
 static void ls_alarm_test_callback(struct ls_alarm *alarm, void *data)
@@ -490,8 +501,10 @@ static void ls_alarm_timer_callback_handle(void *arg)
 
 static int ls_alarm_insert_by_alarm_nvs(struct ls_alarm_nvs *alarm_nvs)
 {
-	return ls_alarm_insert_by_timestamp(
-			alarm_nvs->timestamp, alarm_nvs->text);
+	/* 从NVS恢复闹钟时，不检查时间戳有效性（check_valid=false）
+	 * 避免在系统时间未同步时误删有效闹钟 */
+	return ls_alarm_insert_inner_by_timestamp_ex(
+			alarm_nvs->timestamp, alarm_nvs->text, ls_alarm_test_callback, false);
 }
 
 static void ls_alarm_init_from_nvs_key(const char *key)
@@ -520,15 +533,12 @@ static void ls_alarm_init_from_nvs_by_timestamp(uint64_t timestamp)
 
 	LISA_LOGI(TAG, "ls alarm from nvs, timestamp: %lld, text:%s", timestamp, alarm_nvs);
 
-	if (!ls_alarm_timestamp_is_valid(alarm_nvs->timestamp)) {
-		/* the alarm timestamp is not valid, delete it from nvs */
-		LISA_LOGI(TAG, "the blob of key %s is not valid, delete the blob and key", timestamp_string);
-		/* delete alarm blob first */
-		err = ls_alarm_delete_from_nvs_by_key(timestamp_string);
-		/* then delete the alarm key in alarm keys from nvs */
-		err |= ls_alarm_delete_key_from_nvs_keys_by_timestamp(timestamp);
-	} else {
-		err = ls_alarm_insert_by_alarm_nvs(alarm_nvs);
+	/* 从NVS恢复闹钟时，不检查时间戳是否过期
+	 * 原因：设备重启后系统时间可能不准确（SNTP未同步），导致有效闹钟被误删
+	 * 过期的闹钟会在定时器回调时检查并处理 */
+	err = ls_alarm_insert_by_alarm_nvs(alarm_nvs);
+	if (err != 0) {
+		LISA_LOGI(TAG, "Failed to insert alarm from nvs, timestamp: %lld", timestamp);
 	}
 
 	lisa_mem_free(alarm_nvs);
@@ -562,6 +572,42 @@ static void ls_alarm_init_from_nvs(void)
 	lisa_mem_free(alarm_keys);
 }
 
+/**
+ * @brief Reassign sequence IDs to all alarms in order
+ * 
+ * This function reassigns sequence IDs to all alarms in the list,
+ * starting from 1 and incrementing by 1 for each alarm.
+ * The alarms are already sorted by timestamp, so we just need to
+ * reassign sequence IDs in order.
+ * 
+ * This should be called after loading alarms from NVS to ensure
+ * sequence IDs are continuous and start from 1.
+ */
+static void ls_alarm_reassign_sequence_ids(void)
+{
+	struct ls_alarm *current;
+	uint32_t new_sequence_id = 0;
+	int count = 0;
+
+	lisa_mutex_lock(g_alarm_mutex, LISA_OS_WAIT_FOREVER);
+
+	/* Iterate through all alarms and reassign sequence IDs */
+	DL_FOREACH(g_alarm_head, current) {
+		current->sequence_id = ++new_sequence_id;
+		count++;
+		LISA_LOGI(TAG, "Reassigned sequence_id=%u to alarm with timestamp=%lld", 
+				current->sequence_id, current->timestamp);
+	}
+
+	/* Update global counter to the last assigned sequence ID */
+	g_alarm_sequence_counter = new_sequence_id;
+
+	lisa_mutex_unlock(g_alarm_mutex);
+
+	LISA_LOGI(TAG, "Reassigned sequence IDs to %d alarm(s), counter now at %u", 
+			count, g_alarm_sequence_counter);
+}
+
 void ls_alarm_init(ls_alarm_user_callback_t cb)
 {
 	if (g_alarm_mutex == NULL) {
@@ -570,7 +616,11 @@ void ls_alarm_init(ls_alarm_user_callback_t cb)
 
 	g_alarm_user_callback = cb;
 
+	/* Load alarms from NVS */
 	ls_alarm_init_from_nvs();
+
+	/* Reassign sequence IDs to ensure they are continuous and start from 1 */
+	ls_alarm_reassign_sequence_ids();
 }
 
 int ls_alarm_count_get(void)
@@ -585,4 +635,54 @@ int ls_alarm_count_get(void)
 
 struct ls_alarm *ls_alarm_get(void){
 	return g_alarm_head;
+}
+
+/**
+ * @brief Clean up expired alarms after time synchronization
+ * 
+ * This function should be called after SNTP time sync to remove alarms
+ * that have already passed. It ensures that alarms set before reboot
+ * won't trigger if their time has already passed.
+ */
+void ls_alarm_cleanup_expired(void)
+{
+	struct ls_alarm *node, *tmp;
+	struct timeval tm;
+	int deleted_count = 0;
+
+	gettimeofday(&tm, NULL);
+	uint64_t current_timestamp = tm.tv_sec;
+
+	LISA_LOGI(TAG, "Cleaning up expired alarms, current timestamp: %lld", current_timestamp);
+
+	lisa_mutex_lock(g_alarm_mutex, LISA_OS_WAIT_FOREVER);
+
+	/* Iterate through all alarms and delete expired ones */
+	DL_FOREACH_SAFE(g_alarm_head, node, tmp) {
+		if (node->timestamp <= current_timestamp) {
+			LISA_LOGI(TAG, "Deleting expired alarm: timestamp=%lld, text=%s", 
+					node->timestamp, node->text);
+			ls_alarm_print_timestamp(node->timestamp);
+			
+			/* Delete from NVS and memory */
+			ls_alarm_delete(node);
+			deleted_count++;
+		}
+	}
+
+	lisa_mutex_unlock(g_alarm_mutex);
+
+	LISA_LOGI(TAG, "Cleanup completed, deleted %d expired alarm(s)", deleted_count);
+
+	/* Restart timer with next valid alarm if any */
+	node = ls_alarm_get_next_alarm();
+	if (node) {
+		gettimeofday(&tm, NULL);
+		current_timestamp = tm.tv_sec;
+		uint64_t timeout_s = node->timestamp - current_timestamp;
+		LISA_LOGI(TAG, "Restarting alarm timer with next alarm, timeout: %lld seconds", timeout_s);
+		ls_alarm_timer_start(timeout_s);
+	} else {
+		LISA_LOGI(TAG, "No valid alarms remaining after cleanup");
+	}
 }
