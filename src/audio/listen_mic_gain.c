@@ -10,7 +10,7 @@
 #define TAG "gain"
 #include "lisa_log.h"
 
-#define LISTEN_MIC_GAIN_DEFAULT 100
+#define LISTEN_MIC_GAIN_DEFAULT 70
 
 static lisa_mutex_t *s_mutex = NULL;
 

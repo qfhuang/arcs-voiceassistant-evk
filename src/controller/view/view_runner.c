@@ -12,6 +12,9 @@
 #include "assistant_view.h"
 #include "lisa_display.h"
 #include "IOMuxManager.h"
+#include "lisa_touch.h"
+#include "Driver_I2C.h"
+
 
 #ifdef CONFIG_LV_CUSTOM_TASK_CPU_PER
 extern void lvgl_task_cpu_percent_peroid500ms(void);
@@ -70,7 +73,31 @@ int view_runner_start(assistant_view_t *view)
         },
     };
     lv_port_disp_init(&disp_config);
-    // lv_port_indev_init();
+    
+    // 触屏初始化配置
+    touch_hw_config_t touch_config = {
+        .i2c_dev = I2C0(),
+        .i2c_pins = {
+            .sda = {
+                .sda_pad = CSK_IOMUX_PAD_A,
+                .sda_pin = 22,
+                .sda_func = CSK_IOMUX_FUNC_ALTER8,
+            },
+            .scl = {
+                .scl_pad = CSK_IOMUX_PAD_A,
+                .scl_pin = 23,
+                .scl_func = CSK_IOMUX_FUNC_ALTER8,
+            },
+        },
+        .gpio_pins.reset.reset_pad = CSK_IOMUX_PAD_A,
+        .gpio_pins.reset.reset_pin = 25,
+        .gpio_pins.reset.reset_func = CSK_IOMUX_FUNC_DEFAULT,
+        .gpio_pins.intr.int_pad = CSK_IOMUX_PAD_A,
+        .gpio_pins.intr.int_pin = 24,
+        .gpio_pins.intr.int_func = CSK_IOMUX_FUNC_DEFAULT,
+    };
+    lv_port_indev_init(&touch_config);
+    
     lisa_display_blanking_on(lisa_display_get());
     lisaui_ui_init();
     lv_obj_t *obj = lv_scr_act();

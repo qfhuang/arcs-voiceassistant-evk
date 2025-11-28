@@ -18,6 +18,7 @@ typedef struct app_cloud_s {
 	bool m_wifi_conn;
 	bool m_fast_reconnect;
 	bool m_ntp_conn;
+	bool is_user_interaction;  // 标记是否是用户交互中的断开
 } app_cloud_t;
 
 app_cloud_t *app_cloud_create(struct app_client_s *app_client);
@@ -44,5 +45,7 @@ void app_cloud_disconnect();
 
 void app_cloud_token_error();
 int app_cloud_img_recognition(uint16_t *rgb565_datas, uint32_t width, uint32_t height);
+
+bool app_cloud_is_retrying();
 
 #endif // __LISTEN_CLOUD_H__

@@ -219,10 +219,19 @@ static int compare_wifi_hotspot_by_rssi(const void *a, const void *b) {
 
 static void wifi_mgr_scan_done_cb(wifi_mgr_scan_info_t *aps_info, int ap_num, void *arg){
 
-    int num;
+    (void)arg;  /* Unused parameter */
+    
     if(s_handle == NULL){
         return;
     }
+    
+    /* 扫描失败时ap_num为负数，aps_info为NULL，需要特殊处理 */
+    if (ap_num < 0 || aps_info == NULL) {
+        LISA_LOGW(TAG, "WiFi scan failed or no results, ap_num: %d, aps_info: %p", ap_num, aps_info);
+        /* 设置ap_num为0，避免内存分配和拷贝错误 */
+        ap_num = 0;
+    }
+    
     view_wifi_info_t *p_view_info;
     uint32_t size = sizeof(view_wifi_info_t) + sizeof(wifi_mgr_scan_info_t) * ap_num;
     p_view_info = (view_wifi_info_t *)exram_malloc(4, size);
@@ -233,7 +242,11 @@ static void wifi_mgr_scan_done_cb(wifi_mgr_scan_info_t *aps_info, int ap_num, vo
     p_view_info->is_enable = wifi_mgr_sta_is_enable();
     p_view_info->state = VIEW_WIFI_STATE_SCANNED;
     p_view_info->hotspot_list.count = ap_num;
-    memcpy(p_view_info->hotspot_list.hotspots, aps_info, sizeof(wifi_mgr_scan_info_t) * ap_num);
+    
+    /* 只有在有有效数据时才拷贝 */
+    if (ap_num > 0 && aps_info != NULL) {
+        memcpy(p_view_info->hotspot_list.hotspots, aps_info, sizeof(wifi_mgr_scan_info_t) * ap_num);
+    }
   
     assist_controller_trigger_event(CONTROLLER_EVENT_STATE_WIFI_SCANNED, p_view_info, size);
     exram_free(p_view_info);

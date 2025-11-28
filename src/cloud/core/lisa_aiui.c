@@ -33,11 +33,13 @@
 #define AIUI_SCHEME "ws"
 
 #define AIUI_HOST                   "api.listenai.com"
-#define AIUI_TOKEN_URL              "http://api.listenai.com/v1/auth/tokens"
+#define AIUI_HOST_STAGING_PREFIX    "staging-"
 
-#define AIUI_HOST_STAGING           "staging-api.listenai.com"
-#define AIUI_TOKEN_URL_STAGING      "http://staging-api.listenai.com/v1/auth/tokens"
-
+// API路径定义
+#define AIUI_PATH_TOKEN             "/v1/auth/tokens"
+#define AIUI_PATH_KUWO_ACTIVE       "/v1/kuwo/active"
+#define AIUI_PATH_KUWO_TRANKLINK    "/v1/kuwo/tranklink"
+#define AIUI_PATH_INTERACTION       "/v1/interaction"
 
 lisa_aiui_t *s_lisa_aiui = NULL;
 #define DEFAULT_INTERACTIVE_MODE    INTER_ONESHOT
@@ -103,6 +105,16 @@ bool lisa_aiui_is_staging_mode_enable(void)
 		return true;
 	}
 	return false;
+}
+
+// Helper function to build API URL based on staging mode
+static void build_api_url(char *url_buffer, size_t buffer_size, const char *path)
+{
+    if (lisa_aiui_is_staging_mode_enable()) {
+        snprintf(url_buffer, buffer_size, "http://%s%s%s", AIUI_HOST_STAGING_PREFIX, AIUI_HOST, path);
+    } else {
+        snprintf(url_buffer, buffer_size, "http://%s%s", AIUI_HOST, path);
+    }
 }
 
 void update_device_id(void)
@@ -280,17 +292,16 @@ static char * aiui_generate_token(const char *product_id, const char *secret_id,
     sprintf(req_body, "{\"productId\": \"%s\",\"deviceId\": \"%s\",\"curtime\": %s, \"checksum\": \"%s\"}",
             product_id, device_id, current_time, md5_hex_string);
 
+    static char token_url[128];
+    build_api_url(token_url, sizeof(token_url), AIUI_PATH_TOKEN);
+
     lisa_http_request_t req = {0};
     req.method = LISA_HTTP_POST;
-    if (lisa_aiui_is_staging_mode_enable()) {
-        req.url = AIUI_TOKEN_URL_STAGING;
-    } else {
-        req.url = AIUI_TOKEN_URL;
-    }
+    req.url = (uint8_t *)token_url;
     req.timeout = 10;
     req.on_data = http_aiui_token_on_data;
     req.body = req_body;
-    req.body_len = strlen(req.body);
+    req.body_len = strlen(req_body);
     req.headers = (uint8_t *)http_client_get_headers;
 
     lisa_http_t *http = lisa_http_init(&req);
@@ -330,7 +341,7 @@ static char *aiui_generate_url(void)
         LISA_LOGE(TAG, "encode base64 error %s", params_base64);
     }
 
-    const char *ws_base_path = "/v1/interaction?param=";
+    const char *ws_base_path = AIUI_PATH_INTERACTION "?param=";
 
     char *ws_path = lisa_mem_calloc(1, strlen(ws_base_path) + strlen(params_base64) + 1);
     sprintf(ws_path, "%s%s", ws_base_path, params_base64);
@@ -472,11 +483,13 @@ lisa_err_t lisa_aiui_connect(lisa_aiui_t *const handle, bool update_token)
 	ws_req.on_data = get_ws_data_cb;
 	ws_req.on_event = get_ws_event_cb;
 	ws_req.user = NULL;
+    static char ws_host[64];
     if (lisa_aiui_is_staging_mode_enable()) {
-        ws_req.host = AIUI_HOST_STAGING;
+        snprintf(ws_host, sizeof(ws_host), "%s%s", AIUI_HOST_STAGING_PREFIX, AIUI_HOST);
     } else {
-        ws_req.host = AIUI_HOST;
+        snprintf(ws_host, sizeof(ws_host), "%s", AIUI_HOST);
     }
+    ws_req.host = (uint8_t *)ws_host;
 	ws_req.scheme = AIUI_SCHEME;
 	ws_req.port = AIUI_PORT;
 	ws_req.path = url;
@@ -973,9 +986,12 @@ lisa_err_t lisa_aiui_active(void)
     LISA_LOGI(TAG, "auth_token: %s", s_lisa_aiui->auth_token);
     LISA_LOGI(TAG, "auth_header: %s", s_lisa_aiui->auth_header ? s_lisa_aiui->auth_header : "NULL");
 
+    static char kuwo_active_url[128];
+    build_api_url(kuwo_active_url, sizeof(kuwo_active_url), AIUI_PATH_KUWO_ACTIVE);
+
     lisa_http_request_t req = {0};
     req.method = LISA_HTTP_POST;
-    req.url = "http://api.listenai.com/v1/kuwo/active";
+    req.url = (uint8_t *)kuwo_active_url;
     req.timeout = 3;
     req.on_data = _http_on_data;
     req.body = NULL;
@@ -1093,9 +1109,12 @@ void ls_req_url(const char *item_id, char *url)
 
     char *req_body = cJSON_Print(jsonItem);
 
+    static char tranklink_url[128];
+    build_api_url(tranklink_url, sizeof(tranklink_url), AIUI_PATH_KUWO_TRANKLINK);
+
     lisa_http_request_t req = {0};
     req.method = LISA_HTTP_POST;
-    req.url = "http://api.listenai.com/v1/kuwo/tranklink";
+    req.url = (uint8_t *)tranklink_url;
     req.timeout = 3;
     req.on_data = _http_music_req_url_data;
     req.body = req_body;
@@ -1151,4 +1170,13 @@ _err:
         http_req_headers_strings = NULL;
     }
     LISA_LOGE(TAG, "music url request failed");
+}
+
+const char *lisa_aiui_get_auth_token(void)
+{
+    if (s_lisa_aiui == NULL) {
+        return NULL;
+    }
+
+    return s_lisa_aiui->auth_token;
 }
