@@ -1,0 +1,7 @@
+menu "application middleware"
+
+rsource "audio/Kconfig"
+rsource "button/Kconfig"
+rsource "tone/Kconfig"
+rsource "usb/Kconfig"
+endmenu
