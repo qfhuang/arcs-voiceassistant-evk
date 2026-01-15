@@ -10,14 +10,17 @@ usage() {
     echo "  -C, --Clean            清理构建目录"
     echo "  -B, --build            构建输出目录"
     echo "  -h, --help             显示此帮助信息"
+    echo "  -r, --release          以 Release 模式构建 (移除 DEBUG_PATH 信息)"
     echo "  -w, --warnings-as-errors 将警告视为错误"
+    echo "  -v, --verbose          显示详细的编译命令 (ninja -v)"
+    echo "  -D<var>=<value>        传递 CMake 变量 (可多次使用)"
     echo ""
     echo "示例:"
-    echo "  $0                                   默认构建"
-    echo "  $0 -S samples/hello-world                指定源码目录构建"
-    echo "  $0 -t menuconfig                     运行menuconfig"
-    echo "  $0 -C                                清理并重新构建"
-    echo "  $0 -S samples/hello-world -t menuconfig  指定源码目录并运行menuconfig"
+    echo "  $0 -S samples/helloworld -DBOARD=arcs_mini                      指定板型构建"
+    echo "  $0 -S samples/helloworld -DBOARD=arcs_evb                       使用 EVB 板型"
+    echo "  $0 -S samples/helloworld -t menuconfig -DBOARD=arcs_mini        运行 menuconfig"
+    echo "  $0 -C -S samples/helloworld -DBOARD=arcs_mini                   清理并重新构建"
+    echo "  $0 -S samples/helloworld -DBOARD=my_board -DBOARD_SEARCH_PATH=/path/to/boards  使用自定义板型"
     exit 1
 }
 
@@ -27,6 +30,8 @@ TARGET=""
 CLEAN=false
 OUTPUT="build"
 WARNINGS_AS_ERRORS=false
+RELEASE=false
+VERBOSE=false
 ARCS_BASE_DIR_NAME="arcs-sdk"
 ARCS_DEV_TOOLS_DIR_NAME="listenai-dev-tools"
 ARCS_DEV_TOOL_TOOLCHAIN_DIR_NAME="gcc"
@@ -95,8 +100,20 @@ while [[ $# -gt 0 ]]; do
       WARNINGS_AS_ERRORS=true
       shift 1
       ;;
+    -v|--verbose)
+      VERBOSE=true
+      shift 1
+      ;;
     -h|--help)
       usage
+      ;;
+    -r|--release)
+      RELEASE=true
+      shift 1
+      ;;
+    -D*)
+      CMAKE_VARS+=("$1")
+      shift 1
       ;;
     *)
       echo "未知参数: $1"
@@ -137,7 +154,7 @@ fi
 
 if [ "$CLEAN" = true ]; then
     rm -rf $OUTPUT
-fi 
+fi
 
 # Initialize CMAKE_VARS array if it doesn't exist
 declare -a CMAKE_VARS
@@ -149,22 +166,31 @@ if [ "$WARNINGS_AS_ERRORS" = true ]; then
     echo "Treating warnings as errors"
 fi
 
+# Add release flags if enabled
+if [ "$RELEASE" = true ]; then
+    CMAKE_VARS+=("-DENABLE_DEBUG_PATH=OFF")
+    echo "Release mode enabled (-DENABLE_DEBUG_PATH=OFF)"
+fi
+
+# add boards path
+CMAKE_VARS+=("-DBOARD_SEARCH_PATH=$SCRIPT_DIR/boards")
+
 $CMAKE_PROGRAM -B "$OUTPUT" -G Ninja -S "$PROJECT_PATH" \
     -DCMAKE_MAKE_PROGRAM="$NINJA_PROGRAM" \
     "${CMAKE_VARS[@]}"
 
-if [ -z "$TARGET" ]; then
-    $CMAKE_PROGRAM --build "$OUTPUT" -j4
+# Build with optional verbose flag
+if [ "$VERBOSE" = true ]; then
+    echo "Verbose mode enabled (ninja -v)"
+    if [ -z "$TARGET" ]; then
+        $CMAKE_PROGRAM --build "$OUTPUT" -j4 -- -v
+    else
+        $CMAKE_PROGRAM --build "$OUTPUT" --target "$TARGET" -- -v
+    fi
 else
-    $CMAKE_PROGRAM --build "$OUTPUT" --target "$TARGET"
-fi
-
-# 将生成的aiui.bin拷贝到res目录
-if [ -f "$OUTPUT/aiui.bin" ]; then
-    DEST_DIR="$PROJECT_PATH/res"
-    mkdir -p "$DEST_DIR"
-    cp "$OUTPUT/aiui.bin" "$DEST_DIR/"
-    echo "Copied aiui.bin to $DEST_DIR"
-else
-    echo "Warning: $OUTPUT/aiui.bin not found, skip copy"
+    if [ -z "$TARGET" ]; then
+        $CMAKE_PROGRAM --build "$OUTPUT" -j4
+    else
+        $CMAKE_PROGRAM --build "$OUTPUT" --target "$TARGET"
+    fi
 fi
