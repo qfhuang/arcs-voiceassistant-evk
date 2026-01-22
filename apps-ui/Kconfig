@@ -1,0 +1,7 @@
+menu  "Application UI"
+
+config APPLICATION_UI
+    bool "application ui"
+    default n
+
+endmenu

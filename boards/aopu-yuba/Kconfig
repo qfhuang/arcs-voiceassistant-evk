@@ -1,0 +1,18 @@
+# Board Configuration
+#
+# Copyright (c) 2025, LISTENAI
+# SPDX-License-Identifier: Apache-2.0
+
+
+config BOARD_NAME
+    string
+    default "aopu-yuba"
+    prompt "Board Name"
+    help
+        Board Name
+
+config BOARD_ARCS_AOPU_YUBA
+    bool
+    default y
+    help
+        Board is aopu-yuba
