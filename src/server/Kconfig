@@ -1,0 +1,16 @@
+
+config SERVER_VOICE_LSCHAT
+    bool "Enable LSCHAT Voice Server"
+    default n
+
+if SERVER_VOICE_LSCHAT
+
+config MCP_TOOL_EMOJI_ENABLE
+    bool "Enable emoji tool"
+    default n
+
+config MCP_TOOL_CAMERA_ENABLE
+    bool "Enable camera tool"
+    default n
+
+endif

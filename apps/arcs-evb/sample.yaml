@@ -1,0 +1,3 @@
+tests:
+  apps.arcs_evb:
+    build_only: true
