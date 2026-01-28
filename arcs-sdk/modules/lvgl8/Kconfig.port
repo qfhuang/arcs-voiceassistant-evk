@@ -1,16 +1,6 @@
-config LVGL_USE_INDEPENDENT_HEAP
-    bool "Use independent heap for LVGL in PSRAM"
-    depends on LV_DEMO_SYS_HEAP
-    default n
-    help
-        Enable independent heap for LVGL memory allocation in PSRAM.
-        This helps isolate LVGL memory management from system heap and
-        provides better memory usage tracking and statistics.
-        If disabled, LVGL will use the system heap directly.
-
 config LVGL_HEAP_SIZE
     hex "LVGL independent heap size"
-    depends on LVGL_USE_INDEPENDENT_HEAP
+    depends on LV_DEMO_SYS_HEAP
     default 0x100000
     help
         Size of LVGL independent heap in bytes (default 1MB = 0x100000).
