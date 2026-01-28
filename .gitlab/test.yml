@@ -15,14 +15,9 @@
   - chmod +x /usr/bin/guardian
   - guardian -V
 
-.find_device_by_serial: &find_device_by_serial
-  - DEVICE_PORT=$(.gitlab/scripts/find_port_by_serial.py $TARGET_SERIAL_NUM)
-  - export DEVICE_PORT="$DEVICE_PORT"
 
 .update_device_config: &update_device_config
-  - cp .gitlab/device_map/device_map.yaml /builds/device_map.yaml
-  - .gitlab/scripts/update_device_map.py "$DEVICE_PORT" "/builds/device_map.yaml"
-  - export DEVICE_MAP="/builds/device_map.yaml"
+  - export DEVICE_MAP=".gitlab/device_map/device_map.yaml"
 
 
 test:
@@ -36,7 +31,6 @@ test:
     - if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "master"
   script:
     - *git_config_init
-    - *find_device_by_serial
     - *update_device_config
     - *prepare_tools
     - *prepare_guardian
