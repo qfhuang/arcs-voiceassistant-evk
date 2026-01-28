@@ -18,6 +18,7 @@ import sphinx_rtd_theme
 
 SDK_BASE = Path(__file__).resolve().parents[2]
 HTML_STATIC_DIR = Path(__file__).resolve().parents[0] / "_static"
+HTML_ASSETS_DIR = Path(__file__).resolve().parents[1] / "assets"
 DOXY_OUT = Path(__file__).resolve().parents[0] / "_static" / "api_doc"
 
 sys.path.insert(0, str(SDK_BASE / "docs" / "_ext"))
@@ -56,7 +57,11 @@ doxyrunner_outdir_var = "DOXYGEN_OUTPUT_DIR"
 # List of patterns, relative to source directory, that match files and
 # directories to ignore when looking for source files.
 # This pattern also affects html_static_path and html_extra_path.
-exclude_patterns = []
+exclude_patterns = [
+    # 示例章节文件（sample_build.rst, sample_flash.rst）仅用于 include，不作为独立页面
+    "sample_build.rst",
+    "sample_flash.rst",
+]
 html_extra_path = []
 
 source_suffix = {
@@ -66,11 +71,41 @@ source_suffix = {
 
 external_content_contents = [
     (SDK_BASE, "docs/*.rst"),
+    (SDK_BASE, "CHANGELOG.md"),
     (SDK_BASE / "docs/zh", "[!_]*"),
-    (SDK_BASE, "components/**/*_zh.rst"),
-    (SDK_BASE, "components/**/README.md"),
-    (SDK_BASE, "samples/**/*_zh.rst",),
-    (SDK_BASE, "samples/**/README.md"),
+    (SDK_BASE, "drivers/**/*.rst"),
+    (SDK_BASE, "drivers/**/*.md"),
+    (SDK_BASE, "boards/*.rst"),
+    (SDK_BASE, "boards/**/*.md"),
+    (SDK_BASE, "components/**/*.rst"),
+    (SDK_BASE, "components/**/*.md"),
+    (SDK_BASE, "samples/**/*.rst"),
+    (SDK_BASE, "samples/**/*.md"),
+    (SDK_BASE, "demos/**/*.rst"),
+    (SDK_BASE, "demos/**/*.md"),
+    (SDK_BASE, "tools/**/*.rst"),
+    (SDK_BASE, "tools/**/*.md"),
+    ## modules目录下存在很多不规范的README.md，指定添加构建目录
+    (SDK_BASE, "modules/fs/README.md"),
+    (SDK_BASE, "modules/lisa_shell/README.md"),
+    (SDK_BASE, "modules/usb/device/uvc/README.md"),
+]
+
+external_content_exclude = [
+    "drivers/porting_docs/**/*.md",
+    "drivers/lisa_device/**/*.md",
+    "drivers/Devices_Docs_Spec.md",
+    "samples/drivers/hal/**/README.md",
+    "samples/Samples_Spec.md",
+    "samples/drivers/devices/Devices_Samples_Spec.md",
+    "components/acomp/logger/**/README.md",
+]
+
+# Keep template files from being deleted by external_content
+# Note: CSS/JS files are in docs/assets/ which is outside the source dir
+external_content_keep = [
+    "_templates/*",
+    "_templates/**/*",
 ]
 
 
@@ -84,16 +119,47 @@ html_theme_options = {
 }
 html_show_sphinx = False
 html_logo = r'../assets/logo.svg'
-html_static_path = [str(HTML_STATIC_DIR)]
+html_static_path = [str(HTML_STATIC_DIR), str(HTML_ASSETS_DIR)]
 html_last_updated_fmt = "%b %d, %Y"
 html_domain_indices = False
 html_split_index = True
 html_show_sphinx = False
 
+# Version switcher configuration
+html_context = {
+    # 当前版本
+    'current_version': 'latest',
+    # 版本列表
+    'versions': [
+        ('latest', 'https://docs2.listenai.com/arcs-sdk/latest/zh/html/index.html'),
+        ('v0.1.0', 'https://docs2.listenai.com/arcs-sdk/v0.1.0/zh/html/index.html'),
+        ('v0.1.1', 'https://docs2.listenai.com/arcs-sdk/v0.1.1/zh/html/index.html'),
+    ],
+    # 显示版本警告横幅(可选)
+    'display_github': False,
+}
+
+# Add custom CSS and JS files
+html_css_files = [
+    'version-switcher.css',
+    'feedback-widget.css',
+]
+
+html_js_files = [
+    'version-switcher.js',
+    'feedback-widget.js',
+]
+
 suppress_warnings = ['toc.excluded',
                     'toc.not_readable',
+                    'toc.not_included',  # 允许 sample_build.rst、sample_flash.rst 等被 include 的文件不在 toctree 中
                     'toc.secnum','toc.circular','epub.duplicated_toc_entry','autosectionlabel.*',
-                    'app.add_source_parser']
+                    'app.add_source_parser',
+                    'myst.header',
+                    'ref.doc',
+                    'ref.ref',
+                    'myst.domains',
+                    'myst.xref_missing']
 
 myst_heading_anchors = 2
 
@@ -111,4 +177,38 @@ myst_enable_extensions = [
     "substitution",
     "tasklist",
 ]
+
+def setup(app):
+    """Sphinx setup hook to add custom HTML for version switcher"""
+    def add_version_switcher(app, pagename, templatename, context, doctree):
+        """Add version switcher HTML to every page"""
+        versions = context.get('versions', [])
+        current_version = context.get('current_version', '')
+
+        if versions:
+            version_html = '''
+<div class="rst-versions" data-toggle="rst-versions" role="note">
+  <span class="rst-current-version" data-toggle="rst-current-version">
+    <span class="fa fa-book"> 文档版本 </span>
+    <span class="current-version-label">v: {}</span>
+    <span class="fa fa-caret-down"></span>
+  </span>
+  <div class="rst-other-versions">
+    <dl>
+      <dt>版本</dt>
+'''.format(current_version)
+
+            for version_name, version_url in versions:
+                if version_name == current_version:
+                    version_html += f'      <dd><strong>{version_name}</strong></dd>\n'
+                else:
+                    version_html += f'      <dd><a href="{version_url}">{version_name}</a></dd>\n'
+
+            version_html += '''    </dl>
+  </div>
+</div>
+'''
+            context['version_switcher_html'] = version_html
+
+    app.connect('html-page-context', add_version_switcher)
 
