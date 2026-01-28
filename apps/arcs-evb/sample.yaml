@@ -1,0 +1,4 @@
+tests:
+  app.arcs-evb:
+    programmer: arcs
+    build_only: true
