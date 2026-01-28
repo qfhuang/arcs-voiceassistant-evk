@@ -1,0 +1,7 @@
+menu "Application usb menu"
+
+config APP_USB_AUDIO_ENABLE
+    bool "Enable usb audio device"    
+    default n
+    
+endmenu
