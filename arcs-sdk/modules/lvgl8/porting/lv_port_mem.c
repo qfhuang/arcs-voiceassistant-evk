@@ -9,21 +9,12 @@
 #include "multi_heap.h"
 #include "lisa_log.h"
 
-/* 在不启用独立heap时需要使用exram函数 */
-#ifndef CONFIG_LVGL_USE_INDEPENDENT_HEAP
-#if !CONFIG_LV_DEMO_SYS_HEAP
-extern void *exram_malloc(size_t align, size_t size);
-extern void *exram_realloc(void *ptr, size_t size);
-extern void exram_free(void *ptr);
-#endif
-#endif
-
 #define TAG "lvgl_heap"
 
 #define MEM_BASE_CAPS (MALLOC_CAP_32BIT | MALLOC_CAP_8BIT | MALLOC_CAP_DMA | MALLOC_CAP_EXEC)
 
-/* 独立heap配置 - 仅在启用独立heap时定义 */
-#ifdef CONFIG_LVGL_USE_INDEPENDENT_HEAP
+/* 使用Kconfig配置LVGL heap大小 */
+#if CONFIG_LV_DEMO_SYS_HEAP
 #ifdef CONFIG_LVGL_HEAP_SIZE
 #define LVGL_HEAP_SIZE CONFIG_LVGL_HEAP_SIZE
 #else
@@ -31,7 +22,7 @@ extern void exram_free(void *ptr);
 #endif
 
 static uint8_t lvgl_port_mem[LVGL_HEAP_SIZE] __attribute__((section(".psram.bss")));
-#endif /* CONFIG_LVGL_USE_INDEPENDENT_HEAP */
+#endif
 
 /* 内存统计 */
 static struct {
@@ -46,8 +37,7 @@ static struct {
 
 int lvgl_port_mem_init(void)
 {
-#ifdef CONFIG_LVGL_USE_INDEPENDENT_HEAP
-    /* 启用独立heap时的初始化逻辑 */
+#if CONFIG_LV_DEMO_SYS_HEAP
     static bool initialized = false;
     
     /* 防止重复初始化 */
@@ -77,20 +67,17 @@ int lvgl_port_mem_init(void)
     
     initialized = true;
     
-    LISA_LOGI(TAG, "LVGL independent heap initialized: %d bytes at 0x%p", LVGL_HEAP_SIZE, lvgl_port_mem);
+    LISA_LOGI(TAG, "LVGL heap initialized: %d bytes at 0x%p", LVGL_HEAP_SIZE, lvgl_port_mem);
     
     return 0;
 #else
-    /* 不启用独立heap时，使用原来的逻辑（系统heap） */
-    LISA_LOGI(TAG, "LVGL using system heap (independent heap disabled)");
-    return 0;
+    LISA_LOGW(TAG, "LVGL independent heap is disabled");
+    return -1;
 #endif
 }
 
 void *lvgl_port_malloc(size_t size)
 {
-#ifdef CONFIG_LVGL_USE_INDEPENDENT_HEAP
-    /* 使用独立heap分配 */
     void *ptr = heap_caps_malloc(size, MALLOC_CAP_PID2);
     
     if (ptr) {
@@ -122,19 +109,12 @@ void *lvgl_port_malloc(size_t size)
         /* 打印详细heap统计 */
         lvgl_port_mem_print_stats();
     }
-    
-    return ptr;
-#else
-    /* 使用系统heap分配（原来的逻辑）*/
- exram_malloc(32, size);
 
-#endif
+    return ptr;
 }
 
 void *lvgl_port_realloc(void *ptr, size_t size)
 {
-#ifdef CONFIG_LVGL_USE_INDEPENDENT_HEAP
-    /* 使用独立heap重新分配 */
     void *new_ptr = heap_caps_realloc(ptr, size, MALLOC_CAP_PID2);
     
     if (new_ptr) {
@@ -157,28 +137,14 @@ void *lvgl_port_realloc(void *ptr, size_t size)
     }
     
     return new_ptr;
-#else
-    /* 使用系统heap重新分配（原来的逻辑）*/
-
-    return exram_realloc(ptr, size);
-
-#endif
 }
 
 void lvgl_port_free(void *ptr)
 {
-#ifdef CONFIG_LVGL_USE_INDEPENDENT_HEAP
-    /* 使用独立heap释放 */
     if (ptr) {
         lvgl_mem_stats.free_count++;
         heap_caps_free(ptr);
     }
-#else
-    /* 使用系统heap释放（原来的逻辑）*/
-
-    exram_free(ptr);
-
-#endif
 }
 
 /* 获取LVGL heap统计信息 */
@@ -193,7 +159,6 @@ void lvgl_port_mem_get_stats(size_t *total, size_t *alloc_cnt, size_t *free_cnt,
 /* 打印LVGL heap统计信息 */
 void lvgl_port_mem_print_stats(void)
 {
-#ifdef CONFIG_LVGL_USE_INDEPENDENT_HEAP
     size_t free_size = heap_caps_get_free_size(MALLOC_CAP_PID2);
     size_t largest_free = heap_caps_get_largest_free_block(MALLOC_CAP_PID2);
     size_t used_size = lvgl_mem_stats.total_size - free_size;
@@ -221,13 +186,9 @@ void lvgl_port_mem_print_stats(void)
     LISA_LOGI(TAG, "Realloc count:  %d", lvgl_mem_stats.realloc_count);
     LISA_LOGI(TAG, "Failed count:   %d", lvgl_mem_stats.failed_count);
     LISA_LOGI(TAG, "=========================================");
-#else
-    LISA_LOGI(TAG, "LVGL heap statistics not available (independent heap disabled)");
-#endif
 }
 
-/* LVGL heap monitor thread (temporary debug) - 仅在独立heap模式下有效 */
-#ifdef CONFIG_LVGL_USE_INDEPENDENT_HEAP
+/* LVGL heap monitor thread (temporary debug) */
 #include "FreeRTOS.h"
 #include "task.h"
 
@@ -261,9 +222,3 @@ void lvgl_heap_monitor_start(void)
         LISA_LOGE(TAG, "Failed to create LVGL heap monitor task");
     }
 }
-#else
-void lvgl_heap_monitor_start(void)
-{
-    LISA_LOGW(TAG, "LVGL heap monitor not available (independent heap disabled)");
-}
-#endif /* CONFIG_LVGL_USE_INDEPENDENT_HEAP */

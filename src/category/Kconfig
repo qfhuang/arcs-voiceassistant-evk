@@ -1,0 +1,18 @@
+menu "Application cateory"
+
+choice APPLICATION_CATEORY
+    prompt "Select Application cateory"
+
+    default CATEGORY_YUBA
+
+    config CATEGORY_YUBA
+        bool "Yuba"
+
+    config CATEGORY_EVB
+        bool "evb board"
+
+endchoice
+
+rsource "comm/Kconfig"
+
+endmenu
