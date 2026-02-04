@@ -133,7 +133,7 @@ int main(int argc, char **argv)
 
     vTaskDelay(pdMS_TO_TICKS(1000));
 
-    ret = app_player_stop_sync(player);
+    ret = app_player_stop(player);
     if (ret != APP_PLAYER_OK) {
         LOGE("Failed to stop: %d", ret);
     }

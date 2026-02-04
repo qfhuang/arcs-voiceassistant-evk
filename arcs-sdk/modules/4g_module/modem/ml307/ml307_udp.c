@@ -63,7 +63,7 @@ struct ml307_udp {
     EventGroupHandle_t recv_event;                  /**< Event for data available */
 };
 
-static struct ml307_udp udp_connections[MAX_UDP_CONNECTIONS] = {0};
+static struct ml307_udp udp_connections[MAX_UDP_CONNECTIONS] __attribute__((section(".psram.data"))) = {0};
 
 /* UDP prefetch task handle */
 static TaskHandle_t udp_prefetch_task_handle = NULL;

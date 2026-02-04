@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+#include "voice_msg_structure.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif

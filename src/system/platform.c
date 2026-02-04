@@ -11,6 +11,7 @@
 #include "remote_logger.h"
 #include "ipc_master.h"
 #include "app_wakeup.h"
+#include "voice_player_comm.h"
 
 #if CONFIG_FILE_SYSTEM
 #include "lsfs.h"
@@ -24,7 +25,6 @@
 #define SDMMC_DEVICE      "SD:"
 #define SDMMC_MOUNT_POINT "/"SDMMC_DEVICE
 
-#include "player_mgr.h"
 #define TAG "platform"
 #include "lisa_log.h"
 
@@ -86,58 +86,6 @@ int arcs_nvs_init(void)
 }
 #endif
 
-static player_config_t s_player_configs[] = {
-	{
-		.id = AIP,
-		.name = "AIP",
-		.priority = 30,
-		.capture_ids = {AIP, TTS, LOCAL},
-		.capture_count = 3,
-		.fg_action = PLAY_ACTION_RECOGNIZE,
-		.bg_action = PLAY_ACTION_RECOGNIZE_END,
-		.none_action = PLAY_ACTION_RECOGNIZE_END,
-	},
-	{
-		.id = TTS,
-		.name = "TTS",
-		.priority = 10,
-		.capture_ids = {AIP, ALERT},
-		.capture_count = 2,
-		.fg_action = PLAY_ACTION_PLAY,
-		.bg_action = PLAY_ACTION_STOP,
-		.none_action = PLAY_ACTION_STOP,
-	},
-	{
-		.id = ALERT,
-		.name = "ALERT",
-		.priority = 40,
-		.capture_ids = {AIP, TTS, LOCAL},
-		.capture_count = 3,
-		.fg_action = PLAY_ACTION_PLAY,
-		.bg_action = PLAY_ACTION_STOP,
-		.none_action = PLAY_ACTION_STOP,
-	},
-	{
-		.id = CONTENT,
-		.name = "CONTENT",
-		.priority = 50,
-		.capture_ids = {AIP, ALERT, LOCAL},
-		.capture_count = 3,
-		.fg_action = PLAY_ACTION_PLAY,
-		.bg_action = PLAY_ACTION_PAUSE,
-		.none_action = PLAY_ACTION_STOP,
-	},
-	{
-		.id = LOCAL,
-		.name = "LOCAL",
-		.priority = 10,
-		.capture_ids = {AIP},
-		.capture_count = 1,
-		.fg_action = PLAY_ACTION_PLAY,
-		.bg_action = PLAY_ACTION_STOP,
-		.none_action = PLAY_ACTION_STOP,
-	},	
-};
 
 static int voice_platform_init(void)
 {
@@ -216,7 +164,7 @@ static int voice_platform_init(void)
     ls_wifi_init(NULL);
     ls_wifi_pre_init(NULL);
     LISA_LOGI(TAG, "BLE init start\n");
-    ls_ble_init();
+    lisa_bluetooth_init();
     LISA_LOGI(TAG, "BLE init end\n");
 
 #if CONFIG_ACOMP
@@ -305,13 +253,8 @@ static int voice_platform_init(void)
     }
 
     LISA_LOGI(TAG, "tone init end");
-    pa_manager_pre_init();
-    pa_manager_init(PA_MGR_NONE);
-    // lite_dac_init();
-    // dac_aud_t aud = {.rate=16000};
-    // lite_dac_ctrl(ADAC_CTRL_AUD_CFG, &aud);
-    // lite_dac_ctrl(ADAC_CTRL_START, NULL);
-    player_mgr_init(s_player_configs, sizeof(s_player_configs) / sizeof(s_player_configs[0]));
+
+    voice_player_platform_init();
     network_probe_init();
 
     mcp_init();

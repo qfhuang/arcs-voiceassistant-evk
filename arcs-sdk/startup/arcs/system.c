@@ -210,7 +210,11 @@ static void system_default_exception_handler(unsigned long mcause, unsigned long
 
     if(trap_before == NMI_MODE || trap_before == EXCE_MODE){
         printf("*** NESTED EXCEPTION DETECTED ***\r\n");
+#if CONFIG_EXCEPTION_REBOOT_IMMEDIATELY
+        sys_platform_sw_full_reset();
+#else
         while(1);
+#endif
     }
 
     Exception_DumpFrame(sp, PRV_M, mstatus, mstratch);
@@ -223,8 +227,12 @@ static void system_default_exception_handler(unsigned long mcause, unsigned long
 #if CFG_MEMDUMP
     memdump_process(MDUMP_PATH_FLASH);
 #else
+#if CONFIG_EXCEPTION_REBOOT_IMMEDIATELY
+        sys_platform_sw_full_reset();
+#else
     volatile bool flag = true;
     while (flag);
+#endif
 #endif
 #endif
 }
@@ -291,10 +299,6 @@ void Exception_DumpFrame(unsigned long sp, uint8_t mode, unsigned long mstatus, 
         /* msubm is exclusive to machine mode */
         printf("msubm: 0x%08lx\n", (unsigned long)exc_frame->msubm);
     }
-
-#if CONFIG_EXCEPTION_REBOOT_IMMEDIATELY
-    sys_platform_sw_full_reset();
-#endif
 
 #ifdef CFG_BACK_TRACE
     extern void rv_backtrace_fault(uint32_t sp, struct exec_frame *frame, uint32_t mstatus, uint32_t mstratch);
@@ -494,7 +498,7 @@ static void PMP_Init(void)
         { .base_addr = 0x200C0000,    .order = 15, .protection = PMP_L|PMP_R|PMP_W|PMP_X }, // +SRAM:32KB for BT EM
         { .base_addr = 0x20000000,    .order = 20, .protection = PMP_L|PMP_R|PMP_W|PMP_X }, // +SRAM:1MB
         { .base_addr = 0x28000000,    .order = 24, .protection = PMP_L|PMP_R|PMP_W|PMP_X }, // +PSRAM:16MB
-        { .base_addr = 0x30000000,    .order = 25, .protection = PMP_L|PMP_R|PMP_X       }, // +FLASH:32MB
+        { .base_addr = 0x30000000,    .order = 25, .protection = PMP_L|PMP_R|PMP_W|PMP_X }, // +FLASH:32MB
         { .base_addr = 0x00000000,    .order = 30, .protection = PMP_L                   }, // -MEM:1GB
     };
     for (int i = 0; i < sizeof(regions)/sizeof(regions[0]); i++) __set_PMPENTRYx(i, &regions[i]);

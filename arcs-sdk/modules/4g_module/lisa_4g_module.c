@@ -49,7 +49,7 @@ void lisa_4g_tcp_deinit(int tcp_id)
 
 int lisa_4g_tcp_connect_with_addr(int tcp_id, struct sockaddr* addr, int len)
 {
-    LISA_LOGI(TAG, "%s-----");
+    LISA_LOGI(TAG, "%s-----", __func__);
     char host[128];           /* Host name or IP */
     int port;                 /* Port number */
     
@@ -122,7 +122,7 @@ int lisa_4g_udp_closesocket(int udp_id)
 int lisa_4g_udp_sendto(int udp_id, const char *data, size_t length, int flags,
                       const struct sockaddr *dest_addr, int addrlen)
 {
-    LISA_LOGI(TAG, "%s-----");
+    LISA_LOGI(TAG, "%s-----", __func__);
     /* Extract destination host and port */
     struct sockaddr_in *addr_in = (struct sockaddr_in *)dest_addr;
     int port = ntohs(addr_in->sin_port);

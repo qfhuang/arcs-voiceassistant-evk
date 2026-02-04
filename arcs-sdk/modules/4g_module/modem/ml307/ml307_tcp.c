@@ -71,7 +71,7 @@ struct ml307_tcp {
 };
 
 /* Global TCP connections array */
-static struct ml307_tcp tcp_connections[MAX_TCP_CONNECTIONS] = {0};
+static struct ml307_tcp tcp_connections[MAX_TCP_CONNECTIONS] __attribute__((section(".psram.data"))) = {0};
 
 /* TCP prefetch task handle */
 static TaskHandle_t tcp_prefetch_task_handle = NULL;
@@ -461,7 +461,7 @@ bool ml307_tcp_connect(int tcp_id, const char *host, int port, bool is_ssl)
         return true;
 
     if (!host) {
-        LISA_LOGE(TAG, "Invalid parameters!!!!!: %s", host);
+        LISA_LOGE(TAG, "Invalid parameters: host is NULL");
         return false;
     }
 

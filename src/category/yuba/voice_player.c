@@ -3,9 +3,10 @@
 #include "sys_init.h"
 #include "voice_msg.h"
 #include "app_datas.h"
+#include "voice_player_comm.h"
 
 #include "tone.h"
-#include "player_mgr.h"
+#include "app_player.h"
 
 #include "FreeRTOS.h"
 #include "task.h"
@@ -13,10 +14,17 @@
 #define TAG "platform"
 #include "lisa_log.h"
 
+// 从 comm 模块获取播放器实例
+extern app_player_t *tone_player;
+extern app_player_t *tts_player;
+extern app_player_t *music_player;
+extern app_player_t *alert_player;
+
 void voice_player_play_msg(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
 
     struct app_datas *app_datas = get_app_datas();
+    int ret = 0;
     if (app_datas == NULL) {
         LOGW("Invalid app_datas");
         return;
@@ -26,53 +34,69 @@ void voice_player_play_msg(void *unused, uint32_t msg_id, void *data, uint32_t l
 
         uint32_t audio_idx = xTaskGetTickCount() % 4;
         if(audio_idx == 0){
-            player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_0), 0);
+            ret = app_player_play(tone_player, app_tone_get_url(TONE_ID_0));
         }
         else if (audio_idx == 1) {
-            player_mgr_play(AIP, app_tone_get_url(TONE_ID_122), 0);
+            ret = app_player_play(tone_player, app_tone_get_url(TONE_ID_122));
         } else if(audio_idx == 2){
-            player_mgr_play(AIP, app_tone_get_url(TONE_ID_123), 0);
+            ret = app_player_play(tone_player, app_tone_get_url(TONE_ID_123));
         }
         else {
-            player_mgr_play(AIP, app_tone_get_url(TONE_ID_124), 0);
+            ret = app_player_play(tone_player, app_tone_get_url(TONE_ID_124));
+        }
+
+        if(ret != APP_PLAYER_OK) {
+            LOGE("Failed to play tone");
         }
       
     } break;
     case VOICE_MSG_CLOUD_CLOUD_AUTH_SUCCESS: {
-        player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_1), 0);
+        ret = app_player_play(tone_player, app_tone_get_url(TONE_ID_1));
+        if (ret != APP_PLAYER_OK) {
+            LOGE("Failed to play tone");
+        }
     } break;
     case VOICE_MSG_CLOUD_CLOUD_AUTH_FAILED: {
-        player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_2), 0);
+        ret = app_player_play(tone_player, app_tone_get_url(TONE_ID_2));
+        if (ret != APP_PLAYER_OK) {
+            LOGE("Failed to play tone");
+        }
     } break;
     case VOICE_MSG_WIFI_DISCONNECTED: {
-        player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_2), 0);
+        ret = app_player_play(tone_player, app_tone_get_url(TONE_ID_2));
+        if (ret != APP_PLAYER_OK) {
+            LOGE("Failed to play tone");
+        }
     } break;
     case VOICE_MSG_CLOUD_TTS_URL: {
         if (data == NULL) {
             LOGE("Invalid data");
         } else {
             LOGI("Ready to play tts url: %s", (char *)data);
-            player_mgr_play(TTS, (char *)data, 0);
+            app_player_play(tts_player, (char *)data);
         }
     } break;
-
+    case VOICE_MSG_BLE_CONNECT_DONE: {
+        app_player_play(tone_player, app_tone_get_url(TONE_ID_10));
+    } break;
     case VOICE_MSG_RECOGNIZED_SESSION_FINISH: {
         uint32_t audio_idx = xTaskGetTickCount() % 4;
         if (audio_idx == 0) {
-            player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_118), 0);
+            app_player_play(tone_player, app_tone_get_url(TONE_ID_118));
         } else if (audio_idx == 1) {
-            player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_119), 0);
+            app_player_play(tone_player, app_tone_get_url(TONE_ID_119));
         } else if(audio_idx == 2){
-            player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_120), 0);
+            app_player_play(tone_player, app_tone_get_url(TONE_ID_120));
         }
         else {
-            player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_121), 0);
+            app_player_play(tone_player, app_tone_get_url(TONE_ID_121));
         }
     } break;
     default:
         break;
     }
 }
+
 
 static void voice_player_audio_item(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
@@ -87,37 +111,28 @@ static void voice_player_audio_item(void *unused, uint32_t msg_id, void *data, u
         return;
     }
 
-    audio_out_t *list = (audio_out_t *)lisa_mem_calloc(items->cnt, sizeof(audio_out_t));
-    if (list == NULL) {
-        LOGE("Failed to allocate memory");
-        return;
-    }
-
-    for (int i = 0; i < items->cnt; i++) {
-        memcpy(list[i].mid, items->items[i].id, strlen(items->items[i].id) + 1);
-    }
-
-    player_mgr_play_array(CONTENT, list, items->cnt);
-
-    lisa_mem_free(list);
+    // 使用新的播放列表接口
+    voice_player_play_array(items->items, items->cnt);
 }
 
 static void voice_player_play_control(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
     switch (msg_id) {
     case VOICE_MSG_PLAY_CONTROL_PLAY: {
-        player_mgr_resume(CONTENT);
+        app_player_resume(music_player);
     } break;
     case VOICE_MSG_PLAY_CONTROL_PAUSE: {
-        player_mgr_pause(CONTENT);
+        app_player_pause(music_player);
     } break;
     case VOICE_MSG_PLAY_CONTROL_NEXT: {
-        player_mgr_play_next(CONTENT);
+        voice_player_play_next();
     } break;
     case VOICE_MSG_PLAY_CONTROL_PREVIOUS: {
-        player_mgr_play_prev(CONTENT);
+        voice_player_play_prev();
     } break;
     case VOICE_MSG_PLAY_CONTROL_REPLAY: {
+        // 重新播放当前歌曲
+        voice_player_replay_current();
     } break;
     default:
         break;

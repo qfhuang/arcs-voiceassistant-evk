@@ -392,7 +392,7 @@ static int audio_init(void)
     }
     /* 设置相位补偿 */
     lisa_audio_phase_compensation_t phase_comp = {
-        .record_skip_samples = 10,
+        .record_skip_samples = 0,
         .echo_skip_samples = 0,
     };
 

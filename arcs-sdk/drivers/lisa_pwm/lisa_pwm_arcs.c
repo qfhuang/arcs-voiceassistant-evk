@@ -281,10 +281,75 @@ static int arcs_pwm_get_config(lisa_device_t *dev, uint32_t channel, lisa_pwm_co
 }
 
 /**
+ * @brief 重新配置通道的时钟分频
+ *
+ * @param priv PWM私有数据指针
+ * @param channel 通道号
+ * @param new_shift 新的分频移位值
+ * @param was_enabled 输出参数,返回通道之前是否启用
+ * @return int LISA_DEVICE_OK 成功，其他值表示错误
+ */
+static int reconfigure_channel_divider(lisa_pwm_priv_t *priv, uint32_t channel,
+                                       uint8_t new_shift, bool *was_enabled)
+{
+    GPT_CHANNEL_TYPE hal_channel = channel_to_hal_channel(channel);
+    uint32_t hal_polarity = polarity_to_hal_polarity(priv->channels[channel].polarity);
+
+    /* 记录通道是否已启用 */
+    *was_enabled = priv->channels[channel].enabled;
+
+    /* 如果通道已启用,先禁用 */
+    if (*was_enabled) {
+        if (HAL_GPT_DisablePWM(priv->hal_handler, hal_channel) != 0) {
+            LISA_LOGE(LOG_TAG, "Failed to disable PWM for reconfiguration");
+            return LISA_DEVICE_ERR_IO;
+        }
+        priv->channels[channel].enabled = false;
+    }
+
+    /* 如果通道已配置过,需要重新初始化PWM控制器以重置通道状态 */
+    if (priv->channels[channel].configured) {
+        if (HAL_GPT_PWMInitialize(priv->hal_handler, NULL) != 0) {
+            LISA_LOGE(LOG_TAG, "Failed to reinitialize PWM");
+            return LISA_DEVICE_ERR_IO;
+        }
+
+        /* 重新使能PWM电源 */
+        if (HAL_GPT_PWMPowerControl(priv->hal_handler, CSK_POWER_FULL) != 0) {
+            LISA_LOGE(LOG_TAG, "Failed to power on PWM");
+            return LISA_DEVICE_ERR_IO;
+        }
+    }
+
+    /* 配置新的分频 */
+    uint32_t control = CSK_GPT_PWM_MODE |
+                       CSK_GPT_PWM_CLKSRC_PCLK |
+                       CSK_GPT_PWM_OUTMODE_EDGE_ALIGNED |
+                       hal_polarity |
+                       clk_div_reg_value(new_shift) |
+                       CSK_GPT_PWM_OPERATION_MODE_PWM;
+
+    if (HAL_GPT_PWMControl(priv->hal_handler, control, hal_channel) != 0) {
+        LISA_LOGE(LOG_TAG, "Failed to configure PWM divider");
+        return LISA_DEVICE_ERR_IO;
+    }
+
+    priv->channels[channel].configured = true;
+    priv->channels[channel].clk_div_shift = new_shift;
+
+    return LISA_DEVICE_OK;
+}
+
+/**
  * @brief 设置PWM频率和占空比
  *
- * 此函数支持完整的 0-100% 占空比范围，并自动处理跨时钟分频的频率切换。
+ * 此函数自动处理跨时钟分频的频率切换。
  * 当需要切换时钟分频时，会自动禁用通道、重新配置、然后重新启用。
+ *
+ * 特殊处理:
+ * - 占空比为 0%: 禁用 PWM,通过极性配置使引脚输出低电平(正常极性)或高电平(反转极性)
+ * - 占空比为 100%: 禁用 PWM,通过极性配置使引脚输出高电平(正常极性)或低电平(反转极性)
+ * - 占空比为 1-99%: 正常配置 PWM 并启用
  *
  * @param dev PWM设备指针
  * @param channel 通道号 (0-7)
@@ -308,126 +373,126 @@ static int arcs_pwm_set(lisa_device_t *dev, uint32_t channel, uint32_t frequency
 
     lisa_pwm_priv_t *priv = (lisa_pwm_priv_t *)dev->priv_data;
     GPT_CHANNEL_TYPE hal_channel = channel_to_hal_channel(channel);
+    int ret;
 
     DEVICE_LOCK(priv);
 
-    uint32_t hal_polarity = polarity_to_hal_polarity(priv->channels[channel].polarity);
     uint8_t current_shift = priv->channels[channel].clk_div_shift;
     bool is_configured = priv->channels[channel].configured;
     uint8_t target_shift = 0;
-    bool need_reconfigure = false;
     bool was_enabled = false;
+    uint8_t old_duty = priv->channels[channel].duty_cycle_percent;
 
-    /* 检查是否需要重新配置分频 */
+    /* 选择合适的时钟分频 */
     if (is_configured) {
-        /* 通道已配置，检查当前分频是否支持新频率 */
-        uint8_t preferred_shift = current_shift;
-        if (!select_clk_divider(frequency_hz, current_shift, true, &preferred_shift)) {
-            /* 当前分频不支持，需要选择新的分频 */
-            if (!select_clk_divider(frequency_hz, current_shift, false, &target_shift)) {
-                DEVICE_UNLOCK(priv);
-                LISA_LOGE(LOG_TAG, "Unsupported frequency %u Hz", frequency_hz);
-                return LISA_DEVICE_ERR_INVALID;
-            }
-            need_reconfigure = (target_shift != current_shift);
-        } else {
-            /* 当前分频支持，使用当前分频 */
-            target_shift = preferred_shift;
+        /* 通道已配置,优先使用当前分频(如果支持新频率) */
+        if (!select_clk_divider(frequency_hz, current_shift, true, &target_shift)) {
+            DEVICE_UNLOCK(priv);
+            LISA_LOGE(LOG_TAG, "Unsupported frequency %u Hz", frequency_hz);
+            return LISA_DEVICE_ERR_INVALID;
         }
     } else {
-        /* 通道未配置，选择合适的分频 */
+        /* 通道未配置,选择最合适的分频 */
         if (!select_clk_divider(frequency_hz, 0, false, &target_shift)) {
             DEVICE_UNLOCK(priv);
             LISA_LOGE(LOG_TAG, "Unsupported frequency %u Hz", frequency_hz);
             return LISA_DEVICE_ERR_INVALID;
         }
-        need_reconfigure = true; /* 首次配置需要设置分频 */
     }
 
-    /* 如果需要重新配置分频，先进行配置 */
-    if (need_reconfigure) {
-        was_enabled = priv->channels[channel].enabled;
-        
-        /* 如果通道已启用，先禁用 */
-        if (was_enabled) {
-            if (HAL_GPT_DisablePWM(priv->hal_handler, hal_channel) != 0) {
-                DEVICE_UNLOCK(priv);
-                LISA_LOGE(LOG_TAG, "Failed to disable PWM for reconfiguration");
-                return LISA_DEVICE_ERR_IO;
-            }
-            priv->channels[channel].enabled = false;
+    /* 如果需要更换分频,重新配置通道 */
+    if (!is_configured || target_shift != current_shift) {
+        ret = reconfigure_channel_divider(priv, channel, target_shift, &was_enabled);
+        if (ret != LISA_DEVICE_OK) {
+            DEVICE_UNLOCK(priv);
+            return ret;
         }
-        
-        /* 如果通道已配置，需要重新初始化PWM控制器以重置通道状态 */
-        if (is_configured) {
-            if (HAL_GPT_PWMInitialize(priv->hal_handler, NULL) != 0) {
-                DEVICE_UNLOCK(priv);
-                LISA_LOGE(LOG_TAG, "Failed to reinitialize PWM");
-                return LISA_DEVICE_ERR_IO;
-            }
-            
-            /* 重新使能PWM电源 */
-            if (HAL_GPT_PWMPowerControl(priv->hal_handler, CSK_POWER_FULL) != 0) {
-                DEVICE_UNLOCK(priv);
-                LISA_LOGE(LOG_TAG, "Failed to power on PWM");
-                return LISA_DEVICE_ERR_IO;
-            }
+    }
+
+    /* 判断占空比类型变化:
+     * - 边界值 (0% 或 100%): 通过极性控制输出静态电平,不启用 PWM 硬件
+     * - 正常值 (1-99%): 通过 PWM 硬件输出波形,需要启用
+     */
+    bool old_is_boundary = (old_duty == 0 || old_duty == 100);
+    bool new_is_boundary = (duty_cycle_percent == 0 || duty_cycle_percent == 100);
+    bool was_enabled_before_set = priv->channels[channel].enabled;
+
+    /* 特殊处理: 占空比为 0% 或 100% 时不启用 PWM,通过极性控制输出电平 */
+    if (new_is_boundary) {
+        /* 需要配置极性以实现正确的输出电平
+         * - 占空比 0%: 需要输出"无效电平"
+         *   - 正常极性(高电平有效): 输出低电平,使用反转极性
+         *   - 反转极性(低电平有效): 输出高电平,使用正常极性
+         * - 占空比 100%: 需要输出"有效电平"
+         *   - 正常极性(高电平有效): 输出高电平,使用正常极性
+         *   - 反转极性(低电平有效): 输出低电平,使用反转极性
+         */
+        lisa_pwm_polarity_t user_polarity = priv->channels[channel].polarity;
+        uint32_t hal_polarity;
+
+        if (duty_cycle_percent == 0) {
+            /* 0% 占空比: 输出与用户极性相反的电平 */
+            hal_polarity = (user_polarity == LISA_PWM_POLARITY_NORMAL)
+                          ? CSK_GPT_PWM_OUTPOLARITY_LOW   /* 正常极性 -> 输出低电平 */
+                          : CSK_GPT_PWM_OUTPOLARITY_HIGH; /* 反转极性 -> 输出高电平 */
+        } else {
+            /* 100% 占空比: 输出与用户极性相同的电平 */
+            hal_polarity = (user_polarity == LISA_PWM_POLARITY_NORMAL)
+                          ? CSK_GPT_PWM_OUTPOLARITY_HIGH  /* 正常极性 -> 输出高电平 */
+                          : CSK_GPT_PWM_OUTPOLARITY_LOW;  /* 反转极性 -> 输出低电平 */
         }
-        
-        /* 配置分频 */
+
+        /* 配置 PWM 控制寄存器(设置极性但不启用) */
         uint32_t control = CSK_GPT_PWM_MODE |
-                           CSK_GPT_PWM_CLKSRC_PCLK |
-                           CSK_GPT_PWM_OUTMODE_EDGE_ALIGNED |
-                           hal_polarity |
-                           clk_div_reg_value(target_shift) |
-                           CSK_GPT_PWM_OPERATION_MODE_PWM;
+                          CSK_GPT_PWM_CLKSRC_PCLK |
+                          CSK_GPT_PWM_OUTMODE_EDGE_ALIGNED |
+                          hal_polarity |
+                          clk_div_reg_value(target_shift) |
+                          CSK_GPT_PWM_OPERATION_MODE_PWM;
 
         if (HAL_GPT_PWMControl(priv->hal_handler, control, hal_channel) != 0) {
             DEVICE_UNLOCK(priv);
-            LISA_LOGE(LOG_TAG, "Failed to configure PWM divider");
+            LISA_LOGE(LOG_TAG, "Failed to configure PWM for duty 0%%/100%%");
             return LISA_DEVICE_ERR_IO;
         }
 
-        priv->channels[channel].configured = true;
-        priv->channels[channel].clk_div_shift = target_shift;
-    }
-
-    /* 使用 HAL_GPT_SetPWMFreqDuty_NoShadow 支持完整的 0-100% 占空比范围
-     * 注意：该函数要求通道状态为 USED_BY_PWM
-     * 对于 duty=0 或 100，该函数会停止计数器并直接控制输出电平
-     */
-    int ret = HAL_GPT_SetPWMFreqDuty_NoShadow(priv->hal_handler, hal_channel, frequency_hz, duty_cycle_percent);
-    
-    /* 调用 ShadowLoad 使配置生效 */
-    if (ret == 0) {
-        GPT_CHANNEL_SYNC_TYPE sync_channel = (GPT_CHANNEL_SYNC_TYPE)(1 << hal_channel);
-        ret = HAL_GPT_ShadowLoad(priv->hal_handler, sync_channel);
-        if (ret != 0) {
-            LISA_LOGE(LOG_TAG, "Failed to shadow load PWM config");
+        /* 如果通道当前是启用的,需要禁用 PWM 硬件以使引脚输出静态电平 */
+        if (priv->channels[channel].enabled) {
+            if (HAL_GPT_DisablePWM(priv->hal_handler, hal_channel) != 0) {
+                DEVICE_UNLOCK(priv);
+                LISA_LOGE(LOG_TAG, "Failed to disable PWM for duty 0%%/100%%");
+                return LISA_DEVICE_ERR_IO;
+            }
+            /* 注意: 保持 enabled 标志为 true,表示逻辑上仍处于"启用"状态 */
         }
-    }
-    
-    /* 如果设置失败，记录错误并返回 */
-    if (ret != 0) {
-        DEVICE_UNLOCK(priv);
-        LISA_LOGE(LOG_TAG, "Failed to set PWM frequency/duty: frequency %u Hz, duty %u%%", 
-                  frequency_hz, duty_cycle_percent);
-        return LISA_DEVICE_ERR_IO;
+    } else {
+        /* 占空比为 1-99%: 正常设置频率和占空比 */
+        ret = HAL_GPT_SetPWMFreqDuty(priv->hal_handler, hal_channel, frequency_hz, duty_cycle_percent);
+        if (ret != 0) {
+            DEVICE_UNLOCK(priv);
+            LISA_LOGE(LOG_TAG, "Failed to set PWM frequency/duty: frequency %u Hz, duty %u%%",
+                      frequency_hz, duty_cycle_percent);
+            return LISA_DEVICE_ERR_IO;
+        }
+
+        /* 如果通道之前是启用的,或者从边界值切换到正常值时之前是启用状态,需要启用 PWM 硬件 */
+        bool should_enable = was_enabled ||                    /* 重新配置后需要恢复启用状态 */
+                            (was_enabled_before_set &&         /* 之前逻辑上是启用的 */
+                             old_is_boundary);                 /* 且从边界值切换到正常值 */
+
+        if (should_enable) {
+            if (HAL_GPT_EnablePWM(priv->hal_handler, hal_channel) != 0) {
+                DEVICE_UNLOCK(priv);
+                LISA_LOGE(LOG_TAG, "Failed to enable PWM");
+                return LISA_DEVICE_ERR_IO;
+            }
+            priv->channels[channel].enabled = true;
+        }
     }
 
     /* 保存配置 */
     priv->channels[channel].frequency_hz = frequency_hz;
     priv->channels[channel].duty_cycle_percent = duty_cycle_percent;
-    
-    /* 如果之前通道是启用的，在设置完占空比后重新启用 */
-    if (need_reconfigure && was_enabled) {
-        if (HAL_GPT_EnablePWM(priv->hal_handler, hal_channel) != 0) {
-            DEVICE_UNLOCK(priv);
-            LISA_LOGE(LOG_TAG, "Failed to re-enable PWM after reconfiguration");
-            return LISA_DEVICE_ERR_IO;
-        }
-        priv->channels[channel].enabled = true;
-    }
 
     DEVICE_UNLOCK(priv);
 
@@ -438,6 +503,10 @@ static int arcs_pwm_set(lisa_device_t *dev, uint32_t channel, uint32_t frequency
  * @brief 启用PWM通道
  *
  * 启用前通道必须已通过 arcs_pwm_set 配置过。
+ *
+ * 特殊行为:
+ * - 占空比为 0%/100% 时,不会启用 PWM 硬件,而是通过极性配置保持对应的静态电平
+ * - 占空比为 1-99% 时,正常启用 PWM 输出波形
  *
  * @param dev PWM设备指针
  * @param channel 通道号 (0-7)
@@ -465,7 +534,17 @@ static int arcs_pwm_enable(lisa_device_t *dev, uint32_t channel)
         return LISA_DEVICE_ERR_NOT_READY;
     }
 
-    /* 启用PWM通道 */
+    /* 特殊处理: 占空比为 0% 或 100% 时不启用 PWM 硬件
+     * 此时引脚已通过极性配置输出对应的静态电平,无需启用 PWM */
+    uint8_t duty = priv->channels[channel].duty_cycle_percent;
+    if (duty == 0 || duty == 100) {
+        /* 标记为"已启用"状态,但实际不调用 HAL_GPT_EnablePWM */
+        priv->channels[channel].enabled = true;
+        DEVICE_UNLOCK(priv);
+        return LISA_DEVICE_OK;
+    }
+
+    /* 占空比为 1-99%: 启用PWM硬件输出波形 */
     if (HAL_GPT_EnablePWM(priv->hal_handler, hal_channel) != 0) {
         DEVICE_UNLOCK(priv);
         LISA_LOGE(LOG_TAG, "Failed to enable PWM");

@@ -85,5 +85,6 @@ rsource "ltlsf/Kconfig"
 # QR code encoding/decoding
 rsource "quirc/Kconfig"
 
+rsource "micro-rtsp-c/Kconfig"
 endmenu
 

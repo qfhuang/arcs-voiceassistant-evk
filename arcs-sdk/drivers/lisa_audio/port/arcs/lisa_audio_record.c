@@ -58,11 +58,21 @@ static uint32_t record_sample_rate_to_ctrl(lisa_audio_rate_t rate)
 
 static uint32_t record_get_osr_for_rate(lisa_audio_rate_t rate)
 {
-    /* ≤24kHz 使用 OSR_250, >24kHz 使用 OSR_125 */
-    if (rate <= LISA_AUDIO_RATE_24K) {
+    /* SR * OSR 必须是 4M 或 12M */
+    switch (rate) {
+    case LISA_AUDIO_RATE_8K:
+        /* 8000 * 500 = 4M */
+        return CSK_ADCPDM_OSR_500;
+    case LISA_AUDIO_RATE_16K:
+    case LISA_AUDIO_RATE_24K:
+        /* 16000 * 250 = 4M, 24000 * 250 = 6M */
         return CSK_ADCPDM_OSR_250;
-    } else {
-        return CSK_ADCPDM_OSR_125;
+    case LISA_AUDIO_RATE_48K:
+        /* 48000 * 250 = 12M */
+        return CSK_ADCPDM_OSR_250;
+    default:
+        /* 默认使用 OSR_250 */
+        return CSK_ADCPDM_OSR_250;
     }
 }
 

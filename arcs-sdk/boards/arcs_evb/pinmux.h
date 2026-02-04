@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, LISTENAI
+ * Copyright (c) 2026, LISTENAI
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -49,6 +49,7 @@ void lisa_i2s1_pinmux();
 void lisa_jtag_pinmux();
 void lisa_pwm_pinmux();
 void lisa_qspi_lcd_pinmux();
+void lisa_rgb_pinmux();
 void lisa_sdio_pinmux();
 void lisa_spi0_pinmux();
 void lisa_spi1_pinmux();

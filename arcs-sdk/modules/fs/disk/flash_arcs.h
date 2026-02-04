@@ -58,9 +58,9 @@ static inline int sflash_write(sflash_dev_t *dev, off_t offset, const void *data
 
 static inline int sflash_read(sflash_dev_t *dev, off_t offset, void *buffer, size_t size)
 {
-    HAL_InvalidateDCache_by_Addr((uint32_t*)(CONFIG_DISK_FLASH_CHIP_BASE_ADDR + offset), size);
-    memcpy(buffer, (uint8_t*)CONFIG_DISK_FLASH_CHIP_BASE_ADDR + offset, size);
-    return 0;
+    int ret;
+    ret = lisa_flash_read(dev->flash_dev, offset, buffer, size);
+    return ret;
 }
 
 static int sflash_erase(sflash_dev_t *dev, off_t offset, size_t size)

@@ -1,0 +1,40 @@
+{
+  "copy_operations": [
+    {
+      "source": "res/arcs-evb/download.bat",
+      "destination": "download.bat"
+    },
+    {
+      "source": "res/arcs-evb_double_mic/ap.bin",
+      "destination": "bins/ap.bin"
+    },
+    {
+      "source": "build_dual/arcs-evb.bin",
+      "destination": "bins/cp.bin"
+    },
+    {
+      "source": "res/arcs-evb_double_mic/algo/aopu.arcs.v1.0.0.bin",
+      "destination": "bins/algo.bin"
+    },
+    {
+      "source": "res/arcs-evb_double_mic/algo/wrap.json",
+      "destination": "bins/wrap.json"
+    },
+    {
+      "source": "res/arcs-evb_double_mic/tone.bin",
+      "destination": "bins/tone.bin"
+    },
+    {
+      "source": "res/arcs-evb_double_mic/boot.bin",
+      "destination": "bins/boot.bin"
+    },
+    {
+      "source": "tools/romfs.py",
+      "destination": "romfs.py"
+    },
+    {
+      "source": "tools/cskburn/*",
+      "destination": "."
+    }
+  ]
+}

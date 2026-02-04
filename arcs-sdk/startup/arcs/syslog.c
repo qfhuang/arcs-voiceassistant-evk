@@ -96,13 +96,7 @@ int syslog_write(const char *data, int len)
 
         // 设备刚ready时立即配置
         if (device_ready_status) {
-            lisa_uart_config_t config;
-            memset(&config, 0, sizeof(lisa_uart_config_t));
-            if(lisa_uart_get_config(uart_dev, &config)){
-                lisa_uart_config_t defaultcfg = LISA_UART_CONFIG_DEFAULT();
-                memcpy(&config, &defaultcfg, sizeof(lisa_uart_config_t));
-                
-            }
+            lisa_uart_config_t config = LISA_UART_CONFIG_DEFAULT();
             config.baudrate = CONFIG_SYSLOG_UART_BAUDRATE;
             lisa_uart_configure(uart_dev, &config);
         }

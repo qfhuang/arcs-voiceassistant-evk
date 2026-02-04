@@ -97,6 +97,7 @@ target_sources(
     ${PROJECT_NAME} PRIVATE
     main.c
     voice_player.c
+    offline_cmd.c
 )
 
 # 链接工程目录下的tone库

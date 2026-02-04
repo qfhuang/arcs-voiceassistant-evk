@@ -920,7 +920,7 @@ __STATIC int8_t rf_cali_txdc(int8_t pwr_idx_dc, uint8_t fb_gain, uint8_t iter_ti
     return 0;
 }
 
-void rf_cali_txdpd_calc_rest_table(complexint16* dpd_para_est_update, complexint16* dpd_para_est_tr, uint8_t pwr_step)
+void rf_cali_txdpd_calc_rest_table(complexint16* dpd_para_est_update, complexint16* dpd_para_est_tr, int8_t pwr_step)
 {
     P_RF_CALI_OPS cali = rf_cali.ops;
     uint16_t gain_off_n2db[4] = {13014,10338,8211,6523};
@@ -937,6 +937,12 @@ void rf_cali_txdpd_calc_rest_table(complexint16* dpd_para_est_update, complexint
         gain_off_n2db[2] = 4115;
         gain_off_n2db[3] = 2597;
     }
+    else if (pwr_step == -2) {
+        gain_off_n2db[0] = 20626;
+        gain_off_n2db[1] = 25967;
+        gain_off_n2db[2] = 32690;
+        gain_off_n2db[3] = 41155;
+    }
     else {
         gain_off_n2db[0] = 16384;
         gain_off_n2db[1] = 16384;
@@ -945,7 +951,7 @@ void rf_cali_txdpd_calc_rest_table(complexint16* dpd_para_est_update, complexint
     }
     for (uint8_t para_idx = 0; para_idx < MAX_PARALEN; para_idx++) {
         if(para_idx%5 != 0) {
-            dpd_para_est_update[para_idx] = ComplexMultiReal16(dpd_para_est_tr+para_idx,gain_off_n2db[para_idx%5-1],14);
+            dpd_para_est_update[para_idx] = ComplexMultiReal16(dpd_para_est_tr+para_idx,(int16_t)(gain_off_n2db[para_idx%5-1]>>1),13);
         }
         else {
             dpd_para_est_update[para_idx] = dpd_para_est_tr[para_idx];
@@ -960,7 +966,7 @@ __STATIC int8_t rf_cali_txdpd_process_rest_tables(complexint16* dpd_para_est_upd
     P_RF_CALI_OPS cali = rf_cali.ops;
 
     for (uint8_t i = 0; i < DPD_REST_TABLE_CNT; i++) {
-        uint8_t pwr_step = 2 << i;
+        int8_t pwr_step = 2 << i;
         int8_t rest_pwr_tssi = dpd_tr_tssi - pwr_step;
         int8_t rest_pred_lut_idx = (int8_t)dpd_tr_lut_idx - i - 1;
         if (rest_pred_lut_idx < 0)
@@ -968,6 +974,33 @@ __STATIC int8_t rf_cali_txdpd_process_rest_tables(complexint16* dpd_para_est_upd
         rf_cali_txdpd_calc_rest_table(dpd_para_est_update, dpd_para_est_tr, pwr_step);
         cali->txdpd_result((uint8_t)rest_pred_lut_idx, dpd_para_est_update);
         rf_cali_txdpd_print_para((uint8_t)rest_pred_lut_idx, rest_pwr_tssi, dpd_para_est_update);
+    }
+    return 0;
+}
+
+__STATIC int8_t rf_cali_txdpd_process_upper_table(complexint16* dpd_para_est_update, complexint16* dpd_para_est_tr, P_RF_CALI_DPD_CFG dpd_tr_table)
+{
+    int8_t dpd_tr_tssi = dpd_tr_table->tssi;
+    uint8_t dpd_tr_lut_idx = dpd_tr_table->pred_lut_idx;
+    P_RF_CALI_OPS cali = rf_cali.ops;
+
+    if (dpd_tr_lut_idx < 5) {
+        int8_t pwr_step = -2;
+        int8_t upper_pwr_tssi = dpd_tr_tssi - pwr_step;
+        uint8_t upper_pred_lut_idx = dpd_tr_lut_idx + 1;
+        int8_t dpd_res = 0;
+
+        rf_cali_txdpd_calc_rest_table(dpd_para_est_update, dpd_para_est_tr, pwr_step);
+    #if defined(CALI_CHECK_RESULT)
+        dpd_res = rf_cali_check_dpd_result(dpd_para_est_update);
+        if (dpd_res) {
+            CLOGW("TXDPD upper table abort since params out of range\n");
+        } else
+    #endif
+        {
+            cali->txdpd_result(upper_pred_lut_idx, dpd_para_est_update);
+            rf_cali_txdpd_print_para(upper_pred_lut_idx, upper_pwr_tssi, dpd_para_est_update);
+        }
     }
     return 0;
 }
@@ -994,6 +1027,7 @@ __STATIC int8_t rf_cali_txdpd(void)
         }
         rf_cali_txdpd_one(dpd_cfg_table[tbl_idx].pred_lut_idx, dpd_cfg_table[tbl_idx].tssi, iter_times, &mix_off_dc, dpd_cfg_table[tbl_idx].tssi, dpd_cfg_table[tbl_idx].tssi, dpd_para_est_tr);
         rf_cali_txdpd_process_rest_tables(dpd_para_est_update, dpd_para_est_tr, &dpd_cfg_table[tbl_idx]);
+        rf_cali_txdpd_process_upper_table(dpd_para_est_update, dpd_para_est_tr, &dpd_cfg_table[tbl_idx]);
     } else {
         for (uint8_t i = 0; i < DPD_COMP_TABLE_CNT; i++)
         {
@@ -1425,7 +1459,7 @@ static void set_rf_params(P_RF_CALI_PARAMS p, uint8_t mode)
 
     if (mode == RFCALI_MODE_WF) {
         p->txiq_iter_times = 10;
-        p->txdpd_tbl_idx = DPD_COMP_TABLE_CNT - 1;
+        p->txdpd_tbl_idx = 2; // Calibrate 16dBm point, other points are calculated by software
         p->txdpd_iter_times = 5;
         p->txdpd_fb_gain = 0xff;
     }

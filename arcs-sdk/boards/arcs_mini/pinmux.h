@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, LISTENAI
+ * Copyright (c) 2026, LISTENAI
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -31,14 +31,14 @@ extern "C" {
 #define LCD_PWM_PIN 21
 #define LCD_CD_PIN 23
 #define LCD_TE_PIN 27
+#define USB_DET_PIN 0
+#define LED_PIN 1
 #define CP_LOG_TX_PIN 2
 #define POWER_EN_PIN 3
 #define POWER_KEY_PIN 4
 #define BAT_ADC_PIN 5
 #define CHARGE_DET_PIN 8
 #define LCD_RST_PIN 9
-#define USB_DET_PIN 0
-#define LED_PIN 1
 
 void lisa_adc_pinmux();
 void lisa_capture_pinmux();
@@ -52,6 +52,7 @@ void lisa_i2s1_pinmux();
 void lisa_jtag_pinmux();
 void lisa_pwm_pinmux();
 void lisa_qspi_lcd_pinmux();
+void lisa_rgb_pinmux();
 void lisa_sdio_pinmux();
 void lisa_spi0_pinmux();
 void lisa_spi1_pinmux();

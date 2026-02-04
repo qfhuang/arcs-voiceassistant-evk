@@ -5,10 +5,6 @@ listenai_include_directories(
 )
 
 listenai_library_sources(
-    listen_ble.c
+    app_ble_common.c
     app_net_cfg.c
 )
-
-add_subdirectory(lib)
-add_subdirectory(if)
-add_subdirectory(task)

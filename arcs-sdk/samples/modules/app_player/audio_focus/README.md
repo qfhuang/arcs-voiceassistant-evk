@@ -2,6 +2,40 @@
 
 本示例演示如何使用 `app_player` 的音频焦点管理功能，实现多个播放器之间的智能焦点调度。
 
+## 准备工作
+
+### 烧录音频文件到 Flash
+
+本示例中的 tone 播放器使用 `mem://` 协议播放存储在 Flash 中的音频数据。运行示例前，需要先将音频文件烧录到 Flash。
+
+#### 1. 音频文件信息
+
+- **文件路径**：`res/audio_file/001_network_suc.mp3`
+- **文件大小**：4716 字节
+- **烧录地址**：`0x30200000`（默认配置）
+
+#### 2. 烧录步骤
+
+使用 CSK Burner 或其他烧录工具：
+
+1. 选择音频文件：`res/audio_file/001_network_suc.mp3`
+2. 设置烧录地址：`0x30200000`
+3. 执行烧录
+
+#### 3. 修改配置（可选）
+
+如果需要使用不同的 Flash 地址，请修改 `src/main.c` 中的配置：
+
+```c
+#define TONE_AUDIO_FLASH_ADDR   0x30200000  /* 修改为实际烧录地址 */
+#define TONE_AUDIO_SIZE         4716        /* 保持文件实际大小不变 */
+```
+
+**注意**：
+- 确保烧录地址不与固件或其他数据冲突
+- 必须先烧录音频文件，再烧录固件
+- 如果音频播放失败，请检查地址和大小配置是否正确
+
 ## 功能说明
 
 本示例创建了 3 个播放器，模拟真实应用场景中的音频焦点管理：
@@ -42,8 +76,8 @@
 - music 播放器开始播放网络音频
 - music 处于 FOREGROUND 状态
 
-### 场景 2：播放本地提示音
-- tone 播放器开始播放本地提示音
+### 场景 2：播放提示音（从内存）
+- tone 播放器使用 mem:// 协议播放内存中的音频数据
 - tone 抢占 music，music 被暂停（BACKGROUND，因为配置了 PAUSE 策略）
 - tone 处于 FOREGROUND 状态
 
@@ -203,8 +237,11 @@ static bool music_focus_change_callback(app_player_t *player,
 // 播放网络音频
 app_player_play(music_player, "https://example.com/music.mp3");
 
-// 播放本地提示音
-const char *tone_url = app_tone_get_url(TONE_ID_0);
+// 播放内存中的音频数据（使用 mem:// 协议）
+// 地址和大小使用文件头定义的 TONE_AUDIO_FLASH_ADDR 和 TONE_AUDIO_SIZE
+char tone_url[64];
+snprintf(tone_url, sizeof(tone_url), "mem://addr=%usize=%u",
+         TONE_AUDIO_FLASH_ADDR, TONE_AUDIO_SIZE);
 app_player_play(tone_player, tone_url);
 
 // 播放时会自动申请焦点，如果该播放器可以抢占当前播放的其他播放器，

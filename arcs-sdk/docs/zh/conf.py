@@ -41,7 +41,8 @@ extensions = [
     'sphinxcontrib.moderncmakedomain',
     "external_content",
     "doxyrunner",
-    "sphinx_tabs.tabs"
+    "sphinx_tabs.tabs",
+    "source_link"  # 自动添加源码链接
 ]
 
 templates_path = ['_templates']
@@ -98,7 +99,9 @@ external_content_exclude = [
     "samples/drivers/hal/**/README.md",
     "samples/Samples_Spec.md",
     "samples/drivers/devices/Devices_Samples_Spec.md",
+    "samples/modules/sqlite3/README.md",
     "components/acomp/logger/**/README.md",
+    "demos/face_detect/src/button/FlexibleButton/README.md",
 ]
 
 # Keep template files from being deleted by external_content
@@ -134,6 +137,7 @@ html_context = {
         ('latest', 'https://docs2.listenai.com/arcs-sdk/latest/zh/html/index.html'),
         ('v0.1.0', 'https://docs2.listenai.com/arcs-sdk/v0.1.0/zh/html/index.html'),
         ('v0.1.1', 'https://docs2.listenai.com/arcs-sdk/v0.1.1/zh/html/index.html'),
+        ('v0.1.2', 'https://docs2.listenai.com/arcs-sdk/v0.1.2/zh/html/index.html'),
     ],
     # 显示版本警告横幅(可选)
     'display_github': False,
@@ -211,4 +215,42 @@ def setup(app):
             context['version_switcher_html'] = version_html
 
     app.connect('html-page-context', add_version_switcher)
+
+
+# -- Source Link Configuration -----------------------------------------------
+# 配置源码链接扩展
+
+# 仓库基础 URL (仅配置到 /-/tree/ 之前的部分,分支名会自动根据版本添加)
+# 支持 GitHub/GitLab 或内部 Git 仓库
+# 例如: 'https://github.com/listenai/arcs-sdk' (会自动添加 /tree/分支名)
+#      'https://cloud.listenai.com/CSKG836746/arcs-sdk/public/arcs-sdk' (会自动添加 /-/tree/分支名)
+source_link_base_url = os.environ.get(
+    "SOURCE_LINK_BASE_URL",
+    "https://cloud.listenai.com/CSKG836746/arcs-sdk/public/arcs-sdk/-/tree/master"
+)
+
+# 文档版本到 Git 分支的映射
+# 如果版本不在映射中,会使用以下规则:
+# - 'latest' -> 'master'
+# - 'v0.1.0' -> 'release/v0.1.0'
+source_link_version_branches = {
+    'latest': 'master',
+    'v0.1.0': 'release/v0.1.0',
+    'v0.1.1': 'release/v0.1.1',
+    # 添加更多版本映射...
+}
+
+# 哪些文档需要添加源码链接 (支持通配符)
+source_link_patterns = [
+    "samples/**/*.md",
+    "samples/**/*.rst",
+    "demos/**/*.md",
+    "demos/**/*.rst",
+]
+
+# 是否显示本地路径
+source_link_show_local_path = True
+
+# 源码位置标签文本
+source_link_label = "📁 源码位置"
 

@@ -149,7 +149,12 @@ ifeq ($(INNER), 1)
 LIBS += -lble -lbt_base #-lbt
 MODULES  += bt
 else
-#EXTLIBS += -lble -lbt_base -L./lib
+#ifeq ($(filter ble_single_mode bt_dual_mode, $(BT_MODE)),)
+ifneq ($(filter ble_single_mode bt_dual_mode, $(BT_MODE)),)
+BT_EXTLIBS  := $(shell ls $(TOPDIR)/chip/${CHIP}/lib/$(BT_MODE) | sed 's/^lib/-l/; s/\.[^.]*$$//')
+EXTLIBS += $(BT_EXTLIBS) -L$(TOPDIR)/chip/${CHIP}/lib/$(BT_MODE)
+endif
+
 endif
 endif
 
@@ -189,8 +194,9 @@ MODULES  += pm_impl
 endif
 
 ifeq ($(LIB_EXT_WIFI_BT), 1)
-EXT_LIBS  := $(shell ls $(TOPDIR)/chip/${CHIP}/lib | sed 's/^lib/-l/; s/\.[^.]*$$//')
+EXT_LIBS  := $(shell ls $(TOPDIR)/chip/${CHIP}/lib | grep -vE 'ble_single_mode|bt_dual_mode' | sed 's/^lib/-l/; s/\.[^.]*$$//')
 EXTLIBS += $(EXT_LIBS) -L$(TOPDIR)/chip/${CHIP}/lib
+
 endif
 
 #includings and flags

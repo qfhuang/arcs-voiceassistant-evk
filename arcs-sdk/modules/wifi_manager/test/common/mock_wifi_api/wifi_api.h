@@ -24,6 +24,7 @@ typedef enum {
     WIFI_MODE_STA,
 } wifi_mode_e;
 
+#define WIFI_SSID_LEN 32
 typedef enum {
     WIFI_SEC_UNKNOWN = 0,
     WIFI_SEC_AUTO,
@@ -59,9 +60,14 @@ typedef struct {
 } wifi_connect_cfg_t;
 
 struct wifi_link_status {
+    uint8_t is_connected;
     uint8_t bssid[6];
+    int rssi;
+    int noise;
+    char ssid[WIFI_SSID_LEN + 1];
     int channel;
     int state;
+    uint16_t aid;
 };
 
 typedef struct wifi_link_status wifi_link_status_t;

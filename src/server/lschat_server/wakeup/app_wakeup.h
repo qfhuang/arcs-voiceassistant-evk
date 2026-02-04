@@ -19,5 +19,16 @@ typedef enum{
 }app_wakeup_sensitivity_level_e;
 
 int app_wakeup_init(struct wakeup_algo_resources *res);
+
+/**
+ * @brief 设置唤醒灵敏度级别
+ * @param level 灵敏度级别: LEVEL_0(低), LEVEL_1(中), LEVEL_2(高)
+ * @return 0: 成功, 其他值: 失败
+ */
 int app_wakeup_sensitivity_level_set(app_wakeup_sensitivity_level_e level);
+
+/**
+ * @brief 获取当前唤醒灵敏度级别
+ * @return 当前灵敏度级别
+ */
 app_wakeup_sensitivity_level_e app_wakeup_sensitivity_level_get(void);

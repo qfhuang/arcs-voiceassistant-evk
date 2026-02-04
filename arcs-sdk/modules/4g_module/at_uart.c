@@ -888,36 +888,51 @@ bool uart_baudrate_adapt(void)
     uart_config.rx_buf_config.buffer_size = AT_UART_RX_BUF_SIZE;
 
     /* Test AT communication */
-    int retry, switch_flag = 0;
-    for (retry = 0; retry < 15; retry++) {
-        if (at_uart_send_command("AT", 1000, true)) {
-            LISA_LOGI(TAG, "4G AT is ready: %d, %d.", __LINE__, uart_config.baudrate);
+    int retry, switch_count = 0;
+    const int max_retries_per_baudrate = 5;
+    const int max_switch_times = 5;  /* 最多切换5次波特率 */
+    bool at_ready = false;
+
+    for (switch_count = 0; switch_count < max_switch_times && !at_ready; switch_count++) {
+        /* 每个波特率重试5次 */
+        for (retry = 0; retry < max_retries_per_baudrate; retry++) {
+            if (at_uart_send_command("AT", 1000, true)) {
+                LISA_LOGI(TAG, "4G AT is ready: %d, baudrate=%d.", __LINE__, uart_config.baudrate);
+                at_ready = true;
+                break;
+            }
+            LISA_LOGI(TAG, "4G AT retry %d/%d at baudrate %d.", retry + 1, max_retries_per_baudrate, uart_config.baudrate);
+            vTaskDelay(pdMS_TO_TICKS(200));
+        }
+
+        if (at_ready) {
             break;
         }
-        
-        // if (switch_flag) {
-        //     switch_flag = 0;
-        //     uart_config.baudrate = AT_UART_DEFAULT_BAUDRATE;
-        // } else {
-        //     switch_flag = 1;
-        //     uart_config.baudrate = AT_UART_USED_BAUDRATE;
-        // }
-        
-        // at_uart_ctx.uart_config_status = 1;
-        // lisa_uart_rx_disable(at_uart_ctx.uart_dev);
-        // int ret = lisa_uart_configure(at_uart_ctx.uart_dev, &uart_config);
-        // lisa_uart_rx_enable(at_uart_ctx.uart_dev);
-        // at_uart_ctx.uart_config_status = 0;
-        // if (ret != 0) {
-        //     LISA_LOGE(TAG, "Failed to configure UART");
-        //     free(at_uart_ctx.rx_buffer);
-        //     return false;
-        // }
-        LISA_LOGI(TAG, "4G AT is not ready--- %d, %d.", __LINE__, uart_config.baudrate);
-        vTaskDelay(pdMS_TO_TICKS(500));
+
+        /* 5次重试都失败，切换波特率 */
+        if (uart_config.baudrate == AT_UART_DEFAULT_BAUDRATE) {
+            uart_config.baudrate = AT_UART_USED_BAUDRATE;
+        } else {
+            uart_config.baudrate = AT_UART_DEFAULT_BAUDRATE;
+        }
+
+        LISA_LOGI(TAG, "Switching baudrate to %d.", uart_config.baudrate);
+
+        at_uart_ctx.uart_config_status = 1;
+        lisa_uart_rx_disable(at_uart_ctx.uart_dev);
+        int ret = lisa_uart_configure(at_uart_ctx.uart_dev, &uart_config);
+        lisa_uart_rx_enable(at_uart_ctx.uart_dev);
+        at_uart_ctx.uart_config_status = 0;
+        if (ret != 0) {
+            LISA_LOGE(TAG, "Failed to configure UART");
+            free(at_uart_ctx.rx_buffer);
+            return false;
+        }
+        vTaskDelay(pdMS_TO_TICKS(100));
     }
-    if (retry >= 15) {
-        LISA_LOGE(TAG, "4G AT is not ready!!!: %d", __LINE__);
+
+    if (!at_ready) {
+        LISA_LOGE(TAG, "4G AT is not ready after %d baudrate switches!", max_switch_times);
         return false;
     }
 

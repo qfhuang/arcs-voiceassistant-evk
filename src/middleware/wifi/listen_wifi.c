@@ -225,9 +225,10 @@ static int8_t get_wifi_mac(uint8_t mac_addr[6])
     return ret;
 }
 
+extern int ls_read_temp_voltage(float *vout);
 struct wifi_ops ops = {
     .get_mac = get_wifi_mac,
-    .temp_update = ls_temp_por_update,
+    .get_temp = ls_read_temp_voltage,
 };
 
 void ls_wifi_pre_init(ls_wifi_stack_init_done_cb pre_init_done)
