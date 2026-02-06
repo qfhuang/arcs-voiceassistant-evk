@@ -139,31 +139,31 @@ int display_init(void)
         return -1;
     }
 
-    /* 获取I2C设备 */
-    lisa_device_t *i2c_dev = lisa_device_get(I2C_DEVICE);
-    if (!lisa_device_ready(i2c_dev)) {
-        printf("Error: %s device not ready\n", I2C_DEVICE);
-        return -1;
-    }
+    // /* 获取I2C设备 */
+    // lisa_device_t *i2c_dev = lisa_device_get(I2C_DEVICE);
+    // if (!lisa_device_ready(i2c_dev)) {
+    //     printf("Error: %s device not ready\n", I2C_DEVICE);
+    //     return -1;
+    // }
 
-    lisa_touch_bus_config_t bus_config = {
-        .bus_type = LISA_TOUCH_BUS_I2C,
-        .config = {
-            .i2c = {
-                .i2c_dev = i2c_dev,
-                .int_gpio = gpioa_dev,
-                .int_pin = LISA_TOUCH_I2C_INT_PIN,
-                .rst_gpio = gpioa_dev,
-                .rst_pin = LISA_TOUCH_I2C_RST_PIN,
-            }
-        }
-    };
-    int ret = lisa_touch_attach_bus(touch_dev, &bus_config);
-    if (ret != 0) {
-        printf("Error: Touch bus attach failed (code: %d)\n", ret);
-        return -1;
-    }
-    lv_port_indev_init(touch_dev);
+    // lisa_touch_bus_config_t bus_config = {
+    //     .bus_type = LISA_TOUCH_BUS_I2C,
+    //     .config = {
+    //         .i2c = {
+    //             .i2c_dev = i2c_dev,
+    //             .int_gpio = gpioa_dev,
+    //             .int_pin = LISA_TOUCH_I2C_INT_PIN,
+    //             .rst_gpio = gpioa_dev,
+    //             .rst_pin = LISA_TOUCH_I2C_RST_PIN,
+    //         }
+    //     }
+    // };
+    // int ret = lisa_touch_attach_bus(touch_dev, &bus_config);
+    // if (ret != 0) {
+    //     printf("Error: Touch bus attach failed (code: %d)\n", ret);
+    //     return -1;
+    // }
+    // lv_port_indev_init(touch_dev);
 
     xTaskCreate(task_ui, "task_ui", 4 * 1024, NULL, configMAX_PRIORITIES - 2, NULL);
 

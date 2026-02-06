@@ -21,6 +21,7 @@ CFLAGS    += -I $(TOPDIR)/chip/$(CHIP)/bsp \
 			 -I $(TOPDIR)/chip/$(CHIP)/include/register \
 			 -I $(TOPDIR)/modules/nvs/include \
 			 -I $(TOPDIR)/include/NMSIS/Core/Include \
+			 -I $(TOPDIR)/include/NMSIS/DSP/Include \
              -I $(TOPDIR)/include/bsp
 
 # rtos module customization
@@ -38,7 +39,7 @@ AFLAGS    += -DconfigNUMBER_OF_CORES=2
 endif
 
 ifeq ($(CONFIG_RTOS_AL),1)
-
+CFLAGS   += -DCONFIG_RTOS_AL
 $(info "using rtos_al")
 
 # rtos module customization -TARGET.
@@ -329,4 +330,24 @@ ifeq ("$(strip $(CONFIG_PM))", "1")
 ifeq ("$(strip $(CONFIG_PM_CLOSE_AP))", "1")
 CFLAGS += -DCONFIG_PM_CLOSE_AP=1
 endif
+
+ifeq ("$(strip $(CONFIG_PM_KEEP_ALIVE))", "1")
+CFLAGS += -DCONFIG_PM_KEEP_ALIVE=1
+endif
+
+ifeq ("$(strip $(CONFIG_PM_UART_WAKEUP))", "1")
+CFLAGS += -DCONFIG_PM_UART_WAKEUP=1
+endif
+ifeq ("$(strip $(CONFIG_PM_DEBUG))", "1")
+CFLAGS += -DCONFIG_PM_DEBUG=1
+endif
+
+endif
+
+ifeq ("$(strip $(CONFIG_DEEP_SLEEP))", "1")
+CFLAGS += -DCONFIG_DEEP_SLEEP=1
+endif
+
+ifeq ("$(strip $(CONFIG_GPIO_ADC_TEST))", "1")
+CFLAGS += -DCONFIG_GPIO_ADC_TEST=1
 endif

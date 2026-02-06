@@ -83,15 +83,14 @@ OK
 | API | 说明 |
 |-----|------|
 | `cat_uart_adapter_init()` | 初始化 UART 适配器 |
-| `cat_uart_adapter_get_io()` | 获取 IO 接口 |
-| `cat_uart_adapter_get_mutex()` | 获取互斥锁接口（线程安全） |
-| `cat_init()` | 初始化 AT 命令解析器 |
-| `cat_uart_adapter_start_task()` | 启动后台处理任务 |
-| `cat_service()` | 处理一次 AT 命令（在适配器中自动调用） |
+| `cat_uart_adapter_start_service()` | 启动后台处理服务（自动初始化 cAT 解析器） |
+| `cat_uart_adapter_stop_service()` | 停止后台处理服务 |
+| `cat_uart_adapter_deinit()` | 清理 UART 适配器 |
+| `cat_uart_adapter_send_urc()` | 发送非请求响应（URC） |
 
 ## 关键代码
 
-**初始化 UART 适配器和 cAT 解析器：**
+**初始化 UART 适配器和启动服务：**
 
 ```c
 /* 配置 UART 适配器 */
@@ -103,13 +102,8 @@ cat_uart_config_t uart_config = {
 /* 初始化适配器 */
 cat_uart_adapter_t *adapter = cat_uart_adapter_init(&uart_config);
 
-/* 获取接口并初始化 cAT 解析器 */
-const struct cat_io_interface *io = cat_uart_adapter_get_io(adapter);
-const struct cat_mutex_interface *mutex = cat_uart_adapter_get_mutex(adapter);
-cat_init(&cat, &cat_desc, io, mutex);
-
-/* 启动后台处理任务 */
-cat_uart_adapter_start_task(adapter, &cat, 2048, 10);
+/* 启动后台处理任务（自动初始化 cAT 解析器） */
+cat_uart_adapter_start_service(adapter, &cat, &cat_desc);
 ```
 
 **定义 AT 命令和变量：**

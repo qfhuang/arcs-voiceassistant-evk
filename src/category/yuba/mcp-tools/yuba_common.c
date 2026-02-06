@@ -8,618 +8,10 @@
 #include "cJSON.h"
 #include "voice_msg.h"
 #include "yuba_common.h"
+#include "yuba_mcp_tools.h"
 
 #define TAG "category.yuba.mcp"
 #include "lisa_log.h"
-struct yuba_online_mcp_tool_param {
-    char *name;
-    char *description;
-    char *type;
-    uint8_t required;
-};
-
-struct yuba_online_mcp_tool {
-    const char *name;
-    const char *description;
-    struct yuba_online_mcp_tool_param *params;
-    uint8_t params_count;
-};
-
-const struct yuba_online_mcp_tool yuba_online_mcp_tools[] = {
-    {
-        .name = "bath_heater_timing",
-        .description =
-            "浴霸的'定时'功能：支持定时、延时等设置，可以依据当前时间，自动换算成目标时间。如'定时10分钟/定时1小时'",
-        .params =
-            (struct yuba_online_mcp_tool_param[]){
-                {
-                    .name = "intent",
-                    .description = "CONTROL",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "target_time",
-                    .description =
-                        "根据当前时间自动计算目标时刻，并按ISO 8601标准格式输出完整时间戳（示例：2009-06-15T13:45:30）",
-                    .type = "string",
-                    .required = true,
-                },
-            },
-        .params_count = 2,
-    },
-    {
-        .name = "bath_heater_power_on/off",
-        .description = "浴霸的'开关机'功能：用于打开或是关闭浴霸，如'打开浴霸/关闭浴霸'",
-        .params =
-            (struct yuba_online_mcp_tool_param[]){
-                {
-                    .name = "insType",
-                    .description = "powerOn/powerOff",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "intent",
-                    .description = "CONTROL",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "target_time",
-                    .description = "可选值，用于定时或延时场景。根据当前时间自动计算目标时刻，并按ISO "
-                                   "8601标准格式输出完整时间戳（示例：2009-06-15T13:45:30）",
-                    .type = "string",
-                    .required = false,
-                },
-            },
-        .params_count = 3,
-    },
-    {
-        .name = "bath_heater_heating_on/off",
-        .description = "浴霸的\"取暖开关\"功能：取暖也可表述为恒温暖、风暖、暖风等相似说法，如\"打开取暖/关闭取暖\"",
-        .params =
-            (struct yuba_online_mcp_tool_param[]){
-                {
-                    .name = "intent",
-                    .description = "CONTROL",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "insType",
-                    .description = "open/close",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attr",
-                    .description = "heating",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attrValue",
-                    .description =
-                        "可选值，取值范围：dualzone(特指双区AI暖、双区取暖)/wetzone（特指湿区取暖、湿区AI暖）/"
-                        "dryzone（特指干区取暖、干区AI暖）/cruise（特指巡航取暖），如果没有明确语义指向，此字段为空",
-                    .type = "string",
-                    .required = false,
-                },
-                {
-                    .name = "target_time",
-                    .description = "可选值，用于定时或延时场景。根据当前时间自动计算目标时刻，并按ISO "
-                                   "8601标准格式输出完整时间戳（示例：2009-06-15T13:45:30）",
-                    .type = "string",
-                    .required = false,
-                },
-            },
-        .params_count = 5,
-    },
-    {
-        .name = "bath_heater_blow_wind_on/off",
-        .description = "浴霸的\"吹风开关\"功能：吹风也可表述为送风、自然风等相似说法，如\"打开吹风/关闭吹风\"",
-        .params =
-            (struct yuba_online_mcp_tool_param[]){
-                {
-                    .name = "intent",
-                    .description = "CONTROL",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "insType",
-                    .description = "open/close",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attr",
-                    .description = "blow_wind",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attrValue",
-                    .description =
-                        "可选值，取值范围：dry(特指干区吹风)/wet(特指湿区吹风)，如果没有明确语义指向，此字段为空",
-                    .type = "string",
-                    .required = false,
-                },
-                {
-                    .name = "target_time",
-                    .description = "可选值，用于定时或延时场景。根据当前时间自动计算目标时刻，并按ISO "
-                                   "8601标准格式输出完整时间戳（示例：2009-06-15T13:45:30）",
-                    .type = "string",
-                    .required = false,
-                },
-            },
-        .params_count = 5,
-    },
-    {
-        .name = "bath_heater_blow_wind_adjustment",
-        .description =
-            "浴霸的\"风速调节\"功能：支持以档位、等级或百分比来具体描述调节的风速数值，或者调大调小等模糊说法"
-            "，如\"风速1档/风速调大点儿/风速调大1档/风速最小\"",
-        .params =
-            (struct yuba_online_mcp_tool_param[]){
-                {
-                    .name = "intent",
-                    .description = "CONTROL",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "insType",
-                    .description = "set/adjustUp/adjustDown",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attr",
-                    .description = "blow_wind",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attrValue",
-                    .description = "可选值，取值范围：实际调整的数值，或是标准参数（max/min/mid）",
-                    .type = "string",
-                    .required = false,
-                },
-                {
-                    .name = "unit",
-                    .description = "可选值，取值范围：包含档、级、百分比等用于描述调节单位的关键词汇，如果没有明确语义"
-                                   "指向，此字段为空",
-                    .type = "string",
-                    .required = false,
-                },
-                {
-                    .name = "target_time",
-                    .description = "可选值，用于定时或延时场景。根据当前时间自动计算目标时刻，并按ISO "
-                                   "8601标准格式输出完整时间戳（示例：2009-06-15T13:45:30）",
-                    .type = "string",
-                    .required = false,
-                },
-            },
-        .params_count = 6,
-    },
-    {
-        .name = "bath_heater_ventilate_on/off",
-        .description = "浴霸的“换气开关”功能：换气也可表述为通风、自动换气等相似说法，如“打开换气/关闭通风”",
-        .params =
-            (struct yuba_online_mcp_tool_param[]){
-                {
-                    .name = "intent",
-                    .description = "CONTROL",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "insType",
-                    .description = "open/close",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attr",
-                    .description = "ventilate",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attrValue",
-                    .description = "可选值，取值范围：quiet(特指低噪换气、安静换气)/fast(特指快速换气)/"
-                                   "cruise（特指巡航换气），如果没有明确语义指向，此字段为空",
-                    .type = "string",
-                    .required = false,
-                },
-                {
-                    .name = "target_time",
-                    .description = "可选值，用于定时或延时场景。根据当前时间自动计算目标时刻，并按ISO "
-                                   "8601标准格式输出完整时间戳（示例：2009-06-15T13:45:30）",
-                    .type = "string",
-                    .required = false,
-                },
-            },
-        .params_count = 5,
-    },
-    {
-        .name = "bath_heater_ventilate_adjustment",
-        .description = "浴霸的“换气风速调节”功能：换气也可表述为通风等相似说法，支持以档位、等级或百分比来具体描述调节"
-                       "的换气风速数值，或者调大调小等模糊说法，如“换气1档/换气调大点儿/通风调大1档/通风最小”",
-        .params =
-            (struct yuba_online_mcp_tool_param[]){
-                {
-                    .name = "intent",
-                    .description = "CONTROL",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "insType",
-                    .description = "set/adjustUp/adjustDown",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attr",
-                    .description = "ventilate",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attrValue",
-                    .description = "可选值，取值范围：实际调整的数值，或是标准参数（max/min/mid）",
-                    .type = "string",
-                    .required = false,
-                },
-                {
-                    .name = "unit",
-                    .description = "可选值，取值范围：包含档、级、百分比等用于描述调节单位的关键词汇，如果没有明确语义"
-                                   "指向，此字段为空",
-                    .type = "string",
-                    .required = false,
-                },
-                {
-                    .name = "target_time",
-                    .description = "可选值，用于定时或延时场景。根据当前时间自动计算目标时刻，并按ISO "
-                                   "8601标准格式输出完整时间戳（示例：2009-06-15T13:45:30）",
-                    .type = "string",
-                    .required = false,
-                },
-            },
-        .params_count = 6,
-    },
-    {
-        .name = "bath_heater_dry_on/off",
-        .description = "浴霸的“干燥开关”功能：干燥也可表述为除湿、去水汽等相似说法，如“打开干燥/关闭除湿”",
-        .params =
-            (struct yuba_online_mcp_tool_param[]){
-                {
-                    .name = "intent",
-                    .description = "CONTROL",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "insType",
-                    .description = "open/close",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attr",
-                    .description = "dry",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attrValue",
-                    .description = "可选值，取值范围：hot(特指热干燥)/cool(特指凉干燥)/constant(特指恒温干燥)/"
-                                   "ordinary(特指普通干燥)，如果没有明确语义指向，此字段为空",
-                    .type = "string",
-                    .required = false,
-                },
-                {
-                    .name = "target_time",
-                    .description = "可选值，用于定时或延时场景。根据当前时间自动计算目标时刻，并按ISO "
-                                   "8601标准格式输出完整时间戳（示例：2009-06-15T13:45:30）",
-                    .type = "string",
-                    .required = false,
-                },
-            },
-        .params_count = 5,
-    },
-    {
-        .name = "bath_heater_swaying_wind_on/off",
-        .description = "浴霸的“摆风开关”功能：摆风也可表述为摆叶、风向、左右摆风等相似说法，如“打开摆风/关闭风向”",
-        .params =
-            (struct yuba_online_mcp_tool_param[]){
-                {
-                    .name = "intent",
-                    .description = "CONTROL",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "insType",
-                    .description = "open/close/pause",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attr",
-                    .description = "swaying_wind",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "target_time",
-                    .description = "可选值，用于定时或延时场景。根据当前时间自动计算目标时刻，并按ISO "
-                                   "8601标准格式输出完整时间戳（示例：2009-06-15T13:45:30）",
-                    .type = "string",
-                    .required = false,
-                },
-            },
-        .params_count = 4,
-    },
-    {
-        .name = "bath_heater_light_on/off",
-        .description = "浴霸的“灯光开关”功能：灯光也可表述为照明、夜灯等相似说法，如“打开照明/关闭灯光”",
-        .params =
-            (struct yuba_online_mcp_tool_param[]){
-                {
-                    .name = "intent",
-                    .description = "CONTROL",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "insType",
-                    .description = "open/close",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attr",
-                    .description = "light",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attrValue",
-                    .description =
-                        "可选值，取值范围：night(特指小夜灯)/external(特指外接灯光)，如果没有明确语义指向，此字段为空",
-                    .type = "string",
-                    .required = false,
-                },
-                {
-                    .name = "target_time",
-                    .description = "可选值，用于定时或延时场景。根据当前时间自动计算目标时刻，并按ISO "
-                                   "8601标准格式输出完整时间戳（示例：2009-06-15T13:45:30）",
-                    .type = "string",
-                    .required = false,
-                },
-            },
-        .params_count = 5,
-    },
-    {
-        .name = "bath_heater_light_mode_on/off",
-        .description = "浴霸的“灯光模式开关”功能：灯光也可表述为照明等相似说法，如“打开智慧灯光/关闭化妆模式”",
-        .params =
-            (struct yuba_online_mcp_tool_param[]){
-                {
-                    .name = "intent",
-                    .description = "CONTROL",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "insType",
-                    .description = "open/close",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attr",
-                    .description = "light_mode",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attrValue",
-                    .description = "wisdom(特指智慧模式)/shower(特指淋浴模式)/night(特指夜灯模式)/makeup(特指化妆模式)",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "target_time",
-                    .description = "可选值，用于定时或延时场景。根据当前时间自动计算目标时刻，并按ISO "
-                                   "8601标准格式输出完整时间戳（示例：2009-06-15T13:45:30）",
-                    .type = "string",
-                    .required = false,
-                },
-            },
-        .params_count = 5,
-    },
-    {
-        .name = "bath_heater_purification_on/off",
-        .description = "浴霸的“除臭和杀菌开关”功能：此功能也可表述为空气管家等相似说法，如“打开除臭/关闭杀菌”",
-        .params =
-            (struct yuba_online_mcp_tool_param[]){
-                {
-                    .name = "intent",
-                    .description = "CONTROL",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "insType",
-                    .description = "open/close",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attr",
-                    .description = "purification",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attrValue",
-                    .description = "deodorization（特指除臭、除异味功能）/sterilization(特指杀菌、消毒功能)/"
-                                   "NBSS(特指NBSS、除臭杀菌、空气管家)/cruiseNBSS(特指巡航NBSS、巡航除臭杀菌)",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "target_time",
-                    .description = "可选值，用于定时或延时场景。根据当前时间自动计算目标时刻，并按ISO "
-                                   "8601标准格式输出完整时间戳（示例：2009-06-15T13:45:30）",
-                    .type = "string",
-                    .required = false,
-                },
-            },
-        .params_count = 5,
-    },
-    {
-        .name = "bath_heater_temperature_adjustment",
-        .description = "浴霸的“温度调节”功能：支持以数值来具体描述调节的目标温度，或者调大调小太热太冷等模糊说法，洗浴"
-                       "的适宜温度为35度，如“调到35度/温度高一些/太冷了/热度最高”",
-        .params =
-            (struct yuba_online_mcp_tool_param[]){
-                {
-                    .name = "intent",
-                    .description = "CONTROL",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "insType",
-                    .description = "set/adjustUp/adjustDown",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attr",
-                    .description = "temperature",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attrValue",
-                    .description = "可选值，取值范围：实际设置或调整的数值，或是标准参数（max/min）",
-                    .type = "string",
-                    .required = false,
-                },
-                {
-                    .name = "unit",
-                    .description =
-                        "可选值，取值范围：包含摄氏度、度等用于描述单位的关键词汇，如果没有明确语义指向，此字段为空",
-                    .type = "string",
-                    .required = false,
-                },
-                {
-                    .name = "target_time",
-                    .description = "可选值，用于定时或延时场景。根据当前时间自动计算目标时刻，并按ISO "
-                                   "8601标准格式输出完整时间戳（示例：2009-06-15T13:45:30）",
-                    .type = "string",
-                    .required = false,
-                },
-            },
-        .params_count = 6,
-    },
-    {
-        .name = "bath_heater_volume_adjustment",
-        .description = "浴霸的“音量调节”功能：音量也可表述为声音等相似说法，支持以档位、等级或百分比来具体描述调节的数"
-                       "值，或者调大调小等模糊说法，如“音量1档/大点儿声/声音调大1档/声音最小”",
-        .params =
-            (struct yuba_online_mcp_tool_param[]){
-                {
-                    .name = "intent",
-                    .description = "CONTROL",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "insType",
-                    .description = "set/adjustUp/adjustDown",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attr",
-                    .description = "volume",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attrValue",
-                    .description = "可选值，取值范围：实际要调整的数值，或是标准参数（max/min/mid）",
-                    .type = "string",
-                    .required = false,
-                },
-                {
-                    .name = "unit",
-                    .description = "可选值，取值范围：包含档、级、百分比等用于描述调节单位的关键词汇，如果没有明确语义"
-                                   "指向，此字段为空",
-                    .type = "string",
-                    .required = false,
-                },
-                {
-                    .name = "target_time",
-                    .description = "可选值，用于定时或延时场景。根据当前时间自动计算目标时刻，并按ISO "
-                                   "8601标准格式输出完整时间戳（示例：2009-06-15T13:45:30）",
-                    .type = "string",
-                    .required = false,
-                },
-            },
-        .params_count = 6,
-    },
-    {
-        .name = "bath_heater_color_on/off",
-        .description =
-            "浴霸的“颜色开关”功能：也可以表述为嫩肤、亮肤、舒缓、美容、抗衰、舒敏等，如果用户说法不在参数内，"
-            "可选择最合适的进行匹配，如“打开嫩肤光/关闭黄光”",
-        .params =
-            (struct yuba_online_mcp_tool_param[]){
-                {
-                    .name = "intent",
-                    .description = "CONTROL",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "insType",
-                    .description = "open/close",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attr",
-                    .description = "color",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "attrValue",
-                    .description = "beauty（特指美容光）/orange（特指嫩肤光、修护光、橙光）/red（特指亮肤光、红光）/"
-                                   "yellow（特指舒缓光、抗衰光、黄光）/green（特指舒敏光、绿光）",
-                    .type = "string",
-                    .required = true,
-                },
-                {
-                    .name = "target_time",
-                    .description = "可选值，用于定时或延时场景。根据当前时间自动计算目标时刻，并按ISO "
-                                   "8601标准格式输出完整时间戳（示例：2009-06-15T13:45:30）",
-                    .type = "string",
-                    .required = false,
-                },
-            },
-        .params_count = 6,
-    },
-};
 
 typedef struct {
     const char *online_cmd;
@@ -698,16 +90,16 @@ static const recognize_cmd_remap_t recognize_cmd_mapping_table[] = {
     {"close_light_night", "guan diao xiao ye deng", TONE_ID_34},
     {"open_light_external", "da kai yu shi deng guang", TONE_ID_35},
     {"close_light_external", "guan bi yu shi deng guang", TONE_ID_36},
-    {"", "da kai yu ba zhao ming", TONE_ID_31},
-    {"", "guan bi yu ba zhao ming", TONE_ID_32},
-    {"open_light_mode_wisdom", ""},
-    {"open_light_mode_wisdom", ""},
-    {"open_light_mode_shower", ""},
-    {"open_light_mode_shower", ""},
-    {"open_light_mode_night", ""},
-    {"open_light_mode_night", ""},
-    {"open_light_mode_makeup", ""},
-    {"open_light_mode_makeup", ""},
+    {"open_light", "da kai yu ba zhao ming", TONE_ID_31},
+    {"close_light", "guan bi yu ba zhao ming", TONE_ID_32},
+    {"open_light_mode_wisdom", "da kai zhi hui deng guang", TONE_ID_136},
+    {"close_light_mode_wisdom", "guan bi zhi hui deng guang", TONE_ID_137},
+    {"open_light_mode_shower", "da kai lin yu mo shi", TONE_ID_150},
+    {"close_light_mode_shower", "guan bi lin yu mo shi", TONE_ID_151},
+    {"open_light_mode_night", "kai qi xiao ye deng", TONE_ID_33},
+    {"close_light_mode_night", "guan diao xiao ye deng", TONE_ID_34},
+    {"open_light_mode_makeup", "da kai hua zhuang mo shi", TONE_ID_152},
+    {"close_light_mode_makeup", "guan bi hua zhuang mo shi", TONE_ID_153},
     {"open_purification_deodorization", "da kai chu yi wei", TONE_ID_74},
     {"close_purification_deodorization", "guan bi chu yi wei", TONE_ID_75},
     {"open_purification_sterilization", "da kai chu jun", TONE_ID_72},
@@ -752,12 +144,42 @@ static const recognize_cmd_remap_t recognize_cmd_mapping_table[] = {
     {"", "ding shi san shi fen zhong", TONE_ID_66},
     {"", "ding shi si shi fen zhong", TONE_ID_67},
     {"", "chong xin dui ma", TONE_ID_98},
-    {"", "da kai kang shuai guang", TONE_ID_106},
-    {"", "guan bi kang shuai guang", TONE_ID_107},
-    {"", "da kai xiu hu guang", TONE_ID_108},
-    {"", "guan bi xiu hu guang", TONE_ID_109},
-    {"", "da kai shu min guang", TONE_ID_110},
-    {"", "guan bi shu min guang", TONE_ID_111},
+
+    /*2026-1-29 add*/
+    {"open_color_green", "da kai lv guang", TONE_ID_110},
+    {"open_color_green", "da kai shu min guang", TONE_ID_110},
+    {"close_color_green", "guan bi lv guang", TONE_ID_111},
+    {"close_color_green", "guan bi shu min guang", TONE_ID_111},
+    {"open_color_orange" ,"da kai xiu hu guang",TONE_ID_58},
+    {"close_color_orange" ,"guan bi xiu hu guang",TONE_ID_60},
+    {"open_color_yellow", "da kai kang shuai guang", TONE_ID_59},
+    {"close_color_yellow", "guan bi kang shuai guang", TONE_ID_59},
+    {"open_color_red", "da kai hong guang", TONE_ID_104},
+    {"close_color_red", "guan bi hong guang", TONE_ID_105},
+    
+    {"open_bluetooth", "da kai lan ya", TONE_ID_131},
+    {"close_bluetooth", "guan bi lan ya", TONE_ID_132},
+    {"open_colorful", "da kai lv dong xuan cai", TONE_ID_134},
+    {"close_colorful", "guan bi lv dong xuan cai", TONE_ID_135},
+    
+    {"set_light_1", "liang du tiao dao bai fen zhi shi", TONE_ID_138},
+    {"set_light_2", "liang du tiao dao bai fen zhi er shi", TONE_ID_139},
+    {"set_light_3", "liang du tiao dao bai fen zhi san shi", TONE_ID_140},
+    {"set_light_4", "liang du tiao dao bai fen zhi si shi", TONE_ID_141},
+    {"set_light_5", "liang du tiao dao bai fen zhi wu shi", TONE_ID_142},
+    {"set_light_6", "liang du tiao dao bai fen zhi liu shi", TONE_ID_143},
+    {"set_light_7", "liang du tiao dao bai fen zhi qi shi", TONE_ID_144},
+    {"set_light_8", "liang du tiao dao bai fen zhi ba shi", TONE_ID_145},
+    {"set_light_9", "liang du tiao dao bai fen zhi jiu shi", TONE_ID_146},
+    {"set_light_10", "liang du tiao dao bai fen zhi yi bai", TONE_ID_147},
+    {"set_light_min", "liang du tiao dao bai fen zhi shi", TONE_ID_138},
+    {"set_light_mid", "liang du tiao dao bai fen zhi wu shi", TONE_ID_142},
+    {"set_light_max", "liang du tiao dao bai fen zhi yi bai", TONE_ID_147},
+    {"adjustUp_light", "tiao gao liang du", TONE_ID_148},
+    {"adjustDown_light", "tiao di liang du", TONE_ID_149},
+    {"open_heating_singlezone", "da kai dan qu qu nuan", TONE_ID_154},
+    {"close_heating_singlezone", "guan bi dan qu qu nuan", TONE_ID_155},
+    
 };
 
 int yuba_common_get_offline_tone_id_by_offline_command(char *offline_command, uint16_t *tone_id)
@@ -782,35 +204,40 @@ static const char *command_get(const char *name)
     return NULL;
 }
 
-static const struct yuba_online_mcp_tool *yuba_online_mcp_tool_get(const char *name)
+// 根据工具名称查找对应的JSON字符串
+static const char *yuba_online_mcp_tool_get_json(const char *name)
 {
-    for (int i = 0; i < sizeof(yuba_online_mcp_tools) / sizeof(yuba_online_mcp_tools[0]); i++) {
-        if (strcmp(yuba_online_mcp_tools[i].name, name) == 0) {
-            return &yuba_online_mcp_tools[i];
+    for (int i = 0; i < YUBA_MCP_TOOLS_COUNT; i++) {
+        // 直接比较结构体中的name字段
+        if (strcmp(yuba_mcp_tools[i].name, name) == 0) {
+            return yuba_mcp_tools[i].mcp;
         }
     }
-
     return NULL;
 }
 
 static cJSON *yuba_online_mcp_tool_list(const char *name)
 {
-    const struct yuba_online_mcp_tool *tool_info = yuba_online_mcp_tool_get(name);
-    if (!tool_info) {
+    // 查找对应的JSON字符串
+    const char *json_str = yuba_online_mcp_tool_get_json(name);
+    if (!json_str) {
+        LOGE("Tool not found: %s", name);
         return NULL;
     }
 
-    cJSON *tool = mcp_tool_list_info_create_default(name, tool_info->description);
-    if (!tool) {
+    // 解析JSON字符串并返回cJSON对象
+    cJSON *func_json = cJSON_Parse(json_str);
+    if (!func_json) {
+        LOGE("Failed to parse tool JSON for: %s", name);
         return NULL;
     }
 
-    for (int i = 0; i < tool_info->params_count; i++) {
-        mcp_tool_info_add_property(tool, tool_info->params[i].name, tool_info->params[i].description,
-                                   tool_info->params[i].type, tool_info->params[i].required);
-    }
+    return func_json;
+}
 
-    return tool;
+static int yuba_onlie_mcp_tool_recognized_cmd_async(cJSON *args){
+    // TODO: 实现异步命令识别
+    return 0;
 }
 
 static cJSON *yuba_online_mcp_tool_call(const char *id, const char *name, cJSON *args)
@@ -830,58 +257,103 @@ static cJSON *yuba_online_mcp_tool_call(const char *id, const char *name, cJSON 
         strcat(online_cmd, "_");
         strcat(online_cmd, attr->valuestring);
     }
-    if (attrValue && attrValue->valuestring) {
-        strcat(online_cmd, "_");
-        strcat(online_cmd, attrValue->valuestring);
+    if(0 == strcmp(online_cmd,"set_light")){
+        const cJSON *unit = mcp_tool_call_args_get(args, "unit");
+        if(unit && unit->valuestring){
+            if(0 == strcmp(unit->valuestring,"%")){
+                // 百分比转换为1-10等级（四舍五入）
+                if (attrValue && attrValue->valuestring) {
+                    int percentage = atoi(attrValue->valuestring);
+                    int level = (percentage + 5) / 10;  // 四舍五入
+                    if (level < 1) level = 1;  // 最小值为1
+                    if (level > 10) level = 10;  // 最大值为10
+
+                    char level_str[8];
+                    snprintf(level_str, sizeof(level_str), "%d", level);
+                    strcat(online_cmd, "_");
+                    strcat(online_cmd, level_str);
+                }
+            } else {
+                // 非百分比单位，直接使用attrValue
+                if (attrValue && attrValue->valuestring) {
+                    strcat(online_cmd, "_");
+                    strcat(online_cmd, attrValue->valuestring);
+                }
+            }
+        }
+    }
+    else{
+
+        if (attrValue && attrValue->valuestring) {
+            strcat(online_cmd, "_");
+            strcat(online_cmd, attrValue->valuestring);
+        }
     }
 
-    char *resp_result_str = NULL;
     const char *offline_cmd = command_get(online_cmd);
     if (!offline_cmd) {
         LOGE("online cmd: %s not found", online_cmd);
-        resp_result_str = "执行失败, 命令词不存在";
+        yuba_common_mcp_response(name,id,"执行失败, 命令词不存在");
     } else {
+        yuba_onlie_mcp_tool_recognized_cmd_async(args);
         const cJSON *target_time = mcp_tool_call_args_get(args, "target_time");
         if(target_time && target_time->valuestring){
             LOGI("Forward-acting control:online cmd: %s,  offline cmd: %s, time:%s", online_cmd, offline_cmd,target_time->valuestring);
-            yuba_msg_recognition_cmd_timer_t msg_cmd;
-            snprintf(msg_cmd.cmd,sizeof(msg_cmd.cmd),"%s",target_time);
-            snprintf(msg_cmd.time,sizeof(msg_cmd.time),"%s",offline_cmd);
-            voice_msg_pub(VOICE_MSG_CLOUD_RECOGNIZED_COMMAND_WITH_TIMER, (void *)&msg_cmd, sizeof(yuba_msg_recognition_cmd_timer_t));
+            voice_msg_cloud_recognition_cmd_timer_t msg_cmd;
+            memset(&msg_cmd, 0, sizeof(msg_cmd));
+            snprintf(msg_cmd.context.name,sizeof(msg_cmd.context.name),"%s",name);
+            snprintf(msg_cmd.context.id, sizeof(msg_cmd.context.id), "%s", id);
+            snprintf(msg_cmd.cmd,sizeof(msg_cmd.cmd),"%s",offline_cmd);
+            snprintf(msg_cmd.time,sizeof(msg_cmd.time),"%s",target_time->valuestring);
+            voice_msg_pub(VOICE_MSG_CLOUD_RECOGNIZED_COMMAND_WITH_TIMER, (void *)&msg_cmd, sizeof(voice_msg_cloud_recognition_cmd_timer_t));
+
         }
         else{
             LOGI("online cmd: %s,  offline cmd: %s", online_cmd, offline_cmd);
-            voice_msg_pub(VOICE_MSG_CLOUD_RECOGNIZED_COMMAND, (void *)offline_cmd, strlen(offline_cmd) + 1);
+            voice_msg_cloud_recognized_command_t msg_cmd;
+            memset(&msg_cmd, 0, sizeof(msg_cmd));
+            snprintf(msg_cmd.context.name,sizeof(msg_cmd.context.name),"%s",name);
+            snprintf(msg_cmd.context.id, sizeof(msg_cmd.context.id), "%s", id);
+            snprintf(msg_cmd.command, sizeof(msg_cmd.command), "%s", offline_cmd);
+            voice_msg_pub(VOICE_MSG_CLOUD_RECOGNIZED_COMMAND, (void *)&msg_cmd, sizeof(voice_msg_cloud_recognized_command_t));
         }
 
-        resp_result_str = "执行成功";
     }
+
+    return NULL;
+}
+
+int yuba_common_mcp_response(const char *name, const char *id ,const char *content){
 
     cJSON *result = mcp_tool_call_result_create(name);
     if (!result) {
-        return NULL;
+        return 0;
     }
 
-    cJSON_AddStringToObject(result, "content", resp_result_str);
+    cJSON_AddStringToObject(result, "content", content);
 
     mcp_tool_call_result_response(id, result);
-
-    return result;
+    cJSON_Delete(result);
+    return 0;
 }
 
 int yuba_common_mcp_tools_init(void)
 {
     int i;
 
-    for (i = 0; i < sizeof(yuba_online_mcp_tools) / sizeof(yuba_online_mcp_tools[0]); i++) {
+    // 直接注册所有工具到MCP框架，使用结构体中的name字段
+    for (i = 0; i < YUBA_MCP_TOOLS_COUNT; i++) {
+        // 直接使用结构体中的name字段（无需复制，因为它是常量）
         struct mcp_tool tool = {
-            .name = (char *)yuba_online_mcp_tools[i].name,
+            .name = (char *)yuba_mcp_tools[i].name,
             .list = yuba_online_mcp_tool_list,
             .call = yuba_online_mcp_tool_call,
         };
         mcp_tool_add(&tool);
+        LOGI("Registered MCP tool: %s", yuba_mcp_tools[i].name);
     }
 
+    LOGI("Initialized %d MCP tools", YUBA_MCP_TOOLS_COUNT);
     return 0;
 }
 

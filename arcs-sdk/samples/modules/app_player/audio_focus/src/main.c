@@ -15,8 +15,20 @@
 #include "IOMuxManager.h"
 #include "app_player.h"
 #include "lisa_gpio.h"
-#include "tone.h"
-#include "app_tone.h"
+#include <stdio.h>
+
+/*
+ * 音频资源配置（用于 tone 播放器）
+ *
+ * 音频文件：res/audio_file/001_network_suc.mp3
+ * 文件大小：4716 字节
+ * Flash地址：0x30200000（默认）
+ *
+ * 使用前请先将音频文件烧录到Flash指定地址！
+ * 烧录方法参见 README.md 中的"准备工作"章节
+ */
+#define TONE_AUDIO_FLASH_ADDR   0x30200000  /* 音频在Flash中的起始地址 */
+#define TONE_AUDIO_SIZE         4716        /* res/audio_file/001_network_suc.mp3 的实际大小 */
 
 /*
     为满足不同板型示例场景，重定向gpioa设备的pinmux配置
@@ -159,9 +171,6 @@ int main(int argc, char **argv)
     /* 连接网络 */
     net_connect();
 
-    /* 初始化本地提示音文件 */
-    app_tone_init(0x30200000);
-
     /* 初始化PA控制GPIO */
     lisa_device_t *gpio_dev = lisa_device_get(PA_GPIO_DEVICE);
     if (!lisa_device_ready(gpio_dev)) {
@@ -266,7 +275,16 @@ int main(int argc, char **argv)
     /* 场景 2: 播放本地提示音（会抢占音乐，音乐自动暂停） */
     LOGI("");
     LOGI("=== Scenario 2: Playing tone (music will pause) ===");
-    const char *tone_url = app_tone_get_url(TONE_ID_0);
+
+    /* 构造 mem:// 协议 URL
+     * 使用文件头定义的 TONE_AUDIO_FLASH_ADDR 和 TONE_AUDIO_SIZE
+     * 对应音频文件：res/audio_file/001_network_suc.mp3
+     */
+    char tone_url[64];
+    snprintf(tone_url, sizeof(tone_url), "mem://addr=%usize=%u",
+             TONE_AUDIO_FLASH_ADDR, TONE_AUDIO_SIZE);
+    LOGI("Tone URL: %s", tone_url);
+
     app_player_play(tone_player, tone_url);
     LOGI("Waiting for tone to complete...");
     vTaskDelay(pdMS_TO_TICKS(3000));
@@ -295,9 +313,9 @@ int main(int argc, char **argv)
     vTaskDelay(pdMS_TO_TICKS(5000));
     LOGI("");
     LOGI("=== Stopping all players ===");
-    app_player_stop_sync(tone_player);
-    app_player_stop_sync(tts_player);
-    app_player_stop_sync(music_player);
+    app_player_stop(tone_player);
+    app_player_stop(tts_player);
+    app_player_stop(music_player);
 
     LOGI("");
     LOGI("=== Demo completed ===");

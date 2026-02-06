@@ -17,7 +17,8 @@
 
 #define TAG "wifi_mgr"
 #include "lisa_log.h"
- #include "lisa_time.h"
+#include "lisa_time.h"
+#include <stdio.h>
 
 #define _WAIT_FOREVER  LISA_WAIT_FOREVER
 #define WIFI_SCAN_MAX_NUMBER  (32)
@@ -97,6 +98,12 @@ typedef struct {
     char last_tried_bssid[18];  // 上次尝试的BSSID (XX:XX:XX:XX:XX:XX格式)
 } wifi_mgr_last_tried_ap_t;
 
+typedef enum {
+    WIFI_MGR_AUTOCONN_MANUAL_IDLE = 0,
+    WIFI_MGR_AUTOCONN_MANUAL_PAUSED_SYNC,
+    WIFI_MGR_AUTOCONN_MANUAL_RESUME_ON_EVENT,
+} wifi_mgr_manual_autoconn_state_t;
+
 typedef struct {
     wifi_mgr_autoconn_config_t config;
     bool enable;
@@ -110,6 +117,7 @@ typedef struct {
     sys_dlist_t wifi_callback_list;
     wifi_mgr_auto_conn_obj_t *auto_connect_obj;
     int last_connect_fail_error;
+    wifi_mgr_manual_autoconn_state_t manual_autoconn_state;
     void* mutex;
     void* queue;
     bool thread_exit;
@@ -147,7 +155,8 @@ static bool is_ap_blacklisted(wifi_mgr_auto_conn_obj_t *auto_connect_obj, const 
     
     wifi_mgr_ap_failure_record_t *entry;
     SYS_DLIST_FOR_EACH_CONTAINER(&auto_connect_obj->failure_records_list, entry, node) {
-        if (strcmp(entry->ssid, ssid) == 0 && strcmp(entry->bssid, bssid) == 0) {
+        if (strcmp(entry->ssid, ssid) == 0 &&
+            (entry->bssid[0] == '\0' || strcmp(entry->bssid, bssid) == 0)) {
             if (entry->failure_count >= MAX_AP_FAILURE_COUNT) {
                 return true;
             }
@@ -193,6 +202,34 @@ static void increment_ap_failure_count(wifi_mgr_auto_conn_obj_t *auto_connect_ob
     LISA_LOGI(TAG, "Added failure record for AP %s (%s), count: 1", ssid, bssid);
 }
 
+static void set_ap_failure_count_to_max(wifi_mgr_auto_conn_obj_t *auto_connect_obj, const char *ssid, const char *bssid)
+{
+    if (!auto_connect_obj || !ssid) {
+        return;
+    }
+
+    wifi_mgr_ap_failure_record_t *entry;
+    SYS_DLIST_FOR_EACH_CONTAINER(&auto_connect_obj->failure_records_list, entry, node) {
+        if (strcmp(entry->ssid, ssid) == 0) {
+            entry->failure_count = MAX_AP_FAILURE_COUNT;
+            entry->bssid[0] = '\0';
+            return;
+        }
+    }
+
+    wifi_mgr_ap_failure_record_t *new_record = WIFI_MGR_CALLOC(1, sizeof(wifi_mgr_ap_failure_record_t));
+    if (!new_record) {
+        LISA_LOGE(TAG, "Failed to allocate memory for blacklist record");
+        return;
+    }
+    strncpy(new_record->ssid, ssid, sizeof(new_record->ssid) - 1);
+    new_record->ssid[sizeof(new_record->ssid) - 1] = '\0';
+    (void)bssid;
+    new_record->bssid[0] = '\0';
+    new_record->failure_count = MAX_AP_FAILURE_COUNT;
+    sys_dlist_prepend(&auto_connect_obj->failure_records_list, &new_record->node);
+}
+
 static void reset_ap_failure_count(wifi_mgr_auto_conn_obj_t *auto_connect_obj, const char *ssid, const char *bssid)
 {
     if (!auto_connect_obj || !ssid || !bssid) {
@@ -201,7 +238,8 @@ static void reset_ap_failure_count(wifi_mgr_auto_conn_obj_t *auto_connect_obj, c
     
     wifi_mgr_ap_failure_record_t *entry;
     SYS_DLIST_FOR_EACH_CONTAINER(&auto_connect_obj->failure_records_list, entry, node) {
-        if (strcmp(entry->ssid, ssid) == 0 && strcmp(entry->bssid, bssid) == 0) {
+        if (strcmp(entry->ssid, ssid) == 0 &&
+            (entry->bssid[0] == '\0' || strcmp(entry->bssid, bssid) == 0)) {
             entry->failure_count = 0;
             LISA_LOGI(TAG, "Reset failure count for AP %s (%s)", ssid, bssid);
             return;
@@ -261,13 +299,35 @@ static void wifi_mgr_dispatch_user_callbacks(wifi_mgr_wifi_event_t event, void *
             if (s_wifi_mgr_obj->sta_device.sta_status == WIFI_MGR_STA_CONNECTED) {
                 s_wifi_mgr_obj->sta_device.sta_status = WIFI_MGR_STA_DISCONNECTED;
                 wifi_mgr_connection_info_t connection_info = {0};
-                wifi_mgr_sta_config_t sta_copy;
-                wifi_mgr_fill_connection_info(&connection_info,
-                                              &sta_copy,
-                                              event_data,
-                                              data_len,
-                                              WIFI_MGR_STA_DISCONNECTED);
-                connection_info.reason = 0;
+                wifi_mgr_sta_config_t sta_copy = {0};
+                wifi_mgr_connect_fail_info_t fail_info = {
+                    .error_code = -1,
+                    .status_code = -1,
+                    .reason_code = -1,
+                };
+                if (event_data != NULL && data_len >= sizeof(wifi_mgr_disconnect_event_info_t)) {
+                    wifi_mgr_disconnect_event_info_t *disc_info = event_data;
+                    wifi_mgr_fill_connection_info(&connection_info,
+                                                  &sta_copy,
+                                                  &disc_info->sta_config,
+                                                  sizeof(disc_info->sta_config),
+                                                  WIFI_MGR_STA_DISCONNECTED);
+                    memcpy(&fail_info, &disc_info->fail_info, sizeof(fail_info));
+                } else if (event_data != NULL && data_len >= sizeof(wifi_mgr_connect_fail_info_t)) {
+                    memcpy(&fail_info, event_data, sizeof(fail_info));
+                } else {
+                    wifi_mgr_fill_connection_info(&connection_info,
+                                                  &sta_copy,
+                                                  event_data,
+                                                  data_len,
+                                                  WIFI_MGR_STA_DISCONNECTED);
+                }
+
+                if (connection_info.sta_info == NULL) {
+                    memcpy(&sta_copy, &s_wifi_mgr_obj->sta_device.config, sizeof(sta_copy));
+                    connection_info.sta_info = &sta_copy;
+                }
+                connection_info.reason = fail_info.reason_code;
                 entry->connection_handler(&connection_info, entry->arg);
             } else {
                 LISA_LOGD(TAG, "Received disconnect event but device was not connected, ignoring user callback");
@@ -338,14 +398,24 @@ static void wifi_event_handler(wifi_mgr_wifi_event_t events, void *event_data, u
     LISA_LOGI(TAG, "%s: wifi_event: 0x%02X,event_data:%p ", __FUNCTION__, events,event_data);
     if (events & WIFI_MGR_WIFI_EVT_STA_CONNECTED) {
         s_wifi_mgr_obj->sta_device.sta_status = WIFI_MGR_STA_CONNECTED;
+        const char *ssid_for_reset = NULL;
+        const char *bssid_for_reset = NULL;
         if (event_data != NULL && data_len >= sizeof(wifi_mgr_sta_config_t)) {
             wifi_mgr_sta_config_t *sta_config = event_data;
             memcpy(&s_wifi_mgr_obj->sta_device.config, sta_config, sizeof(wifi_mgr_sta_config_t));
+            ssid_for_reset = sta_config->ssid;
+            bssid_for_reset = sta_config->bssid;
         } else {
             LISA_LOGW(TAG, "STA connected event missing config payload");
+            ssid_for_reset = s_wifi_mgr_obj->sta_device.config.ssid;
+            bssid_for_reset = s_wifi_mgr_obj->sta_device.config.bssid;
+        }
+        if (s_wifi_mgr_obj->auto_connect_obj != NULL) {
+            reset_ap_failure_count(s_wifi_mgr_obj->auto_connect_obj, ssid_for_reset, bssid_for_reset);
         }
         s_wifi_mgr_obj->last_connect_fail_error = 0;
-        if (s_wifi_mgr_obj->auto_connect_obj != NULL) {  /* stop auto connection timer and delayable work */
+        if (s_wifi_mgr_obj->auto_connect_obj != NULL &&
+            s_wifi_mgr_obj->auto_connect_obj->enable) {  /* stop auto connection timer and delayable work */
             wifi_auto_connect_stop(s_wifi_mgr_obj->auto_connect_obj);
         }
     }
@@ -364,6 +434,13 @@ static void wifi_event_handler(wifi_mgr_wifi_event_t events, void *event_data, u
             }
         }
         s_wifi_mgr_obj->last_connect_fail_error = fail_info.error_code;
+    }
+
+    if ((events & (WIFI_MGR_WIFI_EVT_STA_CONNECTED | WIFI_MGR_WIFI_EVT_STA_CONNECTION_FAILED)) &&
+        s_wifi_mgr_obj->manual_autoconn_state == WIFI_MGR_AUTOCONN_MANUAL_RESUME_ON_EVENT &&
+        s_wifi_mgr_obj->auto_connect_obj != NULL) {
+        wifi_mgr_auto_connect_start(&s_wifi_mgr_obj->auto_connect_obj->config);
+        s_wifi_mgr_obj->manual_autoconn_state = WIFI_MGR_AUTOCONN_MANUAL_IDLE;
     }
     
     wifi_mgr_dispatch_user_callbacks(events, event_data, data_len);
@@ -500,6 +577,8 @@ int wifi_mgr_init(wifi_mgr_ops_t *ops)
     memset(s_wifi_mgr_obj->auto_connect_obj, 0, sizeof(wifi_mgr_auto_conn_obj_t));
     s_wifi_mgr_obj->auto_connect_obj->config.interval_ms = 0xffff;
     sys_dlist_init(&s_wifi_mgr_obj->auto_connect_obj->failure_records_list);
+    s_wifi_mgr_obj->manual_autoconn_state = WIFI_MGR_AUTOCONN_MANUAL_IDLE;
+    s_wifi_mgr_obj->manual_autoconn_state = WIFI_MGR_AUTOCONN_MANUAL_IDLE;
 
     s_wifi_mgr_obj->mutex = s_wifi_mgr_obj->os_ops.mutex_create();
     if (s_wifi_mgr_obj->mutex == NULL) {
@@ -585,6 +664,7 @@ int wifi_mgr_deinit()
         WIFI_MGR_FREE(s_wifi_mgr_obj->auto_connect_obj);
         s_wifi_mgr_obj->auto_connect_obj = NULL;
     }
+    s_wifi_mgr_obj->manual_autoconn_state = WIFI_MGR_AUTOCONN_MANUAL_IDLE;
     
     wifi_storage_deinit(&s_wifi_mgr_obj->storage_ctx);
 
@@ -635,12 +715,30 @@ int wifi_mgr_sta_connect(wifi_mgr_sta_config_t *sta_config, bool asynchronous)
     uint32_t wait = asynchronous ? LISA_NO_WAIT : CONFIG_WIFI_MGR_CONNECT_TIMEOUT;
     LISA_LOGD(TAG, "start to connect ssid: %s, pwd: %s", sta_config->ssid, sta_config->pwd);
     LISA_LOGI(TAG, "wifi_mgr_sta_connect: pmk_valid: %d", sta_config->pmk_valid);
+
+    if (s_wifi_mgr_obj->auto_connect_obj != NULL) {
+        wifi_mgr_auto_connect_stop();
+        s_wifi_mgr_obj->manual_autoconn_state = asynchronous ?
+            WIFI_MGR_AUTOCONN_MANUAL_RESUME_ON_EVENT : WIFI_MGR_AUTOCONN_MANUAL_PAUSED_SYNC;
+    }
+
     ret = s_wifi_mgr_obj->wifi_ops.sta_connect(sta_config, wait);
     if (ret < 0) {
         LISA_LOGW(TAG,"station connect failed, ret: %d", ret);
+        if (s_wifi_mgr_obj->manual_autoconn_state != WIFI_MGR_AUTOCONN_MANUAL_IDLE &&
+            s_wifi_mgr_obj->auto_connect_obj != NULL) {
+            wifi_mgr_auto_connect_start(&s_wifi_mgr_obj->auto_connect_obj->config);
+            s_wifi_mgr_obj->manual_autoconn_state = WIFI_MGR_AUTOCONN_MANUAL_IDLE;
+        }
     } else if (ret == 0) {
         if (asynchronous) {
             s_wifi_mgr_obj->sta_device.sta_status = WIFI_MGR_STA_CONNECTING;
+        } else {
+            if (s_wifi_mgr_obj->manual_autoconn_state == WIFI_MGR_AUTOCONN_MANUAL_PAUSED_SYNC &&
+                s_wifi_mgr_obj->auto_connect_obj != NULL) {
+                wifi_mgr_auto_connect_start(&s_wifi_mgr_obj->auto_connect_obj->config);
+            }
+            s_wifi_mgr_obj->manual_autoconn_state = WIFI_MGR_AUTOCONN_MANUAL_IDLE;
         }
     }
     return ret;
@@ -666,9 +764,17 @@ int wifi_mgr_sta_disconnect(bool asynchronous)
     WIFI_MGR_CHECK(s_wifi_mgr_obj != NULL, -EIO);
     uint32_t wait = asynchronous ? LISA_NO_WAIT : LISA_WAIT_FOREVER;
     LISA_LOGD(TAG, "start to disconnect, wait: %lu", wait);
+    bool was_connected = (s_wifi_mgr_obj->sta_device.sta_status == WIFI_MGR_STA_CONNECTED);
+    wifi_mgr_sta_config_t last_connected_cfg = {0};
+    if (was_connected) {
+        memcpy(&last_connected_cfg, &s_wifi_mgr_obj->sta_device.config, sizeof(last_connected_cfg));
+    }
     int ret = s_wifi_mgr_obj->wifi_ops.sta_disconnect(wait);
     if (ret < 0) {
         LISA_LOGW(TAG, "station disconnect failed, ret: %d", ret);
+    }
+    if (was_connected && s_wifi_mgr_obj->auto_connect_obj != NULL) {
+        set_ap_failure_count_to_max(s_wifi_mgr_obj->auto_connect_obj, last_connected_cfg.ssid, "");
     }
     return ret;
 }
@@ -742,6 +848,9 @@ int wifi_mgr_storage_search_ap(wifi_mgr_sta_config_t *matched_list, int max_coun
 int wifi_mgr_storage_save_ap(wifi_mgr_sta_config_t *ap_info)
 {
     WIFI_MGR_CHECK(s_wifi_mgr_obj != NULL, -EIO);
+    if (ap_info == NULL || ap_info->ssid[0] == '\0') {
+        return -EINVAL;
+    }
     return wifi_storage_save_ap(&s_wifi_mgr_obj->storage_ctx, ap_info);
 }
 
@@ -774,20 +883,50 @@ static int find_next_ap_from_list(wifi_mgr_scan_info_t *aps_info, int ap_num, wi
             LISA_LOGI(TAG, "Skipping blacklisted AP: %s (%s)", aps_info[idx].ssid, aps_info[idx].bssid);
             continue;
         }
-        
-        wifi_mgr_sta_config_t *hit_info_list = NULL;
-        int hit_info_count = wifi_storage_search_ap(&s_wifi_mgr_obj->storage_ctx, &hit_info_list, SEARCH_BY_SSID, aps_info[idx].ssid);
-
-        if ((hit_info_count <= 0) || (hit_info_list == NULL)) {
-            if (hit_info_list != NULL) {
-                s_wifi_mgr_obj->storage_ctx.ops.free(hit_info_list);
-            }
+        if (aps_info[idx].ssid[0] == '\0') {
+            LISA_LOGW(TAG, "Skipping AP with empty SSID (%s)", aps_info[idx].bssid);
             continue;
         }
         
+        /* 先按 BSSID 精确匹配已保存的网络，避免同 SSID 连接到错误 AP */
+        wifi_mgr_sta_config_t *hit_info_list = NULL;
+        int hit_info_count = wifi_storage_search_ap(&s_wifi_mgr_obj->storage_ctx, &hit_info_list, SEARCH_BY_BSSID, aps_info[idx].bssid);
+        if (hit_info_count <= 0 || hit_info_list == NULL) {
+            if (hit_info_list != NULL) {
+                s_wifi_mgr_obj->storage_ctx.ops.free(hit_info_list);
+            }
+            hit_info_list = NULL;
+            hit_info_count = wifi_storage_search_ap(&s_wifi_mgr_obj->storage_ctx, &hit_info_list, SEARCH_BY_SSID, aps_info[idx].ssid);
+            if (hit_info_count <= 0 || hit_info_list == NULL) {
+                if (hit_info_list != NULL) {
+                    s_wifi_mgr_obj->storage_ctx.ops.free(hit_info_list);
+                }
+                continue;
+            }
+        }
+        
         // 添加到候选列表
+        wifi_mgr_sta_config_t *use_cfg = NULL;
+        for (int i = 0; i < hit_info_count; i++) {
+            if (hit_info_list[i].ssid[0] != '\0') {
+                use_cfg = &hit_info_list[i];
+                break;
+            }
+        }
+        if (use_cfg == NULL) {
+            s_wifi_mgr_obj->storage_ctx.ops.free(hit_info_list);
+            continue;
+        }
+        if (use_cfg->bssid[0] != '\0') {
+            char scan_bssid_str[18];
+            snprintf(scan_bssid_str, sizeof(scan_bssid_str), "%s", aps_info[idx].bssid);
+            if (strcmp(use_cfg->bssid, scan_bssid_str) != 0) {
+                s_wifi_mgr_obj->storage_ctx.ops.free(hit_info_list);
+                continue;
+            }
+        }
         memcpy(&candidates[candidate_count].scan_info, &aps_info[idx], sizeof(wifi_mgr_scan_info_t));
-        memcpy(&candidates[candidate_count].sta_config, &hit_info_list[0], sizeof(wifi_mgr_sta_config_t));
+        memcpy(&candidates[candidate_count].sta_config, use_cfg, sizeof(wifi_mgr_sta_config_t));
         // 更新BSSID和RSSI信息（使用扫描结果中的实际值）
         memcpy(&candidates[candidate_count].sta_config.bssid, &aps_info[idx].bssid, sizeof(aps_info[idx].bssid));
         candidates[candidate_count].sta_config.rssi = aps_info[idx].rssi;
@@ -897,7 +1036,24 @@ static void autoconnect_work_handler(void)
             wifi_mgr_sta_config_t *hit_info_list = NULL;
             int hit_info_count = wifi_storage_search_ap(&s_wifi_mgr_obj->storage_ctx, &hit_info_list, SEARCH_BY_SSID, aps_info[idx].ssid);
             if ((hit_info_count > 0) && (hit_info_list != NULL)) {
-                max_attempts++;
+                wifi_mgr_sta_config_t *use_cfg = NULL;
+                for (int i = 0; i < hit_info_count; i++) {
+                    if (hit_info_list[i].ssid[0] != '\0') {
+                        use_cfg = &hit_info_list[i];
+                        break;
+                    }
+                }
+                if (use_cfg != NULL) {
+                    if (use_cfg->bssid[0] != '\0') {
+                        char scan_bssid_str[18];
+                        snprintf(scan_bssid_str, sizeof(scan_bssid_str), "%s", aps_info[idx].bssid);
+                        if (strcmp(use_cfg->bssid, scan_bssid_str) != 0) {
+                            s_wifi_mgr_obj->storage_ctx.ops.free(hit_info_list);
+                            continue;
+                        }
+                    }
+                    max_attempts++;
+                }
             }
             if (hit_info_list != NULL) {
                 s_wifi_mgr_obj->storage_ctx.ops.free(hit_info_list);

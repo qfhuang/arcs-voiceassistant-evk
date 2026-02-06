@@ -4,7 +4,7 @@
 #include "cmd.h"
 #include "stddef.h"
 #include "string.h"
-#include "bt_if/bt_app_if.h"
+#include "bt_app_if.h"
 
 static int ble_cmd_help(int argc, char **argv);
 
@@ -15,7 +15,7 @@ static int ble_cmd_help(int argc, char **argv);
  * @param argv Argument values: [adv_id] [adv_type]
  * @return int 0: success, -1: failed
  */
-static int ble_start(int argc, char **argv)
+static int ble_net_start(int argc, char **argv)
 {
     uint8_t adv_id = 0;
     uint8_t adv_type = BLE_ADV_GEN;
@@ -40,7 +40,7 @@ static int ble_start(int argc, char **argv)
     printf("Starting BLE advertising (adv_id=%d, adv_type=%d)...\n", adv_id, adv_type);
 
     uint8_t ret = app_ble_adv_start(adv_id, adv_type);
-    if (ret != 1) {
+    if (ret != pdTRUE) {
         printf("Failed to start BLE advertising, error code: %d\n", ret);
         return -1;
     }
@@ -56,7 +56,7 @@ static int ble_start(int argc, char **argv)
  * @param argv Argument values: [adv_id]
  * @return int 0: success, -1: failed
  */
-static int ble_stop(int argc, char **argv)
+static int ble_net_stop(int argc, char **argv)
 {
     uint8_t adv_id = 0;
 
@@ -67,7 +67,7 @@ static int ble_stop(int argc, char **argv)
     printf("Stopping BLE advertising (adv_id=%d)...\n", adv_id);
 
     uint8_t ret = app_ble_adv_stop(adv_id);
-    if (ret != 0) {
+    if (ret != pdTRUE) {
         printf("Failed to stop BLE advertising, error code: %d\n", ret);
         return -1;
     }
@@ -77,8 +77,8 @@ static int ble_stop(int argc, char **argv)
 }
 
 static const struct listen_cmd_t g_ble_cmds[] = {
-    {"start", ble_start, "start BLE advertising, ex: ble start [adv_id] [adv_type]"},
-    {"stop", ble_stop, "stop BLE advertising, ex: ble stop [adv_id]"},
+    {"start_net_adv", ble_net_start, "start BLE advertising, ex: ble start [adv_id] [adv_type]"},
+    {"stop_net_adv", ble_net_stop, "stop BLE advertising, ex: ble stop [adv_id]"},
     {"help", ble_cmd_help, "show help"},
 };
 

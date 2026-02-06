@@ -1,4 +1,4 @@
-# cskburn 烧录工具使用说明 - ARCS 芯片
+# cskburn 烧录工具
 
 ## 简介
 

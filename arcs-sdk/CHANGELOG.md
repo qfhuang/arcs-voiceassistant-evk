@@ -1,5 +1,58 @@
 # Change Log
 
+## [0.1.2] - 2026-01-15
+
+- All changes since 0.1.1
+
+### Added:
+  - algorithms/face_detect: 新增人脸识别算法组件和示例
+  - boards: 新增rgb pinmux适配
+  - components/app_player:
+    - 支持流式播放
+    - 支持焦点管理
+    - 添加单实例线程安全
+    - 支持文件系统音频播放
+  - components/cAT: 新增AT指令解析器模块及示例（basic/demo/unsolicited）
+  - components/coreMQTT: 新增MQTT客户端库及多种示例（TCP/SSL/WebSocket/WSS/Agent）
+  - components/quirc: 适配QRCode识别库
+  - components/libjpeg-turbo: 适配libjpeg-turbo库
+  - docs/tools: 新增LISA Pinmux Tool使用文档、cskburn烧录工具和Tone音频打包工具文档
+  - docs/get_started: 新增环境变量必须使用绝对路径的警告说明
+  - docs: 为示例文档自动添加源码位置链接、新增问题反馈入口
+  - drivers/lisa_camera: 支持set_reg和get_reg接口
+  - samples/algorithms/face_detect: 新增人脸识别算法组件示例
+  - samples/demo/face_detect: 新增人脸识别演示demo
+  - samples/network: 新增MQTT相关示例（TCP/SSL/WebSocket/Agent）
+  - samples/wifi_ble_coex: 新增WiFi蓝牙共存单核示例
+  - wifi: 支持WiFi快连功能
+
+### Changed:
+  - algorithms: 算法组件prepare接口支持传入资源地址
+  - app_player: 调整app_player_play_opt_t配置，移除throw_low_energy字段
+  - drivers/gc0328: RGB565格式默认为小尾端
+  - lisa_wifi: 在lisa_wifi任务中分发done回调
+  - modules/lvgl8: 更新lvgl8子模块
+  - startup/arcs/backtrace: 优先输出backtrace信息，避免二次异常
+  - wifi_manager: 更新WiFi Manager，修复断连时未报告reason code、连接时未禁用自动连接等问题
+  - wifi:
+    - 更新WiFi库至20251229版本
+    - 重定向wifi内部ls_read_temp_voltage函数实现
+
+### Fixed:
+  - components/lisa_audio: 修复音频覆盖及回采帧同步问题
+  - components/lisa_log: 使用正确的API操作递归互斥锁
+  - drivers/lisa_camera: 停止和初始化时重置帧缓冲队列
+  - drivers/lisa_flash: 修复边界检测
+  - drivers/lisa_gpio: 修复中断被重复触发的问题
+  - drivers/lisa_pwm: 修复输出频率和设置不一致的问题
+  - drivers/lisa_uart: 防止传输过程中重新配置
+  - gc0328: 寄存器设置后添加延时
+  - system: 修复系统使用异步日志时崩溃信息无法输出的问题
+  - test: 修复DMA测试用例和efuse测试错误
+
+### Deprecated:
+
+
 ## [0.1.1] - 2025-12-25:
 
 - All changes since 0.1.0

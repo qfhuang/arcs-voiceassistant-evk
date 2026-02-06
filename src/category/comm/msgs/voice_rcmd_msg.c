@@ -1,4 +1,5 @@
 #include "stdint.h"
+#include <stdio.h>
 #include <string.h>
 
 #include "rcmd_router.h"
@@ -10,18 +11,19 @@
 #define TAG "recognize.cmd.msg"
 #include "lisa_log.h"
 
-static void recognize_cmd_msg_combine_pub(void *cmd, rcmd_router_cmd_type_e cmd_type)
+static void recognize_cmd_msg_combine_pub(voice_msg_cloud_recognized_command_t *cmd, rcmd_router_cmd_type_e cmd_type)
 {
-    LISA_LOGI(TAG, "recognize_cmd_msg_combine_pub: %s, from type: %s", (char *)cmd, 
+    LISA_LOGI(TAG, "recognize_cmd_msg_combine_pub: %s, context id: %s, from type: %s",
+        cmd->command, cmd->context.id,
         cmd_type == RCMD_ROUTER_CMD_TYPE_OFFLINE? "OFFLINE":"ONLINE");
-        
+
     if(cmd_type == RCMD_ROUTER_CMD_TYPE_OFFLINE){
-        voice_msg_pub(VOICE_MSG_RECOGNIZED_OFFLINE_COMMAND, cmd, strlen((char *)cmd) + 1);
+        voice_msg_pub(VOICE_MSG_RECOGNIZED_OFFLINE_COMMAND, cmd, sizeof(voice_msg_cloud_recognized_command_t));
     }
     else{
-        voice_msg_pub(VOICE_MSG_RECOGNIZED_ONLINE_COMMAND, cmd, strlen((char *)cmd) + 1);
+        voice_msg_pub(VOICE_MSG_RECOGNIZED_ONLINE_COMMAND, cmd, sizeof(voice_msg_cloud_recognized_command_t));
     }
-    
+
 }
 
 static void recognize_status_msg_combine_pub(rcmd_router_status_e status, rcmd_router_cmd_type_e cmd_type)
@@ -41,7 +43,11 @@ static void recognize_status_msg_combine_pub(rcmd_router_status_e status, rcmd_r
 static void voice_offline_command_msg(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
     struct app_datas *app_datas = get_app_datas();
-    rcmd_router_offline_cmd_proc(data, app_datas->voice_cloud_connected);
+    voice_msg_cloud_recognized_command_t cmd_data;
+    memset(&cmd_data, 0, sizeof(cmd_data));
+    snprintf(cmd_data.command, sizeof(cmd_data.command), "%s", (char *)data);
+    // 离线命令没有 context.id，保持为空
+    rcmd_router_offline_cmd_proc(&cmd_data, app_datas->voice_cloud_connected);
     LISA_LOGI(TAG, "voice_offline_command_msg: %s", (char *)data);
 }
 
@@ -72,9 +78,10 @@ static void voice_online_status_finish_msg(void *unused, uint32_t msg_id, void *
 /*在线命令处理*/
 static void voice_online_command_msg(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
+    voice_msg_cloud_recognized_command_t *msg_cmd = (voice_msg_cloud_recognized_command_t *)data;
     struct app_datas *app_datas = get_app_datas();
-    rcmd_router_online_cmd_proc(data);
-    LISA_LOGI(TAG, "voice_online_command_msg: %s", (char *)data);
+    rcmd_router_online_cmd_proc(msg_cmd);
+    LISA_LOGI(TAG, "voice_online_command_msg: %s, context id: %s", msg_cmd->command, msg_cmd->context.id);
 }
 
 /*初始化*/

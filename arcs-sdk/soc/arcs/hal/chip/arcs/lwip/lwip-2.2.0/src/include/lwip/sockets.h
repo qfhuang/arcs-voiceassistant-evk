@@ -684,10 +684,10 @@ int lwip_inet_pton(int af, const char *src, void *dst);
 #endif /* __cplusplus */
 /** @ingroup socket */
 #define ioctlsocket(s,cmd,argp)                   lwip_ioctl(s,cmd,argp)
-/** @ingroup socket */
-#define inet_ntop(af,src,dst,size)                lwip_inet_ntop(af,src,dst,size)
-/** @ingroup socket */
-#define inet_pton(af,src,dst)                     lwip_inet_pton(af,src,dst)
+// /** @ingroup socket */
+// #define inet_ntop(af,src,dst,size)                lwip_inet_ntop(af,src,dst,size)
+// /** @ingroup socket */
+// #define inet_pton(af,src,dst)                     lwip_inet_pton(af,src,dst)
 
 #if LWIP_POSIX_SOCKETS_IO_NAMES
 #ifndef __cplusplus /* Don't redefine these in C++ code to avoid conflicts with standard library */
@@ -710,6 +710,24 @@ int lwip_inet_pton(int af, const char *src, void *dst);
 #endif /* LWIP_COMPAT_SOCKETS != 2 */
 
 #endif /* LWIP_COMPAT_SOCKETS */
+/** @ingroup socket */
+#define inet_ntop(af,src,dst,size)                lwip_inet_ntop(af,src,dst,size)
+/** @ingroup socket */
+#define inet_pton(af,src,dst)                     lwip_inet_pton(af,src,dst)
+// /** @ingroup socket */
+// #define read(s,mem,len)                           lwip_read(s,mem,len)
+// /** @ingroup socket */
+// #define readv(s,iov,iovcnt)                       lwip_readv(s,iov,iovcnt)
+// /** @ingroup socket */
+// #define write(s,dataptr,len)                      lwip_write(s,dataptr,len)
+// /** @ingroup socket */
+// #define writev(s,iov,iovcnt)                      lwip_writev(s,iov,iovcnt)
+// /** @ingroup socket */
+// #define close(s)                                  lwip_close(s)
+// /** @ingroup socket */
+// #define fcntl(s,cmd,val)                          lwip_fcntl(s,cmd,val)
+// /** @ingroup socket */
+// #define ioctl(s,cmd,argp)                         lwip_ioctl(s,cmd,argp)
 
 #ifdef __cplusplus
 }

@@ -28,13 +28,22 @@
 
 #define MEM_CP_FLASH_BASE  (0x30000000 + __MB__(8))
 #define MEM_CP_FLASH_SIZE  __MB__(8)
- 
-/* PSRAM 分配 */
+
 #define MEM_AP_PSRAM_BASE  0x28000000
-#define MEM_AP_PSRAM_SIZE  __MB__(8)
+
+#if CONFIG_BOARD_SINGLE_MIC
+    #define MEM_AP_PSRAM_SIZE  __MB__(3)
+#else
+    #define MEM_AP_PSRAM_SIZE  __MB__(8)
+#endif
 
 #define MEM_CP_PSRAM_BASE  ((MEM_AP_PSRAM_BASE) + (MEM_AP_PSRAM_SIZE))
-#define MEM_CP_PSRAM_SIZE  __MB__(8)
+
+#if CONFIG_BOARD_SINGLE_MIC
+    #define MEM_CP_PSRAM_SIZE  __MB__(5)
+#else
+    #define MEM_CP_PSRAM_SIZE  __MB__(8)
+#endif
 
 #if CONFIG_ARCS_AP_CORE
 #define MEM_PSRAM_BASE  MEM_AP_PSRAM_BASE

@@ -1,6 +1,5 @@
-/* Don't modify this file, this file is generate from bt_configy.py */
-#ifndef _BT_CONFIG_H_
-#define _BT_CONFIG_H_
+#ifndef __BT_CONFIG_H__
+#define __BT_CONFIG_H__
 //#
 //# bt ip config
 //#

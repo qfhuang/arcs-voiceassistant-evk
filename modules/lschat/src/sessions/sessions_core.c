@@ -333,7 +333,9 @@ static inline int session_parse_vpr_info(cJSON *data, session_t *ss)
 	CHECK_COND_GOTO(gender, _err, "parse sub gender item faild");
 	CHECK_COND_GOTO(gender->valuestring, _err, "parse sub gender value faild");
 
-	lisa_evt_publisher_publish(ss->pub, SESSION_VPR_INFO, gender->valuestring, strlen(gender->valuestring) + 1);
+	char *data_str = cJSON_PrintUnformatted(data);
+	lisa_evt_publisher_publish(ss->pub, SESSION_VPR_INFO, data_str, strlen(data_str) + 1);
+	cJSON_free(data_str);
 
 	return LSC_OK;
 _err:

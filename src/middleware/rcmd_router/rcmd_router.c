@@ -14,7 +14,7 @@
 #define RECOGNIZE_CMD_WORD_MAX_LENGTH 64
 
 typedef struct {
-    char word[RECOGNIZE_CMD_WORD_MAX_LENGTH];
+    voice_msg_cloud_recognized_command_t cmd_data;
     bool is_active;
     sys_dnode_t node;
 
@@ -42,9 +42,10 @@ static void cmd_router_timer_callback(void *param)
 
     /*超时未收到在线命令，执行离线命令*/
     if(cache_item->is_active){
-        LOGI("cmd_router timeout, process offline command: %s",cache_item->word);
+        LOGI("cmd_router timeout, process offline command: %s, context id: %s",
+             cache_item->cmd_data.command, cache_item->cmd_data.context.id);
         if(s_cmd_router->config.action){
-            s_cmd_router->config.action(cache_item->word,RCMD_ROUTER_CMD_TYPE_OFFLINE);
+            s_cmd_router->config.action(&cache_item->cmd_data, RCMD_ROUTER_CMD_TYPE_OFFLINE);
         }
         cache_item->is_active = false;
     }
@@ -55,7 +56,7 @@ static void cmd_router_timer_callback(void *param)
 
 }
 
-void rcmd_router_offline_cmd_proc(char *data, bool is_cloud_connected)
+void rcmd_router_offline_cmd_proc(voice_msg_cloud_recognized_command_t *data, bool is_cloud_connected)
 {
     struct app_datas *app_datas = get_app_datas();
 
@@ -66,7 +67,7 @@ void rcmd_router_offline_cmd_proc(char *data, bool is_cloud_connected)
     if((s_cmd_router->config.strategy == CMD_ROUTER_STRATEGY_OFFLINE_ONLY)
         ||(is_cloud_connected != true)){
         if(s_cmd_router->config.action){
-            s_cmd_router->config.action(data,RCMD_ROUTER_CMD_TYPE_OFFLINE);
+            s_cmd_router->config.action(data, RCMD_ROUTER_CMD_TYPE_OFFLINE);
         }
         return;
     }
@@ -78,17 +79,17 @@ void rcmd_router_offline_cmd_proc(char *data, bool is_cloud_connected)
             LOGE("cmd_router cache_item malloc failed");
             return;
         }
-        memset(cache_item,0,sizeof(cache_cmd_list_item_t));
-        strncpy(cache_item->word,(char *)data,sizeof(cache_item->word) -1);
+        memset(cache_item, 0, sizeof(cache_cmd_list_item_t));
+        memcpy(&cache_item->cmd_data, data, sizeof(voice_msg_cloud_recognized_command_t));
         cache_item->is_active = true;
-        sys_dlist_append(&s_cmd_router->cache_cmd_list,&cache_item->node);
+        sys_dlist_append(&s_cmd_router->cache_cmd_list, &cache_item->node);
         /*启动定时器，等待在线命令到来*/
         workqueue_submit(s_cmd_router->workqueue, cmd_router_timer_callback, cache_item, pdMS_TO_TICKS(s_cmd_router->config.online_timeout_ms));
     }
 }
 
 
-void rcmd_router_online_cmd_proc(char *data)
+void rcmd_router_online_cmd_proc(voice_msg_cloud_recognized_command_t *data)
 {
     struct app_datas *app_datas = get_app_datas();
     sys_dnode_t *node;
@@ -105,16 +106,17 @@ void rcmd_router_online_cmd_proc(char *data)
     SYS_DLIST_FOR_EACH_NODE(&s_cmd_router->cache_cmd_list, node)
     {
         cache_cmd_list_item_t *cache_cmd = CONTAINER_OF(node, cache_cmd_list_item_t, node);
-        if (strcmp(cache_cmd->word, data) == 0) {
+        if (strcmp(cache_cmd->cmd_data.command, data->command) == 0) {
             /*找到匹配的离线命令，失效该命令*/
             cache_cmd->is_active = false;
-            LOGI("cmd_router online command arrived, invalidate offline command: %s",cache_cmd->word);
+            LOGI("cmd_router online command arrived, invalidate offline command: %s, context id: %s",
+                 cache_cmd->cmd_data.command, cache_cmd->cmd_data.context.id);
             break;
         }
     }
 
     if(s_cmd_router->config.action){
-        s_cmd_router->config.action(data,RCMD_ROUTER_CMD_TYPE_ONLINE);
+        s_cmd_router->config.action(data, RCMD_ROUTER_CMD_TYPE_ONLINE);
     }
 
     return;

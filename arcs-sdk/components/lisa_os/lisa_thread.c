@@ -1,12 +1,12 @@
 #include <lisa_mem.h>
 #include <lisa_log.h>
 #include <lisa_thread.h>
-#include <FreeRTOS.h>
+// #include <unistd.h>
 #include <task.h>
 #include <string.h>
 
 #define TAG "lisa_thread"
-#include "lisa_log.h"
+
 #define LISA_TASK_MAGIC (0x19911011)
 
 static void __lisa_thread_entry(void *arg)
@@ -25,7 +25,6 @@ static void __lisa_thread_entry(void *arg)
 void vPortCleanUpTCB(void *pxTCB)
 {
 	LisaStaticTask_t *task = (LisaStaticTask_t *)pxTCB;
-	LISA_LOGI(TAG, "vPortCleanUpTCB, %p, name:%s, magic:%x", pxTCB, pcTaskGetName((TaskHandle_t)pxTCB), task->magic);
 
 	if (task->magic != LISA_TASK_MAGIC) return;
 
@@ -34,10 +33,17 @@ void vPortCleanUpTCB(void *pxTCB)
 		lisa_mem_free(task->stack);
 	}
 	lisa_mem_free(task->lisa_thread);
-
-	/* pxTCB由pvMalloc分配, 此函数返回后, pxTCB被kernel释放 */
+	lisa_mem_free(task);
 }
 
+/**
+ * @brief 线程创建
+ *
+ * @param attr
+ * @param entry
+ * @param arg
+ * @return lisa_thread_t*
+ */
 lisa_thread_t *lisa_thread_create(const lisa_thread_attr_t *attr, void (*entry)(void *), void *arg)
 {
 	if (attr == NULL || attr->stack_size <= 0) {
@@ -51,8 +57,7 @@ lisa_thread_t *lisa_thread_create(const lisa_thread_attr_t *attr, void (*entry)(
 
 	thread = lisa_mem_alloc(sizeof(lisa_thread_t));
 	if (thread) {
-		/* 由freeRTOS分配, 释放也有freeRTOS释放 */
-		task = pvPortMalloc(sizeof(LisaStaticTask_t));
+		task = lisa_mem_calloc(1, sizeof(LisaStaticTask_t));
 		if (task == NULL) goto lisa_thread_create_err;
 		uint32_t stack_depth = attr->stack_size / sizeof(StackType_t);
 		task->user_stack = 0;
@@ -169,12 +174,13 @@ lisa_err_t lisa_thread_set_priority(lisa_thread_t *thread, uint8_t priority)
  */
 lisa_err_t lisa_thread_delete(lisa_thread_t *thread)
 {
-	/**
-	 * 此处由Lisa Thread内部去释放线程参数
-	 * 外部只需在线程体返回即可
-	 * ! 此处会在 __lisa_thread_entry 函数体最后释放 !
-	 */
-	return LISA_OK;
+	lisa_err_t result = LISA_FAIL;
+	if (thread != NULL) {
+		vTaskDelete(thread->handle);
+	} else {
+		vTaskDelete(NULL);
+	}
+	return result;
 }
 /**
  * @brief 线程休眠 单位：秒
@@ -203,10 +209,4 @@ lisa_err_t lisa_thread_yield(void)
 {
 	taskYIELD();
 	return LISA_OK;
-}
-
-char * lisa_thread_cur_thread_name(void)
-{
-	TaskHandle_t task = xTaskGetCurrentTaskHandle();
-	return pcTaskGetName(task);
 }

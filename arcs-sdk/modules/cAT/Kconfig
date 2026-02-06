@@ -26,18 +26,6 @@ menu "cAT AT Command Parser"
               Size of the buffer for unsolicited AT command events.
               Increase this value if you need to queue multiple unsolicited events.
 
-        config SDK_MODULE_CAT_UART_DEVICE
-            string "UART device name"
-            default "uart1"
-            help
-                The lisa_device UART device name to use for AT commands.
-
-        config SDK_MODULE_CAT_UART_BAUDRATE
-            int "UART baudrate"
-            default 115200
-            help
-                Baudrate for the AT command UART interface.
-
         config SDK_MODULE_CAT_TASK_STACK_SIZE
             int "AT parser task stack size"
             default 2048
@@ -49,6 +37,30 @@ menu "cAT AT Command Parser"
             default 10
             help
                 Priority for the AT command parser task.
+
+        config SDK_MODULE_CAT_UART_RX_TASK_STACK_SIZE
+            int "cAT UART RX task stack size"
+            default 1024
+            help
+                Stack size for the UART RX task used by the cAT UART adapter (bytes).
+
+        config SDK_MODULE_CAT_UART_RX_TASK_PRIORITY
+            int "cAT UART RX task priority"
+            default 10
+            help
+                Priority for the UART RX task used by the cAT UART adapter.
+
+        config SDK_MODULE_CAT_UART_PROC_TASK_STACK_SIZE
+            int "cAT UART process task stack size"
+            default 2048
+            help
+                Stack size for the UART processing task used by the cAT UART adapter (bytes).
+
+        config SDK_MODULE_CAT_UART_PROC_TASK_PRIORITY
+            int "cAT UART process task priority"
+            default 10
+            help
+                Priority for the UART processing task used by the cAT UART adapter.
 
     endif # SDK_MODULE_CAT
 

@@ -164,7 +164,7 @@ int main(void)
     /* ... 初始化代码 ... */
     
     /* 启动后台处理任务 */
-    cat_uart_adapter_start_task(adapter, &cat, 2048, 5);
+    cat_uart_adapter_start_service(adapter, &cat);
     
     /* 主循环可以执行其他任务 */
     while (1) {

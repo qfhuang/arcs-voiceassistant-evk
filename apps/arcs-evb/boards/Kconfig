@@ -1,0 +1,30 @@
+# Board Configuration
+#
+# Copyright (c) 2025, LISTENAI
+# SPDX-License-Identifier: Apache-2.0
+
+menu "Board Variant Selection"
+
+choice BOARD_VARIANT
+    prompt "Select Board Variant"
+    default BOARD_DUAL_MIC
+    help
+        Select the board variant for different microphone configurations.
+
+config BOARD_SINGLE_MIC
+    bool "Single Mic Board (AP: 3MB, CP: 5MB)"
+    help
+        Single microphone algorithm board configuration.
+
+config BOARD_DUAL_MIC
+    bool "Dual Mic Board (AP: 8MB, CP: 8MB)"
+    help
+        Dual microphone algorithm board configuration.
+
+endchoice
+
+# Include board-specific configurations
+rsource "single_mic_psram_8M/Kconfig"
+rsource "dual_mic_psram_16M/Kconfig"
+
+endmenu

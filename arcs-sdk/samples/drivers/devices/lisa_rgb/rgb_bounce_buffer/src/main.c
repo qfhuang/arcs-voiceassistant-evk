@@ -23,6 +23,10 @@
 #define LOG_TAG "rgb_sample"
 #include "lisa_log.h"
 
+/*
+    为满足不同板型示例场景，重定向rgb设备的pinmux配置
+*/
+#ifdef CONFIG_BOARD_ARCS_EVB
 void lisa_rgb_pinmux()
 {
     IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 0, CSK_IOMUX_FUNC_DEFAULT);
@@ -33,6 +37,7 @@ void lisa_rgb_pinmux()
         IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, i, CSK_IOMUX_FUNC_ALTER31);
     }
 }
+#endif
 
 /* RGB 显示分辨率 */
 #define SCREEN_WIDTH  480

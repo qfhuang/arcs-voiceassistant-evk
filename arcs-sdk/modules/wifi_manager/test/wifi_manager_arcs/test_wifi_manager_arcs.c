@@ -24,14 +24,18 @@ DEFINE_FFF_GLOBALS;
 static bool s_cb_called = false;
 static wifi_mgr_sta_config_t s_last_sta_info;
 static wifi_mgr_connection_status_t s_last_status = WIFI_MGR_STA_MAX;
+static int s_last_reason = 0;
 static bool s_event_cb_called = false;
 static wifi_mgr_wifi_event_t s_last_event = 0;
+static wifi_mgr_connect_fail_info_t s_last_fail_info;
+static bool s_last_fail_info_valid = false;
 
 static void test_connection_cb(wifi_mgr_connection_info_t *info, void *arg)
 {
     (void)arg;
     s_cb_called = true;
     s_last_status = info->status;
+    s_last_reason = info->reason;
     if (info->sta_info != NULL) {
         memcpy(&s_last_sta_info, info->sta_info, sizeof(s_last_sta_info));
     } else {
@@ -42,10 +46,21 @@ static void test_connection_cb(wifi_mgr_connection_info_t *info, void *arg)
 static void test_wifi_event_cb(wifi_mgr_wifi_event_t event, void *event_data, uint32_t event_data_len, void *arg)
 {
     (void)event_data;
-    (void)event_data_len;
     (void)arg;
     s_event_cb_called = true;
     s_last_event = event;
+    s_last_fail_info_valid = false;
+    if (event_data == NULL) {
+        return;
+    }
+    if (event_data_len >= sizeof(wifi_mgr_disconnect_event_info_t)) {
+        wifi_mgr_disconnect_event_info_t *disc_info = event_data;
+        s_last_fail_info = disc_info->fail_info;
+        s_last_fail_info_valid = true;
+    } else if (event_data_len >= sizeof(wifi_mgr_connect_fail_info_t)) {
+        memcpy(&s_last_fail_info, event_data, sizeof(s_last_fail_info));
+        s_last_fail_info_valid = true;
+    }
 }
 
 static void *test_thread_create(wifi_manager_os_thread_attr_t *attr,
@@ -94,8 +109,11 @@ static void teardown_wifi_manager(void)
     s_cb_called = false;
     memset(&s_last_sta_info, 0, sizeof(s_last_sta_info));
     s_last_status = WIFI_MGR_STA_MAX;
+    s_last_reason = 0;
     s_event_cb_called = false;
     s_last_event = 0;
+    memset(&s_last_fail_info, 0, sizeof(s_last_fail_info));
+    s_last_fail_info_valid = false;
 }
 
 void setUp(void)
@@ -132,6 +150,39 @@ void test_wifi_connected_event_populates_sta_info(void)
     TEST_ASSERT_EQUAL_MEMORY(pmk, s_last_sta_info.pmk, sizeof(pmk));
     TEST_ASSERT_EQUAL(7, s_last_sta_info.channel);
     TEST_ASSERT_EQUAL_STRING("11:22:33:44:55:66", s_last_sta_info.bssid);
+}
+
+void test_wifi_connected_event_keeps_requested_ssid_and_pwd(void)
+{
+    wifi_mgr_sta_config_t old_cfg = {0};
+    strcpy(old_cfg.ssid, "ssid_b");
+    strcpy(old_cfg.pwd, "pwd_b");
+    strcpy(old_cfg.bssid, "bb:bb:bb:bb:bb:bb");
+    old_cfg.encryption_mode = WIFI_MGR_WIFI_AUTH_WPA2_PSK;
+
+    (void)wifi_mgr_sta_connect(&old_cfg, true);
+
+    wifi_link_status_t link_status = {
+        .bssid = {0xcc, 0xdd, 0xee, 0xff, 0x00, 0x11},
+        .channel = 6,
+        .state = STA_CONNECTED,
+    };
+    strcpy(link_status.ssid, "ssid_from_driver");
+
+    mock_wifi_api_set_link_status(&link_status);
+
+    s_cb_called = false;
+    memset(&s_last_sta_info, 0, sizeof(s_last_sta_info));
+    s_last_status = WIFI_MGR_STA_MAX;
+
+    mock_ls_event_trigger(EVENT_WIFI, EVENT_WIFI_CONNECTED, NULL);
+
+    TEST_ASSERT_TRUE(s_cb_called);
+    TEST_ASSERT_EQUAL(WIFI_MGR_STA_CONNECTED, s_last_status);
+    TEST_ASSERT_EQUAL_STRING("ssid_b", s_last_sta_info.ssid);
+    TEST_ASSERT_EQUAL_STRING("pwd_b", s_last_sta_info.pwd);
+    TEST_ASSERT_EQUAL_STRING("cc:dd:ee:ff:00:11", s_last_sta_info.bssid);
+    TEST_ASSERT_EQUAL(6, s_last_sta_info.channel);
 }
 
 void test_wifi_connect_sets_bssid_and_freq(void)
@@ -255,13 +306,106 @@ void test_wifi_disconnect_while_switching_ap_reports_previous_connection(void)
     TEST_ASSERT_EQUAL_STRING("ssid_a", s_last_sta_info.ssid);
 }
 
+void test_wifi_disconnect_event_propagates_fail_info(void)
+{
+    wifi_mgr_wifi_event_cb_t cb = {
+        .handler = test_wifi_event_cb,
+        .events = WIFI_MGR_WIFI_EVT_STA_CONNECTED |
+                  WIFI_MGR_WIFI_EVT_STA_DISCONNECTED |
+                  WIFI_MGR_WIFI_EVT_STA_CONNECTION_FAILED,
+        .arg = NULL,
+    };
+
+    wifi_manager_arcs_wifi_ops_get()->add_callback(&cb);
+
+    wifi_link_status_t link_status = {
+        .bssid = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66},
+        .channel = 11,
+        .state = STA_CONNECTED,
+    };
+    event_connect_fail_param_t fail_evt = {
+        .erro_code = 12,
+        .status_code = 7,
+        .reason_code = 203,
+    };
+
+    mock_wifi_api_set_link_status(&link_status);
+    mock_ls_event_trigger(EVENT_WIFI, EVENT_WIFI_CONNECTED, NULL);
+
+    s_cb_called = false;
+    s_event_cb_called = false;
+    s_last_status = WIFI_MGR_STA_MAX;
+    s_last_reason = -1;
+    s_last_fail_info_valid = false;
+    memset(&s_last_fail_info, 0, sizeof(s_last_fail_info));
+
+    mock_ls_event_trigger(EVENT_WIFI, EVENT_WIFI_DISCONNECT, &fail_evt);
+
+    TEST_ASSERT_TRUE(s_cb_called);
+    TEST_ASSERT_EQUAL(WIFI_MGR_STA_DISCONNECTED, s_last_status);
+    TEST_ASSERT_EQUAL(fail_evt.reason_code, s_last_reason);
+
+    TEST_ASSERT_TRUE(s_event_cb_called);
+    TEST_ASSERT_EQUAL(WIFI_MGR_WIFI_EVT_STA_DISCONNECTED, s_last_event);
+    TEST_ASSERT_TRUE(s_last_fail_info_valid);
+    TEST_ASSERT_EQUAL(fail_evt.erro_code, s_last_fail_info.error_code);
+    TEST_ASSERT_EQUAL(fail_evt.status_code, s_last_fail_info.status_code);
+    TEST_ASSERT_EQUAL(fail_evt.reason_code, s_last_fail_info.reason_code);
+
+    wifi_manager_arcs_wifi_ops_get()->remove_callback(&cb);
+}
+
+void test_wifi_connection_fail_propagates_fail_info(void)
+{
+    wifi_mgr_wifi_event_cb_t cb = {
+        .handler = test_wifi_event_cb,
+        .events = WIFI_MGR_WIFI_EVT_STA_CONNECTED |
+                  WIFI_MGR_WIFI_EVT_STA_DISCONNECTED |
+                  WIFI_MGR_WIFI_EVT_STA_CONNECTION_FAILED,
+        .arg = NULL,
+    };
+
+    wifi_manager_arcs_wifi_ops_get()->add_callback(&cb);
+
+    event_connect_fail_param_t fail_evt = {
+        .erro_code = 5,
+        .status_code = 9,
+        .reason_code = 42,
+    };
+
+    s_cb_called = false;
+    s_event_cb_called = false;
+    s_last_status = WIFI_MGR_STA_MAX;
+    s_last_reason = -1;
+    s_last_fail_info_valid = false;
+    memset(&s_last_fail_info, 0, sizeof(s_last_fail_info));
+
+    mock_ls_event_trigger(EVENT_WIFI, EVENT_WIFI_STA_CONNECT_FAIL, &fail_evt);
+
+    TEST_ASSERT_TRUE(s_cb_called);
+    TEST_ASSERT_EQUAL(WIFI_MGR_STA_CONNECT_FAILED, s_last_status);
+    TEST_ASSERT_EQUAL(fail_evt.reason_code, s_last_reason);
+
+    TEST_ASSERT_TRUE(s_event_cb_called);
+    TEST_ASSERT_EQUAL(WIFI_MGR_WIFI_EVT_STA_CONNECTION_FAILED, s_last_event);
+    TEST_ASSERT_TRUE(s_last_fail_info_valid);
+    TEST_ASSERT_EQUAL(fail_evt.erro_code, s_last_fail_info.error_code);
+    TEST_ASSERT_EQUAL(fail_evt.status_code, s_last_fail_info.status_code);
+    TEST_ASSERT_EQUAL(fail_evt.reason_code, s_last_fail_info.reason_code);
+
+    wifi_manager_arcs_wifi_ops_get()->remove_callback(&cb);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_wifi_connected_event_populates_sta_info);
+    RUN_TEST(test_wifi_connected_event_keeps_requested_ssid_and_pwd);
     RUN_TEST(test_wifi_connect_sets_bssid_and_freq);
     RUN_TEST(test_wifi_disconnect_before_connected_reports_connect_fail);
     RUN_TEST(test_wifi_disconnect_after_connected_reports_disconnected);
     RUN_TEST(test_wifi_disconnect_while_switching_ap_reports_previous_connection);
+    RUN_TEST(test_wifi_disconnect_event_propagates_fail_info);
+    RUN_TEST(test_wifi_connection_fail_propagates_fail_info);
     return UNITY_END();
 }

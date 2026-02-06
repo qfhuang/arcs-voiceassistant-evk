@@ -370,7 +370,14 @@ static void model_voice_on_image_rec(void *arg)
     scr_data->img_rec_is_button = model_voice_img_rec_is_mcp() ? 0 : 1;
 
     standby_text_timer_update(scr_data);
-
+ 
+    if (scr_data->camera_capture_timer != NULL) {
+        lv_timer_pause(scr_data->camera_capture_timer);
+        LISA_UI_LOGI("Camera capture timer paused");
+    } else {
+        LISA_UI_LOGI("Camera capture timer is NULL");
+    }
+    
     if (scr_data->cap_buf == NULL) {
         LISA_UI_LOGI("scr_data->cap_buf is null");
         scr_data->img_rec_triggered = false;
@@ -378,6 +385,18 @@ static void model_voice_on_image_rec(void *arg)
     }
 
     model_camera_get_framesize(&width, &height);
+    
+    /* Ensure the captured image is displayed before recognition */
+    scr_data->img.header.cf = LV_IMG_CF_TRUE_COLOR;
+    scr_data->img.header.always_zero = 0;
+    scr_data->img.header.reserved = 0;
+    scr_data->img.data = scr_data->cap_buf;
+    scr_data->img.data_size = width * height * 2;
+    scr_data->img.header.w = width;
+    scr_data->img.header.h = height;
+    lisa_ui_llm_primary_img_show(scr_data->view, &scr_data->img);
+    LISA_UI_LOGI("Image displayed for recognition");
+    
     if (!model_voice_cloud_is_connected()) {
         lisa_ui_toast_show(_("service connected"));
         scr_data->img_rec_triggered = false;
@@ -387,6 +406,7 @@ static void model_voice_on_image_rec(void *arg)
         if (r == 0) {
             scr_data->img_rec_in_progress = true;
             lisa_ui_llm_primary_set_status_text(scr_data->view, _("recognizing"));
+            LISA_UI_LOGI("Image recognition started");
         } else {
             lisa_ui_toast_show(_("recognition error"));
             scr_data->img_rec_triggered = false;
@@ -455,6 +475,9 @@ static void model_voice_on_tts_player_stoped(void *arg)
                 model_voice_cloud_is_connected() ? _("service connected") : _("service disconnected");
             lisa_ui_llm_primary_set_status_text(scr_data->view, init_status);
         }
+        const char *init_status =
+            model_voice_cloud_is_connected() ? _("service connected") : _("service disconnected");
+        lisa_ui_llm_primary_set_status_text(scr_data->view, init_status);
     } else {
         if (model_voice_cloud_is_running()) {
             lisa_ui_llm_primary_set_status_text(scr_data->view, _("listening"));
@@ -557,6 +580,8 @@ static void enter_standby(struct home_nav_scr_data *scr_data)
 
     scr_data->finished = 1;
 
+    /* For image recognition, don't process finish event immediately */
+    /* Wait for TTS to complete, then handle in on_tts_player_stoped */
     if (scr_data->work_type == WORK_TYPE_IMG_REC) {
         lisa_ui_llm_primary_img_hide(scr_data->view);
         scr_data->work_type = WORK_TYPE_VOICE;
@@ -717,7 +742,7 @@ static int home_nav_scr_open(const struct lisa_ui_nav_scr *scr, void **data)
     LISA_UI_LOGD("nav scr open, id: %d", scr->unique_id);
 
     model_voice_init();
-    #if !CONFIG_4G_MODULE
+    #if !CONFIG_LISA_MODEM
     model_camera_init();
     #endif
     model_wifi_init();

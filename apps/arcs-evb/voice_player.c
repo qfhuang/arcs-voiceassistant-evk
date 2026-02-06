@@ -6,9 +6,13 @@
 #include "app_datas.h"
 
 #include "tone.h"
+#include "app_tone.h"
 #include "player_mgr.h"
 #include "lisa_player.h"
+#include "lisa_mem.h"
 #include "service_alarm.h"
+#include "voice_cloud.h"
+#include "audio_player.h"
 
 #define TAG "platform"
 #include "lisa_log.h"
@@ -51,15 +55,7 @@ void voice_player_play_msg(void *unused, uint32_t msg_id, void *data, uint32_t l
             return;
         }
 
-        if (app_datas->voice_cloud_connected == 1) {
-            player_mgr_play(AIP, app_tone_get_url(TONE_ID_0), 0);
-        } else {
-            if (app_datas->auth_failed) {
-                player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_7), 0);
-            } else {
-                player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_5), 0);
-            }
-        }
+        player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_0), 0);
     } break;
     case VOICE_MSG_CLOUD_CLOUD_AUTH_SUCCESS: {
         app_datas->auth_failed = 0;

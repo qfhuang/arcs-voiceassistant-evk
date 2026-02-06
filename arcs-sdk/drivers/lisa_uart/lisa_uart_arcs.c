@@ -486,6 +486,17 @@ static int arcs_uart_configure(lisa_device_t *dev, const lisa_uart_config_t *con
     uint32_t control = 0;
     int32_t ret;
 
+    /* 检查是否正在传输数据 */
+    if (priv->tx_busy) {
+        LISA_LOGW(LOG_TAG, "Cannot configure UART while TX is in progress");
+        return LISA_DEVICE_ERR_BUSY;
+    }
+
+    if (priv->rx_busy) {
+        LISA_LOGW(LOG_TAG, "Cannot configure UART while RX is in progress");
+        return LISA_DEVICE_ERR_BUSY;
+    }
+
     /* 配置传输模式（中断或DMA） */
     if (config->transfer_mode == LISA_UART_TRANSFER_MODE_DMA) {
         control |= CSK_UART_Function_CONTROL_Dma;

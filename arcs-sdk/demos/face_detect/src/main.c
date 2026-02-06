@@ -96,7 +96,13 @@ static void adc_button_callback(button_event_t evt, button_adc_config_t *user_da
 {
     LISA_LOGI(TAG, "adc_button_index: %d, event: %d", user_data->button_index, evt);
 
-    if ((evt != LISA_BTN_PRESS_CLICK) || (user_data->button_index > 2)) {
+    if ((evt != LISA_BTN_PRESS_CLICK) 
+#if CONFIG_ONLY_FACE_REGISTER
+    || (user_data->button_index > 1)
+#else
+    || (user_data->button_index > 2)
+#endif
+    ) {
         return;
     }
 
@@ -307,6 +313,11 @@ int main(int argc, char **argv)
     acomp_fd_prepare();
     acomp_fd_start();
     acomp_fd_add_callback(FD_CB_EVENT_ENGINE_RLT, fd_event_handler, NULL);
+    const acomp_fd_param_t param = {
+        .key = PARAM_DETECT_OUT_THRES,
+        .value = 0.7f,
+    };
+    acomp_fd_params_set(&param, 1);
 #if CONFIG_FACE_LIVE_DETECT_ENABLE
     const acomp_fd_live_detect_mode_t mode = {
         .enable = true,         // 启用活体检测
