@@ -3,13 +3,13 @@
 *                        The Embedded Experts                        *
 **********************************************************************
 *                                                                    *
-*            (c) 1995 - 2024 SEGGER Microcontroller GmbH             *
+*            (c) 1995 - 2019 SEGGER Microcontroller GmbH             *
 *                                                                    *
 *       www.segger.com     Support: support@segger.com               *
 *                                                                    *
 **********************************************************************
 *                                                                    *
-*       SEGGER SystemView * Real-time application analysis           *
+*       SEGGER RTT * Real Time Transfer for embedded targets         *
 *                                                                    *
 **********************************************************************
 *                                                                    *
@@ -17,7 +17,7 @@
 *                                                                    *
 * SEGGER strongly recommends to not make any changes                 *
 * to or modify the source code of this software in order to stay     *
-* compatible with the SystemView and RTT protocol, and J-Link.       *
+* compatible with the RTT protocol and J-Link.                       *
 *                                                                    *
 * Redistribution and use in source and binary forms, with or         *
 * without modification, are permitted provided that the following    *
@@ -42,18 +42,20 @@
 *                                                                    *
 **********************************************************************
 *                                                                    *
-*       SystemView version: 3.60e                                    *
+*       RTT version: 6.82b                                           *
 *                                                                    *
 **********************************************************************
+
 ---------------------------END-OF-HEADER------------------------------
 File    : SEGGER_RTT_Syscalls_GCC.c
 Purpose : Low-level functions for using printf() via RTT in GCC.
           To use RTT for printf output, include this file in your 
           application.
-Revision: $Rev: 24316 $
+Revision: $Rev: 20159 $
 ----------------------------------------------------------------------
 */
-#if (defined __GNUC__) && !(defined __SES_ARM) && !(defined __CROSSWORKS_ARM) && !(defined __ARMCC_VERSION) && !(defined __CC_ARM)
+// add JLINK_PRINT (_write compile error because of definition in "log_print.c")
+#if (defined __GNUC__) && !(defined __SES_ARM) && !(defined __CROSSWORKS_ARM) && !(defined __ARMCC_VERSION) && !(defined __CC_ARM) && (defined JLINK_PRINT)
 
 #include <reent.h>  // required for _write_r
 #include "SEGGER_RTT.h"
@@ -66,7 +68,7 @@ Revision: $Rev: 24316 $
 **********************************************************************
 */
 //
-// If necessary define the _reent struct
+// If necessary define the _reent struct 
 // to match the one passed by the used standard library.
 //
 struct _reent;
@@ -77,8 +79,8 @@ struct _reent;
 *
 **********************************************************************
 */
-_ssize_t _write  (int file, const void *ptr, size_t len);
-_ssize_t _write_r(struct _reent *r, int file, const void *ptr, size_t len);
+int _write(int file, char *ptr, int len);
+int _segger_write_r(struct _reent *r, int file, const void *ptr, int len);
 
 /*********************************************************************
 *
@@ -97,11 +99,11 @@ _ssize_t _write_r(struct _reent *r, int file, const void *ptr, size_t len);
 *   including stdout.
 *   Write data via RTT.
 */
-// _ssize_t _write(int file, const void *ptr, size_t len) {
-//   (void) file;  /* Not used, avoid warning */
-//   SEGGER_RTT_Write(0, ptr, len);
-//   return len;
-// }
+int _write(int file, char *ptr, int len) {
+  (void) file;  /* Not used, avoid warning */
+  SEGGER_RTT_Write(0, ptr, len);
+  return len;
+}
 
 /*********************************************************************
 *
@@ -113,12 +115,12 @@ _ssize_t _write_r(struct _reent *r, int file, const void *ptr, size_t len);
 *   including stdout.
 *   Write data via RTT.
 */
-// _ssize_t _write_r(struct _reent *r, int file, const void *ptr, size_t len) {
-//   (void) file;  /* Not used, avoid warning */
-//   (void) r;     /* Not used, avoid warning */
-//   SEGGER_RTT_Write(0, ptr, len);
-//   return len;
-// }
+int _segger_write_r(struct _reent *r, int file, const void *ptr, int len) {
+  (void) file;  /* Not used, avoid warning */
+  (void) r;     /* Not used, avoid warning */
+  SEGGER_RTT_Write(0, ptr, len);
+  return len;
+}
 
 #endif
 /****** End Of File *************************************************/

@@ -24,7 +24,6 @@ add_subdirectory(${ARCS_HAL_LIB_PATH}/chip/arcs/btos)
 add_subdirectory(${ARCS_HAL_LIB_PATH}/modules/profiles)
 add_subdirectory(${ARCS_HAL_LIB_PATH}/modules/audio)
 add_subdirectory(${ARCS_HAL_LIB_PATH}/modules/codec)
-add_subdirectory(${ARCS_HAL_LIB_PATH}/modules/segger_rtt)
 
 ##部分依赖组件头文件！！！
 listenai_include_directories(

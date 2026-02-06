@@ -31,6 +31,7 @@ extern "C" {
 #define ELEC_CONTROL_UART_TX_PIN 9
 #define SHELL_RX_PIN 2
 #define LOG_TX_PIN 3
+#define PA_EN_PIN 8
 
 void lisa_adc_pinmux();
 void lisa_capture_pinmux();
