@@ -138,7 +138,7 @@ app_player_pause(player);
 app_player_resume(player);
 
 // 停止（同步）
-app_player_stop_sync(player);
+app_player_stop(player);
 ```
 
 ## 常见问题

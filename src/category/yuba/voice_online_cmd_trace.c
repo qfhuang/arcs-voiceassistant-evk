@@ -17,8 +17,9 @@ static void voice_vad_recv(void *unused, uint32_t msg_id, void *data, uint32_t l
 
 static void voice_online_cmd_recv(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
+    voice_msg_cloud_recognized_command_t *msg_cmd = (voice_msg_cloud_recognized_command_t *)data;
     uint32_t now = xTaskGetTickCount();
-    LOGI("voice online cmd trace, cmd: %s, elapsed time: %d", (char *)data, now - last_vad_recv_time);
+    LOGI("voice online cmd trace, cmd: %s, context id: %s, elapsed time: %d", msg_cmd->command, msg_cmd->context.id, now - last_vad_recv_time);
 }
 
 static int voice_online_cmd_trace_init(void)

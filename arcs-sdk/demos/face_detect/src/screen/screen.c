@@ -15,7 +15,7 @@
 
 #include "lisa_log.h"
 
-#define REAL_TIME_COMPARE_STATUS (0)
+#define REAL_TIME_COMPARE_STATUS (CONFIG_ONLY_FACE_REGISTER)
 #define COMPARE_SCORE_THRESHOLD (1.0f * CONFIG_FACE_COMPARE_SCORE_THRESHOLD / 100)
 
 #define DISPLAY_WIDTH   CONFIG_PANEL_ST7789P3_HEIGHT  
@@ -71,7 +71,10 @@ lv_obj_t *screen_create(void)
 	lv_obj_set_style_text_color(guide, COLOR_RED, LV_PART_MAIN);
 	lv_obj_set_size(guide, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
 	lv_obj_align(guide, LV_ALIGN_BOTTOM_MID, 0, SPAN(-1));
-	lv_label_set_text_static(guide, "K1: REGISTER | K2: RECOGNIZE"
+	lv_label_set_text_static(guide, "K1: REGISTER "
+#if REAL_TIME_COMPARE_STATUS == 0
+        "| K2: RECOGNIZE"
+#endif
 #if defined(CONFIG_FD_ANTI_SPOOFING)
 					" | K3: IR"
 #endif /* CONFIG_FD_ANTI_SPOOFING */

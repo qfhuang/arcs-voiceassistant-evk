@@ -47,28 +47,6 @@ cat_uart_adapter_t *cat_uart_adapter_init(const cat_uart_config_t *config);
 void cat_uart_adapter_deinit(cat_uart_adapter_t *adapter);
 
 /**
- * @brief Get the cAT IO interface for the adapter
- *
- * This function returns a pointer to the cat_io_interface structure
- * that can be used with cat_init().
- *
- * @param adapter Pointer to adapter context
- * @return Pointer to cat_io_interface, or NULL if adapter is invalid
- */
-const struct cat_io_interface *cat_uart_adapter_get_io(cat_uart_adapter_t *adapter);
-
-/**
- * @brief Get the cAT mutex interface for the adapter
- *
- * This function returns a pointer to the cat_mutex_interface structure
- * that can be used with cat_init() to enable thread-safe operation.
- *
- * @param adapter Pointer to adapter context
- * @return Pointer to cat_mutex_interface, or NULL if adapter is invalid
- */
-const struct cat_mutex_interface *cat_uart_adapter_get_mutex(cat_uart_adapter_t *adapter);
-
-/**
  * @brief Process cAT service (should be called periodically)
  *
  * This function reads data from UART and feeds it to the cAT parser.
@@ -81,20 +59,24 @@ const struct cat_mutex_interface *cat_uart_adapter_get_mutex(cat_uart_adapter_t 
 int cat_uart_adapter_process(cat_uart_adapter_t *adapter, struct cat_object *cat);
 
 /**
- * @brief Start the cAT UART processing task
+ * @brief Start the cAT UART processing tasks
  *
- * Creates a background task that automatically calls cat_uart_adapter_process().
+ * Creates background tasks that automatically call cat_uart_adapter_process().
+ * This function also initializes the cAT object with the provided descriptor.
+ * Stack size and priorities for the RX and processing tasks are configured via Kconfig
+ * options: CONFIG_SDK_MODULE_CAT_UART_RX_TASK_STACK_SIZE,
+ * CONFIG_SDK_MODULE_CAT_UART_RX_TASK_PRIORITY,
+ * CONFIG_SDK_MODULE_CAT_UART_PROC_TASK_STACK_SIZE,
+ * CONFIG_SDK_MODULE_CAT_UART_PROC_TASK_PRIORITY.
  *
  * @param adapter Pointer to adapter context
  * @param cat Pointer to cAT object
- * @param stack_size Task stack size in bytes
- * @param priority Task priority
+ * @param desc Pointer to cAT descriptor
  * @return 0 on success, negative error code on failure
  */
-int cat_uart_adapter_start_task(cat_uart_adapter_t *adapter, 
+int cat_uart_adapter_start_service(cat_uart_adapter_t *adapter,
                                  struct cat_object *cat,
-                                 uint32_t stack_size,
-                                 int priority);
+                                 const struct cat_descriptor *desc);
 
 /**
  * @brief Stop the cAT UART processing task
@@ -102,7 +84,7 @@ int cat_uart_adapter_start_task(cat_uart_adapter_t *adapter,
  * @param adapter Pointer to adapter context
  * @return 0 on success, negative error code on failure
  */
-int cat_uart_adapter_stop_task(cat_uart_adapter_t *adapter);
+int cat_uart_adapter_stop_service(cat_uart_adapter_t *adapter);
 
 /**
  * @brief Send unsolicited response

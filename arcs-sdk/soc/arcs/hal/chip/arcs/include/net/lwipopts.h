@@ -324,4 +324,8 @@ static inline uint32_t timeout_from_offered(uint32_t lease, uint32_t min)
  */
 #define LWIP_TCP_RTO_TIME               1000
 
+#if CONFIG_LWIP_HOOK_NETCONN_EXTERNAL_RESOLVE
+#define LWIP_HOOK_NETCONN_EXTERNAL_RESOLVE lwip_custom_dns_resolve
+#endif
+
 #endif /* LWIP_HDR_LWIPOPTS_H__ */

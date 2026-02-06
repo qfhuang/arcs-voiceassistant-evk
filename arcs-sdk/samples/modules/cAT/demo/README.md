@@ -90,7 +90,7 @@ OK
 | `cat_uart_adapter_get_io()` | 获取 IO 接口 |
 | `cat_uart_adapter_get_mutex()` | 获取互斥锁接口 |
 | `cat_init()` | 初始化 AT 命令解析器 |
-| `cat_uart_adapter_start_task()` | 启动后台处理任务 |
+| `cat_uart_adapter_start_service()` | 启动后台处理任务 |
 | `cat_service()` | 处理一次 AT 命令（自动调用） |
 
 ## 关键代码

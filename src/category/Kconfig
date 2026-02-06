@@ -13,6 +13,8 @@ choice APPLICATION_CATEORY
 
 endchoice
 
-rsource "comm/Kconfig"
+orsource "comm/Kconfig"
+orsource "evb/Kconfig"
+orsource "yuba/Kconfig"
 
 endmenu

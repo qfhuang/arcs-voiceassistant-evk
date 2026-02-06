@@ -275,6 +275,12 @@ int arcs_audio_play_config(lisa_audio_play_priv_t *priv, const lisa_audio_play_c
         return LISA_DEVICE_ERR_INVALID;
     }
 
+    /* 播放启动后不允许重新配置 */
+    if (priv->state != PLAY_STATE_IDLE) {
+        LOGE("Cannot reconfigure play after start");
+        return LISA_DEVICE_ERR_INVALID;
+    }
+
     memcpy(&priv->config, config, sizeof(lisa_audio_play_config_t));
 
 #ifdef CONFIG_LISA_AUDIO_PLAY_PA_ENABLE

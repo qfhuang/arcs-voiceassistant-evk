@@ -25,6 +25,8 @@
 
       ./prepare_listenai_tools.sh
 
+   解压后开发工具包目录为：``listenai-dev-tools/listenai-tools/``。
+
 2. **下载工具链**
 
    运行脚本下载工具链：
@@ -33,20 +35,25 @@
 
       ./prepare_toolchain.sh
 
+   解压后工具链目录为：``listenai-dev-tools/gcc/``。
+
 3. **设置环境变量**
 
    .. code-block:: shell
 
       # 设置工具链路径
-      export NUCLEI_TOOLCHAIN_PATH=/path/to/toolchain
-      
+      export NUCLEI_TOOLCHAIN_PATH=/path/to/listenai-dev-tools/gcc
+
       # 设置 ListenAI 工具包路径
-      export LISTENAI_TOOLS_PATH=/path/to/listenai-tools
+      export LISTENAI_TOOLS_PATH=/path/to/listenai-dev-tools/listenai-tools
+
+   .. warning::
+      **必须使用绝对路径！** 环境变量的路径必须是绝对路径（如 ``/home/user/toolchain``），不能使用相对路径（如 ``./toolchain`` 或 ``../toolchain``），否则会导致编译失败。
 
    其中：
-   
-   - ``NUCLEI_TOOLCHAIN_PATH`` 指向解压后的工具链路径
-   - ``LISTENAI_TOOLS_PATH`` 指向解压后的 ListenAI 工具包路径
+
+   - ``NUCLEI_TOOLCHAIN_PATH`` 指向解压后的工具链路径（绝对路径）
+   - ``LISTENAI_TOOLS_PATH`` 指向解压后的 ListenAI 工具包路径（绝对路径）
 
 手动搭建
 --------
@@ -68,15 +75,18 @@
    .. code-block:: shell
 
       # 设置工具链路径
-      export NUCLEI_TOOLCHAIN_PATH=/path/to/toolchain
-      
+      export NUCLEI_TOOLCHAIN_PATH=/path/to/listenai-dev-tools/gcc
+
       # 设置 ListenAI 工具包路径
-      export LISTENAI_TOOLS_PATH=/path/to/listenai-tools
+      export LISTENAI_TOOLS_PATH=/path/to/listenai-dev-tools/listenai-tools
+
+   .. warning::
+      **必须使用绝对路径！** 环境变量的路径必须是绝对路径（如 ``/home/user/toolchain``），不能使用相对路径（如 ``./toolchain`` 或 ``../toolchain``），否则会导致编译失败。
 
    其中：
-   
-   - ``NUCLEI_TOOLCHAIN_PATH`` 指向解压后的工具链路径
-   - ``LISTENAI_TOOLS_PATH`` 指向解压后的 ListenAI 工具包路径
+
+   - ``NUCLEI_TOOLCHAIN_PATH`` 指向解压后的工具链路径（绝对路径）
+   - ``LISTENAI_TOOLS_PATH`` 指向解压后的 ListenAI 工具包路径（绝对路径）
 
 .. _quick_start:
 

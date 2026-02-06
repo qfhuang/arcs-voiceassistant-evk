@@ -350,7 +350,12 @@ static int arcs_gpio_configure_irq(lisa_device_t *dev, uint32_t pin, lisa_gpio_i
 
     GPIO_Control(priv->hal_handler, control, pin_mask);
 
-    GPIO_SetCallback(priv->hal_handler, pin_mask, gpio_hal_irq_callback, (void *)priv);
+    /* 注意：不需要调用 GPIO_SetCallback，因为在 GPIO_Initialize 时
+     * 已经注册了全局回调 gpio_hal_irq_callback，HAL 层会同时触发
+     * 全局回调和引脚级回调，导致中断被处理两次。
+     * 我们只使用全局回调机制，在 gpio_hal_irq_callback 中统一分发。
+     */
+    // GPIO_SetCallback(priv->hal_handler, pin_mask, gpio_hal_irq_callback, (void *)priv);
 
     DEVICE_UNLOCK(priv);
     return LISA_DEVICE_OK;

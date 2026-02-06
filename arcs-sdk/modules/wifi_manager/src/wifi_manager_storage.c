@@ -333,19 +333,16 @@ int wifi_storage_init(wifi_storage_ctx_t *ctx, wifi_storage_ops_t *ops, void *mu
     ctx->mutex = mutex;
     wifi_storage_cache_init_ctx(ctx);
 
-    /* Load from KV first */
+    /* Migrate legacy data if it exists, even when KV already has entries */
+    if (wifi_storage_migrate_load_list(ctx, NULL, NULL) == 0) {
+        LOGI("Migrated from legacy blob to KV, remove old data");
+        wifi_storage_migrate_delete_legacy();
+    }
+
+    /* Load from KV */
     wifi_storage_item_t *list = NULL;
     uint32_t count = 0;
     int ret = wifi_storage_kv_load_list(ctx, &list, &count);
-
-    /* If KV not found, try migrate from legacy blob */
-    if (ret == -ENOENT) {
-        if (wifi_storage_migrate_load_list(ctx, NULL, NULL) == 0) {
-            LOGI("Migrated from legacy blob to KV, remove old data");
-            wifi_storage_migrate_delete_legacy();
-        }
-        ret = wifi_storage_kv_load_list(ctx, &list, &count);
-    }
     if (ret == 0) {
         wifi_storage_cache_set(ctx, list, count);
         WIFI_STORAGE_MUTEX_LOCK(ctx);

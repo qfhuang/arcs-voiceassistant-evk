@@ -67,7 +67,7 @@
 | `app_player_play()` | 播放指定 URL 的音频 |
 | `app_player_pause()` | 暂停播放 |
 | `app_player_resume()` | 恢复播放 |
-| `app_player_stop_sync()` | 同步停止播放（等待停止完成）|
+| `app_player_stop()` | 停止播放（同步接口，等待停止完成）|
 | `app_player_destroy()` | 销毁播放器实例 |
 
 ## 关键代码
@@ -139,7 +139,7 @@ app_player_pause(player);
 app_player_resume(player);
 
 /* 同步停止（等待停止完成）*/
-app_player_stop_sync(player);
+app_player_stop(player);
 ```
 
 ### 事件回调

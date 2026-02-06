@@ -28,7 +28,7 @@
 #define TAG "platform"
 #include "lisa_log.h"
 
-#if CONFIG_4G_MODULE
+#if CONFIG_LISA_MODEM
 #include "ml307_modem.h"
 #endif
 
@@ -141,6 +141,7 @@ static player_config_t s_player_configs[] = {
 
 static int voice_platform_init(void)
 {
+    LISA_LOGI(TAG,"Solution build time: %s %s", __DATE__, __TIME__);
     struct ipc_master_cb_tag ipc_cb = {
         .wifi_tx_data_cfm   = NULL,
         .wifi_rx_data       = NULL,
@@ -207,16 +208,23 @@ static int voice_platform_init(void)
         }
     }
     arcs_nvs_init();
+    #if CONFIG_SAL_USING_POSIX
+     /* Initialize network device subsystem */
+    netdev_init();
 
-    #if CONFIG_4G_MODULE
-    lisa_4g_module_init(AT_4G_UART_DEVICE);
+    /* Initialize Socket Abstraction Layer */
+    sal_init();
+    #endif
+    
+    #if CONFIG_LISA_MODEM
+    lisa_modem_module_init(AT_4G_UART_DEVICE);
     #endif
 
     // Wifi预初始化
     ls_wifi_init(NULL);
     ls_wifi_pre_init(NULL);
     LISA_LOGI(TAG, "BLE init start\n");
-    ls_ble_init();
+    lisa_bluetooth_init();
     LISA_LOGI(TAG, "BLE init end\n");
 
 #if CONFIG_ACOMP

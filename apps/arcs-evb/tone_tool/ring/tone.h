@@ -14,5 +14,6 @@ TONE_ID_8 = 8,// 008_enter_config_net_mode.mp3
 TONE_ID_9 = 9,// 009_exit_config_net_mode.mp3
 TONE_ID_10 = 10,// 010_config_net_success.mp3
 TONE_ID_11 = 11,// 011_reset_factory.mp3
+TONE_ID_12 = 12,// 012_haode.mp3
 };
 #endif

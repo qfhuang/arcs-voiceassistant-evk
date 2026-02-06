@@ -1,0 +1,14 @@
+# Single Mic Board Configuration
+#
+# Copyright (c) 2025, LISTENAI
+# SPDX-License-Identifier: Apache-2.0
+#
+
+if BOARD_SINGLE_MIC
+
+# Memory Configuration
+config PSRAM_HEAP_SIZE
+    hex
+    default 0x400000
+
+endif # BOARD_SINGLE_MIC

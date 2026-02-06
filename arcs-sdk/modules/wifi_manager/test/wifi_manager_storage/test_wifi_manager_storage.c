@@ -219,6 +219,8 @@ void test_wifi_storage_kv_preferred_over_blob(void)
 
     wifi_storage_item_legacy_v1_t legacy_items[1] = {0};
     strcpy(legacy_items[0].ap_info.ssid, "LegacySSID");
+    strcpy(legacy_items[0].ap_info.bssid, "11:22:33:44:55:66");
+    legacy_items[0].ap_info.channel = 8;
     legacy_items[0].enable = 1;
     TEST_ASSERT_EQUAL(0, lisa_kv_set_int(WIFI_STORAGE_BLOB_COUNT_KEY, 1));
     TEST_ASSERT_EQUAL(0, lisa_kv_set_blob(WIFI_STORAGE_BLOB_LIST_KEY,
@@ -226,7 +228,8 @@ void test_wifi_storage_kv_preferred_over_blob(void)
                                          sizeof(legacy_items)));
 
     lisa_kv_get_blob_fake.call_count = 0;
-    wifi_storage_cache_drop(&s_ctx);
+    wifi_storage_deinit(&s_ctx);
+    init_storage();
 
     wifi_mgr_sta_config_t *matched_list = NULL;
     int count = wifi_storage_search_ap(&s_ctx, &matched_list, SEARCH_ALL, NULL);
@@ -234,9 +237,15 @@ void test_wifi_storage_kv_preferred_over_blob(void)
     TEST_ASSERT_EQUAL(1, count);
     TEST_ASSERT_NOT_NULL(matched_list);
     TEST_ASSERT_EQUAL_STRING("KVSSID", matched_list[0].ssid);
-    TEST_ASSERT_EQUAL(0, lisa_kv_get_blob_fake.call_count);
+    TEST_ASSERT_EQUAL_STRING("11:22:33:44:55:66", matched_list[0].bssid);
+    TEST_ASSERT_EQUAL(3, matched_list[0].channel);
+    TEST_ASSERT_TRUE(lisa_kv_get_blob_fake.call_count > 0);
 
     test_free(matched_list);
+
+    /* Legacy data should be removed after migration attempt */
+    int blob_count = 0;
+    TEST_ASSERT_NOT_EQUAL(0, lisa_kv_get_int(WIFI_STORAGE_BLOB_COUNT_KEY, &blob_count));
 }
 
 void test_wifi_storage_save_ap_ssid_only_should_update_when_ssid_exists(void)
@@ -396,36 +405,71 @@ void test_wifi_storage_init_should_migrate_blob_on_first_init(void)
     TEST_ASSERT_NOT_EQUAL(0, lisa_kv_get_blob(WIFI_STORAGE_BLOB_LIST_KEY, &blob, &blob_len));
 }
 
-void test_wifi_storage_init_with_existing_kv_should_not_touch_legacy(void)
+void test_wifi_storage_init_should_merge_legacy_even_if_kv_exists(void)
 {
     wifi_storage_deinit(&s_ctx);
     mock_lisa_kv_reset();
     wifi_storage_cache_drop(&s_ctx);
 
     /* Setup existing KV data */
-    set_kv_item(0, "KVSSID", "11:22:33:44:55:66");
-    set_kv_count(1);
+    set_kv_item(0, "KVSSID", "");
+    set_kv_item(1, "BSSIDPreferred", "11:22:33:44:55:66");
+    TEST_ASSERT_EQUAL(0, lisa_kv_set_int("wifi-kv-item-0-channel", 5));
+    TEST_ASSERT_EQUAL(0, lisa_kv_set_int("wifi-kv-item-1-channel", 9));
+    set_kv_count(2);
 
-    /* Setup legacy data that should be ignored */
-    wifi_storage_item_legacy_v1_t legacy_items[1] = {0};
-    strcpy(legacy_items[0].ap_info.ssid, "LegacySSID");
+    /* Setup legacy data with duplicates and a new item */
+    wifi_storage_item_legacy_v1_t legacy_items[3] = {0};
+    strcpy(legacy_items[0].ap_info.ssid, "KVSSID"); /* duplicate by SSID */
     legacy_items[0].enable = 1;
-    TEST_ASSERT_EQUAL(0, lisa_kv_set_int(WIFI_STORAGE_BLOB_COUNT_KEY, 1));
+
+    strcpy(legacy_items[1].ap_info.ssid, "OtherName"); /* duplicate by BSSID */
+    strcpy(legacy_items[1].ap_info.bssid, "11:22:33:44:55:66");
+    legacy_items[1].enable = 1;
+
+    strcpy(legacy_items[2].ap_info.ssid, "LegacyNew"); /* new item */
+    strcpy(legacy_items[2].ap_info.bssid, "aa:bb:cc:dd:ee:ff");
+    legacy_items[2].ap_info.channel = 13;
+    legacy_items[2].enable = 1;
+
+    TEST_ASSERT_EQUAL(0, lisa_kv_set_int(WIFI_STORAGE_BLOB_COUNT_KEY, 3));
     TEST_ASSERT_EQUAL(0, lisa_kv_set_blob(WIFI_STORAGE_BLOB_LIST_KEY,
                                           (uint8_t *)legacy_items,
                                           sizeof(legacy_items)));
 
     init_storage();
 
-    /* Should load from KV, not legacy */
-    TEST_ASSERT_TRUE(s_ctx.cache.loaded);
-    TEST_ASSERT_EQUAL(1u, s_ctx.cache.count);
-    TEST_ASSERT_EQUAL_STRING("KVSSID", s_ctx.cache.list[0].ap_info.ssid);
+    wifi_mgr_sta_config_t *list = NULL;
+    int count = wifi_storage_search_ap(&s_ctx, &list, SEARCH_ALL, NULL);
+    TEST_ASSERT_EQUAL(3, count);
+    bool found_kv_ssid = false;
+    bool found_kv_bssid = false;
+    bool found_new = false;
+    for (int i = 0; i < count; i++) {
+        if (strcmp(list[i].ssid, "KVSSID") == 0) {
+            found_kv_ssid = true;
+            TEST_ASSERT_EQUAL_STRING("", list[i].bssid);
+            TEST_ASSERT_EQUAL(5, list[i].channel);
+        }
+        if (strcmp(list[i].bssid, "11:22:33:44:55:66") == 0) {
+            found_kv_bssid = true;
+            TEST_ASSERT_EQUAL_STRING("BSSIDPreferred", list[i].ssid);
+            TEST_ASSERT_EQUAL(9, list[i].channel);
+        }
+        if (strcmp(list[i].ssid, "LegacyNew") == 0) {
+            found_new = true;
+            TEST_ASSERT_EQUAL_STRING("aa:bb:cc:dd:ee:ff", list[i].bssid);
+            TEST_ASSERT_EQUAL(13, list[i].channel);
+        }
+    }
+    TEST_ASSERT_TRUE(found_kv_ssid);
+    TEST_ASSERT_TRUE(found_kv_bssid);
+    TEST_ASSERT_TRUE(found_new);
+    test_free(list);
 
-    /* Legacy data should still exist (not deleted because migration didn't run) */
+    /* Legacy data should be deleted after migration */
     int blob_count = 0;
-    TEST_ASSERT_EQUAL(0, lisa_kv_get_int(WIFI_STORAGE_BLOB_COUNT_KEY, &blob_count));
-    TEST_ASSERT_EQUAL(1, blob_count);
+    TEST_ASSERT_NOT_EQUAL(0, lisa_kv_get_int(WIFI_STORAGE_BLOB_COUNT_KEY, &blob_count));
 }
 
 static void set_kv_item(int index, const char *ssid, const char *bssid)
@@ -587,7 +631,7 @@ int main(void)
     RUN_TEST(test_wifi_storage_migrate_kv_save_fail_should_free_list);
     RUN_TEST(test_wifi_storage_init_should_load_cache_once);
     RUN_TEST(test_wifi_storage_init_should_migrate_blob_on_first_init);
-    RUN_TEST(test_wifi_storage_init_with_existing_kv_should_not_touch_legacy);
+    RUN_TEST(test_wifi_storage_init_should_merge_legacy_even_if_kv_exists);
     RUN_TEST(test_wifi_storage_delete_match_ssid_and_bssid);
     RUN_TEST(test_wifi_storage_delete_match_ssid_only_should_remove_all_ssid);
     RUN_TEST(test_wifi_storage_delete_match_bssid_only_should_remove_one);

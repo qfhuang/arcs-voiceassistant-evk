@@ -18,6 +18,7 @@ menuconfig APP_PLAYER
     select LISA_HTTP
     select LWIP
     select SYSLOG_PRINTK_REDIRECT
+    select SDK_MODULE_LISA_PLAYER
     help
       Enable the APP Player component.
 
