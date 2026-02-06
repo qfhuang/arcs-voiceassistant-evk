@@ -28,6 +28,7 @@ add_subdirectory(wifi)
 add_subdirectory(workqueue)
 add_subdirectory(romfs)
 add_subdirectory(inih)
+add_subdirectory(vendor_storage)
 # add_subdirectory(power)
 # add_subdirectory(sdemmc)
 

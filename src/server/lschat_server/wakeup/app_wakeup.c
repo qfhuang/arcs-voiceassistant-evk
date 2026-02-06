@@ -118,8 +118,13 @@ static int app_algo_keyword_and_kid_extract(const uint8_t *const in, uint8_t *ou
 						cJSON *key_json = cJSON_GetObjectItem(rlt0_json, "keyword");
 						cJSON *kid_json = cJSON_GetObjectItem(rlt0_json, "iresid");
 						cJSON *threshlod_json = cJSON_GetObjectItem(rlt0_json, "ncm");
-						if (key_json && threshlod_json) {
-							char *proc_keyword = __remove_digits_and_special(key_json->valuestring);
+                        cJSON *intent_json = cJSON_GetObjectItem(rlt0_json, "intent");
+                        /*兼容旧的版本协议*/
+                        if(intent_json == NULL){
+                            intent_json = cJSON_GetObjectItem(rlt0_json, "intentStr");
+                        }
+						if (key_json && threshlod_json && intent_json) {
+							char *proc_keyword = __remove_digits_and_special(intent_json->valuestring);
 							if (proc_keyword) {
 								ret = 0;
 								const int kw_len = strlen(proc_keyword);
@@ -392,7 +397,7 @@ static int audio_init(void)
     }
     /* 设置相位补偿 */
     lisa_audio_phase_compensation_t phase_comp = {
-        .record_skip_samples = 10,
+        .record_skip_samples = 0,
         .echo_skip_samples = 0,
     };
 
@@ -631,8 +636,17 @@ int app_wakeup_init(struct wakeup_algo_resources *algo_res)
 }
 
 int app_wakeup_sensitivity_level_set(app_wakeup_sensitivity_level_e level){
+
+    static const int level_remap[] = {
+        [APP_WAKEUP_SENSITIVITY_LEVEL_0] = ACOMP_WAKEUP_THRESHOLD_LEVEL_1,
+        [APP_WAKEUP_SENSITIVITY_LEVEL_1] = ACOMP_WAKEUP_THRESHOLD_LEVEL_2,
+        [APP_WAKEUP_SENSITIVITY_LEVEL_2] = ACOMP_WAKEUP_THRESHOLD_LEVEL_3,
+        [APP_WAKEUP_SENSITIVITY_LEVEL_3] = ACOMP_WAKEUP_THRESHOLD_LEVEL_4,
+        [APP_WAKEUP_SENSITIVITY_LEVEL_4] = ACOMP_WAKEUP_THRESHOLD_LEVEL_5,
+    };
     
     s_sensitivity_level = level;
+    acomp_wakeup_set_threshold(level_remap[level]);
     LISA_LOGI(TAG,"app_wakeup_sensitivity_level_set %d",level);
 }
 

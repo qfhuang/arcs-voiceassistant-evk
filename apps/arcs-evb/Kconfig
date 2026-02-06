@@ -1,3 +1,6 @@
+# Board variant configuration (must be loaded BEFORE SDK to set defaults)
+orsource "boards/Kconfig"
+
 osource "$ARCS_BASE/Kconfig"
 
 menu "Voice Application"

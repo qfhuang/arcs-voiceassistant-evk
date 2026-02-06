@@ -1,0 +1,23 @@
+menu "HTTPDNS"
+
+config HTTPDNS
+    bool "Enable HTTPDNS support"
+    default n
+    help
+      Enable HTTP-based DNS resolution to bypass DNS pollution.
+
+choice HTTPDNS_PROVIDER
+    prompt "HTTPDNS Provider"
+    default HTTPDNS_USE_ALIYUN
+    depends on HTTPDNS
+
+config HTTPDNS_USE_ALIYUN
+    bool "Aliyun HTTPDNS"
+    help
+      Use Aliyun HTTPDNS service.
+
+endchoice
+
+orsource "kconfig.httpdns.aliyun"
+
+endmenu

@@ -61,22 +61,27 @@ static int _wifi_event_wrap(void *arg, event_module_t event_module, int event_id
         break;
     case EVENT_WIFI_DISCONNECT:
     case EVENT_WIFI_STA_CONNECT_FAIL:
+        conn_fail_evt = (event_connect_fail_param_t *)event_data;
+        if (conn_fail_evt == NULL) {
+            fail_info.error_code = -1;
+            fail_info.status_code = -1;
+            fail_info.reason_code = -1;
+        } else {
+            fail_info.error_code = conn_fail_evt->erro_code;
+            fail_info.status_code = conn_fail_evt->status_code;
+            fail_info.reason_code = conn_fail_evt->reason_code;
+        }
         if (s_sta_connected) {
             s_sta_connected = false;
-            dispatch_callbacks(WIFI_MGR_WIFI_EVT_STA_DISCONNECTED, &s_connected_config, sizeof(s_connected_config));
+            wifi_mgr_disconnect_event_info_t disconnect_info = {0};
+            memcpy(&disconnect_info.sta_config, &s_connected_config, sizeof(disconnect_info.sta_config));
+            memcpy(&disconnect_info.fail_info, &fail_info, sizeof(disconnect_info.fail_info));
+            LOGI("wifi disconnected, error_code:%d, status_code:%d, reason_code:%d",
+                 fail_info.error_code, fail_info.status_code, fail_info.reason_code);
+            dispatch_callbacks(WIFI_MGR_WIFI_EVT_STA_DISCONNECTED, &disconnect_info, sizeof(disconnect_info));
         } else {
-            conn_fail_evt = (event_connect_fail_param_t *)event_data;
-            if (conn_fail_evt == NULL) {
-                fail_info.error_code = -1;
-                fail_info.status_code = -1;
-                fail_info.reason_code = -1;
-            } else {
-                LISA_LOGI(TAG, "[%s %d], err:%d, status:%d, reason:%d",__FUNCTION__,__LINE__,
-                         conn_fail_evt->erro_code, conn_fail_evt->status_code, conn_fail_evt->reason_code);
-                fail_info.error_code = conn_fail_evt->erro_code;
-                fail_info.status_code = conn_fail_evt->status_code;
-                fail_info.reason_code = conn_fail_evt->reason_code;
-            }
+            LISA_LOGI(TAG, "[%s %d], err:%d, status:%d, reason:%d",__FUNCTION__,__LINE__,
+                     fail_info.error_code, fail_info.status_code, fail_info.reason_code);
             dispatch_callbacks(WIFI_MGR_WIFI_EVT_STA_CONNECTION_FAILED, &fail_info, sizeof(fail_info));
             xEventGroupSetBits(wifi_events, GROUP_EVENTS_WIFI_STA_CONNECT_FAILED);
         }

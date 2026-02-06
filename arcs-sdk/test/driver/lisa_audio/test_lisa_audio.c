@@ -23,6 +23,7 @@
 #define AUDIO_DEVICE_NAME        "audio0"
 
 #define SAMPLE_RATE              LISA_AUDIO_RATE_16K
+#define SAMPLE_RATE_8K           LISA_AUDIO_RATE_8K
 #define SAMPLE_CHANNEL           LISA_AUDIO_CH_LEFT
 #define SAMPLE_BITS              LISA_AUDIO_BIT_16
 
@@ -123,6 +124,25 @@ static int audio_configure_play(void)
     return lisa_audio_play_config(g_audio_dev, &config);
 }
 
+/* 8K 采样率配置辅助函数 */
+static int audio_configure_record_8k(void)
+{
+    lisa_audio_record_config_t config = {
+        .format = {
+            .sample_rate = SAMPLE_RATE_8K,
+            .channels = SAMPLE_CHANNEL,
+            .sample_bits = SAMPLE_BITS,
+        },
+        .gain = {
+            .analog_gain = 16,
+            .digital_gain = 0,
+        },
+        .enable_hpf = true,
+        .differential_input = true,
+    };
+    return lisa_audio_record_config(g_audio_dev, &config);
+}
+
 void setUp(void)
 {
     g_record_events = 0;
@@ -135,6 +155,16 @@ void setUp(void)
 
 void tearDown(void)
 {
+    /* 清理播放状态，防止测试间状态污染 */
+    (void)lisa_audio_play_stop(g_audio_dev);
+    (void)lisa_audio_play_flush(g_audio_dev);
+
+    /* 重置事件计数 */
+    g_record_events = 0;
+    g_echo_events = 0;
+    g_record_only_events = 0;
+    g_echo_only_events = 0;
+    g_paired_events = 0;
 }
 
 void test_audio_get_device(void)
@@ -228,6 +258,65 @@ void test_audio_unregister_callback(void)
     TEST_ASSERT_NOT_NULL(g_audio_dev);
     int ret = lisa_audio_unregister_callback(g_audio_dev, audio_test_callback);
     TEST_ASSERT_EQUAL_INT_MESSAGE(LISA_DEVICE_OK, ret, "unregister callback failed");
+}
+
+/**
+ * @brief 测试 8K 采样率录音
+ *
+ * 验证：8K 采样率应该能正常配置和启动录音
+ * 8K 采样率需要使用 OSR_500 (SR * OSR = 4M)
+ */
+void test_audio_record_8k_sample_rate(void)
+{
+    TEST_ASSERT_NOT_NULL(g_audio_dev);
+
+    /* 配置 8K 采样率录音 */
+    TEST_ASSERT_EQUAL_INT(LISA_DEVICE_OK, audio_configure_record_8k());
+
+    /* 启动录音 */
+    TEST_ASSERT_EQUAL_INT(LISA_DEVICE_OK, lisa_audio_record_start(g_audio_dev));
+    vTaskDelay(pdMS_TO_TICKS(100));
+
+    /* 停止录音 */
+    TEST_ASSERT_EQUAL_INT(LISA_DEVICE_OK, lisa_audio_record_stop(g_audio_dev));
+
+    /* 验证：应该有录音数据 */
+    TEST_ASSERT_TRUE_MESSAGE(g_record_events > 0, "8K record callback not triggered");
+}
+
+/**
+ * @brief 测试播放启动后不能重新配置
+ *
+ * 验证：lisa_audio_play_start() 之后调用 lisa_audio_play_config() 应该返回错误
+ */
+void test_audio_play_config_after_start_should_fail(void)
+{
+    TEST_ASSERT_NOT_NULL(g_audio_dev);
+
+    /* 配置播放 */
+    lisa_audio_play_config_t config = {
+        .format = {
+            .sample_rate = SAMPLE_RATE,
+            .channels = LISA_AUDIO_CH_LEFT,
+            .sample_bits = SAMPLE_BITS,
+        },
+        .gain = {
+            .analog_gain = 0,
+            .digital_gain = -12,
+        },
+        .buffer_count = 8,
+        .buffer_samples = 256,
+    };
+    TEST_ASSERT_EQUAL_INT(LISA_DEVICE_OK, lisa_audio_play_config(g_audio_dev, &config));
+
+    /* 启动播放 */
+    TEST_ASSERT_EQUAL_INT(LISA_DEVICE_OK, lisa_audio_play_start(g_audio_dev));
+
+    /* 启动后再次配置应该返回错误 */
+    TEST_ASSERT_EQUAL_INT(LISA_DEVICE_ERR_INVALID, lisa_audio_play_config(g_audio_dev, &config));
+
+    /* 停止播放 */
+    TEST_ASSERT_EQUAL_INT(LISA_DEVICE_OK, lisa_audio_play_stop(g_audio_dev));
 }
 
 /* ===== 智能分发功能测试 ===== */
@@ -395,7 +484,11 @@ int main(void)
     RUN_TEST(test_audio_play_reconfig, __LINE__);
     RUN_TEST(test_audio_phase_compensation, __LINE__);
     RUN_TEST(test_audio_invalid_parameters, __LINE__);
-    
+
+    /* 8K 采样率测试 */
+    RUN_TEST(test_audio_record_8k_sample_rate, __LINE__);
+    RUN_TEST(test_audio_play_config_after_start_should_fail, __LINE__);
+
     /* 智能分发功能测试 */
     RUN_TEST(test_audio_dispatch_record_only, __LINE__);
     RUN_TEST(test_audio_dispatch_play_only, __LINE__);

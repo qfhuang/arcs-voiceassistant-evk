@@ -181,30 +181,6 @@ static void _set_channel_focus(listen_audiomgr_t *handle, int id, focus_state_e 
     }
 }
 
-static void dump_focus_channel_info(const char *info, focus_channel_t *f)
-{
-    const int buf_len = 128;
-    if (!f) {
-        LOGI("focus info: %s, focus is null", info);
-        return;
-    }
-
-    char *cap_list_str = lisa_mem_alloc(buf_len);
-    if (cap_list_str) {
-        int i;
-        int l;
-        for (i = 0, l = 0; i < f->capture_count; i++) {
-            l += snprintf(cap_list_str + l, buf_len - l, "%d, ", f->capture_ids[i]);
-        }
-    }
-
-    LOGI("focus info: %s, name: %s, prio: %d, state: %d, cap list: %s", info, f->name, f->priority, f->state,
-         cap_list_str ? cap_list_str : "null");
-    if (cap_list_str) {
-        lisa_mem_free(cap_list_str);
-    }
-}
-
 void listen_audiomgr_acquire_channel(listen_audiomgr_t *handle, int id)
 {
     if (handle == NULL) {
@@ -225,22 +201,16 @@ void listen_audiomgr_acquire_channel(listen_audiomgr_t *handle, int id)
     focus_channel_t *background = (handle->background_id >= 0) ?
                                   _get_channel_by_id(handle, handle->background_id) : NULL;
 
-    dump_focus_channel_info("requester", requester);
-    dump_focus_channel_info("foreground", foreground);
-    dump_focus_channel_info("background", background);
-
     if (foreground != NULL) {
         // 存在前景通道
         if (_can_capture(requester, foreground)) {
             // 请求者可以抢占当前前景，设置当前前景为NONE，再重新请求
             _set_channel_focus(handle, foreground->id, FOCUS_NONE, id);
             listen_audiomgr_acquire_channel(handle, id);
-            LOGI("focus acquire, foreground exist, cap list");
         } else if (requester->priority == foreground->priority) {
             // 优先级相同，设置当前前景为NONE，请求者变为前景
             _set_channel_focus(handle, foreground->id, FOCUS_NONE, id);
             _set_channel_focus(handle, id, FOREGROUND, id);
-            LOGI("focus acquire, foreground exist, equal prio");
         } else if (requester->priority < foreground->priority) {
             // 请求者优先级更高（数值小），当前前景变为背景，请求者变为前景
             if (background != NULL) {
@@ -248,7 +218,6 @@ void listen_audiomgr_acquire_channel(listen_audiomgr_t *handle, int id)
             }
             _set_channel_focus(handle, foreground->id, BACKGROUND, id);
             _set_channel_focus(handle, id, FOREGROUND, id);
-            LOGI("focus acquire, foreground exist, high prio");
         } else {
             // 请求者优先级更低，请求者只能变为背景
             if (background == NULL) {
@@ -257,14 +226,12 @@ void listen_audiomgr_acquire_channel(listen_audiomgr_t *handle, int id)
                 _set_channel_focus(handle, background->id, FOCUS_NONE, id);
                 _set_channel_focus(handle, id, BACKGROUND, id);
             }
-            LOGI("focus acquire, set to background");
         }
     } else if (background != NULL) {
         // 无前景但有背景
         if (requester->priority < background->priority) {
             // 请求者优先级更高，直接变为前景
             _set_channel_focus(handle, id, FOREGROUND, id);
-            LOGI("focus acquired, foreground nost exist, high prio");
         } else if (requester->priority == background->priority) {
             // 优先级相同
             if (background->id == id) {
@@ -275,17 +242,14 @@ void listen_audiomgr_acquire_channel(listen_audiomgr_t *handle, int id)
                 _set_channel_focus(handle, background->id, FOCUS_NONE, id);
                 _set_channel_focus(handle, id, FOREGROUND, id);
             }
-            LOGI("focus acquired, foreground nost exist, equal prio");
         } else {
             // 请求者优先级更低，背景升前景，请求者变背景
             _set_channel_focus(handle, background->id, FOREGROUND, id);
             _set_channel_focus(handle, id, BACKGROUND, id);
-            LOGI("focus acquire, foreground nost exist, set to background");
         }
     } else {
         // 无前景也无背景，直接变为前景
         _set_channel_focus(handle, id, FOREGROUND, id);
-        LOGI("focus acquired, no foreground, no background");
     }
 }
 

@@ -19,6 +19,8 @@
 #define LOG_TAG "cat_uart"
 #include "lisa_log.h"
 
+#define RINGBUF_SIZE 512
+
 /* Adapter context structure */
 struct cat_uart_adapter {
     lisa_device_t *uart_dev;
@@ -29,15 +31,54 @@ struct cat_uart_adapter {
     struct cat_mutex_interface mutex_interface;
 
     /* Task control */
-    TaskHandle_t task_handle;
+    TaskHandle_t rx_task_handle;
+    TaskHandle_t process_task_handle;
     SemaphoreHandle_t mutex;
+    SemaphoreHandle_t data_sem;
     volatile bool task_running;
+
+    /* Ring buffer */
+    uint8_t *ringbuf;
+    uint16_t ringbuf_size;
+    volatile uint16_t ringbuf_head;
+    volatile uint16_t ringbuf_tail;
 
     struct cat_object *cat_obj;
 };
 
 /* Static adapter instance (for simple single-instance use) */
 static struct cat_uart_adapter *s_adapter = NULL;
+
+/* Ring buffer helper functions */
+static inline bool ringbuf_is_empty(struct cat_uart_adapter *adapter)
+{
+    return adapter->ringbuf_head == adapter->ringbuf_tail;
+}
+
+static inline bool ringbuf_is_full(struct cat_uart_adapter *adapter)
+{
+    return ((adapter->ringbuf_head + 1) % adapter->ringbuf_size) == adapter->ringbuf_tail;
+}
+
+static bool ringbuf_put(struct cat_uart_adapter *adapter, uint8_t data)
+{
+    if (ringbuf_is_full(adapter)) {
+        return false;
+    }
+    adapter->ringbuf[adapter->ringbuf_head] = data;
+    adapter->ringbuf_head = (adapter->ringbuf_head + 1) % adapter->ringbuf_size;
+    return true;
+}
+
+static bool ringbuf_get(struct cat_uart_adapter *adapter, uint8_t *data)
+{
+    if (ringbuf_is_empty(adapter)) {
+        return false;
+    }
+    *data = adapter->ringbuf[adapter->ringbuf_tail];
+    adapter->ringbuf_tail = (adapter->ringbuf_tail + 1) % adapter->ringbuf_size;
+    return true;
+}
 
 /* cAT mutex interface implementations */
 static int cat_mutex_lock(void)
@@ -72,13 +113,12 @@ static int cat_io_write(char ch)
 /* cAT IO interface read implementation */
 static int cat_io_read(char *ch)
 {
-    if (!s_adapter || !s_adapter->uart_dev || !ch) {
+    if (!s_adapter || !ch) {
         return 0;
     }
 
     uint8_t data;
-    /* Use poll_in directly - non-blocking */
-    if (lisa_uart_poll_in(s_adapter->uart_dev, &data) == LISA_DEVICE_OK) {
+    if (ringbuf_get(s_adapter, &data)) {
         *ch = (char)data;
         return 1;
     }
@@ -156,7 +196,34 @@ cat_uart_adapter_t *cat_uart_adapter_init(const cat_uart_config_t *config)
         return NULL;
     }
 
-    adapter->task_handle = NULL;
+    /* Create binary semaphore for data notification */
+    adapter->data_sem = xSemaphoreCreateBinary();
+    if (!adapter->data_sem) {
+        LOGE("Failed to create data semaphore");
+        vSemaphoreDelete(adapter->mutex);
+        lisa_uart_rx_disable(adapter->uart_dev);
+        free(adapter);
+        return NULL;
+    }
+
+    /* Allocate ring buffer */
+    adapter->ringbuf_size = RINGBUF_SIZE;
+    adapter->ringbuf = (uint8_t *)malloc(adapter->ringbuf_size);
+    if (!adapter->ringbuf) {
+        LOGE("Failed to allocate ring buffer");
+        vSemaphoreDelete(adapter->data_sem);
+        vSemaphoreDelete(adapter->mutex);
+        lisa_uart_rx_disable(adapter->uart_dev);
+        free(adapter);
+        return NULL;
+    }
+
+    /* Initialize ring buffer */
+    adapter->ringbuf_head = 0;
+    adapter->ringbuf_tail = 0;
+
+    adapter->rx_task_handle = NULL;
+    adapter->process_task_handle = NULL;
     adapter->task_running = false;
 
     /* Store as static instance for IO callbacks */
@@ -175,9 +242,17 @@ void cat_uart_adapter_deinit(cat_uart_adapter_t *adapter)
     }
 
     /* Stop task if running */
-    cat_uart_adapter_stop_task(adapter);
+    cat_uart_adapter_stop_service(adapter);
 
-    /* Delete mutex */
+    /* Free ring buffer */
+    if (adapter->ringbuf) {
+        free(adapter->ringbuf);
+    }
+
+    /* Delete semaphores */
+    if (adapter->data_sem) {
+        vSemaphoreDelete(adapter->data_sem);
+    }
     if (adapter->mutex) {
         vSemaphoreDelete(adapter->mutex);
     }
@@ -195,22 +270,6 @@ void cat_uart_adapter_deinit(cat_uart_adapter_t *adapter)
     free(adapter);
 
     LOGI("cAT UART adapter deinitialized");
-}
-
-const struct cat_io_interface *cat_uart_adapter_get_io(cat_uart_adapter_t *adapter)
-{
-    if (!adapter) {
-        return NULL;
-    }
-    return &adapter->io_interface;
-}
-
-const struct cat_mutex_interface *cat_uart_adapter_get_mutex(cat_uart_adapter_t *adapter)
-{
-    if (!adapter) {
-        return NULL;
-    }
-    return &adapter->mutex_interface;
 }
 
 int cat_uart_adapter_process(cat_uart_adapter_t *adapter, struct cat_object *cat)
@@ -235,25 +294,54 @@ int cat_uart_adapter_process(cat_uart_adapter_t *adapter, struct cat_object *cat
     return 0;
 }
 
-static void cat_uart_task(void *arg)
+static void cat_uart_rx_task(void *arg)
+{
+    cat_uart_adapter_t *adapter = (cat_uart_adapter_t *)arg;
+    uint8_t byte;
+
+    while (adapter->task_running) {
+        int len = lisa_uart_read_sync(adapter->uart_dev, &byte, sizeof(byte));
+        if (len > 0) {
+            if (!ringbuf_put(adapter, byte)) {
+                LOGW("Ring buffer full, data lost");
+                break;
+            }
+            xSemaphoreGive(adapter->data_sem);
+        }
+    }
+
+    adapter->rx_task_handle = NULL;
+    vTaskDelete(NULL);
+}
+
+static void cat_uart_process_task(void *arg)
 {
     cat_uart_adapter_t *adapter = (cat_uart_adapter_t *)arg;
 
     while (adapter->task_running) {
-        /* cat_uart_adapter_process handles sleep when idle */
-        cat_uart_adapter_process(adapter, adapter->cat_obj);
+        if (ringbuf_is_empty(adapter) && adapter->cat_obj->state == CAT_STATE_IDLE) {
+            xSemaphoreTake(adapter->data_sem, portMAX_DELAY);
+        }
+
+        if (!adapter->task_running) {
+            break;
+        }
+
+        cat_status status = cat_service(adapter->cat_obj);
+        if (status == CAT_STATUS_ERROR) {
+            LOGE("cAT service error");
+        }
     }
 
-    adapter->task_handle = NULL;
+    adapter->process_task_handle = NULL;
     vTaskDelete(NULL);
 }
 
-int cat_uart_adapter_start_task(cat_uart_adapter_t *adapter,
+int cat_uart_adapter_start_service(cat_uart_adapter_t *adapter,
                                  struct cat_object *cat,
-                                 uint32_t stack_size,
-                                 int priority)
+                                 const struct cat_descriptor *desc)
 {
-    if (!adapter || !cat) {
+    if (!adapter || !cat || !desc) {
         return -1;
     }
 
@@ -262,29 +350,50 @@ int cat_uart_adapter_start_task(cat_uart_adapter_t *adapter,
         return -1;
     }
 
+    /* Initialize cAT object */
+    cat_init(cat, desc, &adapter->io_interface, &adapter->mutex_interface);
+
     adapter->cat_obj = cat;
     adapter->task_running = true;
 
     BaseType_t ret = xTaskCreate(
-        cat_uart_task,
-        "cat_uart",
-        stack_size / sizeof(StackType_t),
+        cat_uart_rx_task,
+        "cat_rx",
+        CONFIG_SDK_MODULE_CAT_UART_RX_TASK_STACK_SIZE / sizeof(StackType_t),
         adapter,
-        priority,
-        &adapter->task_handle
+        CONFIG_SDK_MODULE_CAT_UART_RX_TASK_PRIORITY,
+        &adapter->rx_task_handle
     );
 
     if (ret != pdPASS) {
-        LOGE("Failed to create task");
+        LOGE("Failed to create RX task");
         adapter->task_running = false;
         return -1;
     }
 
-    LOGI("cAT UART task started");
+    ret = xTaskCreate(
+        cat_uart_process_task,
+        "cat_proc",
+        CONFIG_SDK_MODULE_CAT_UART_PROC_TASK_STACK_SIZE / sizeof(StackType_t),
+        adapter,
+        CONFIG_SDK_MODULE_CAT_UART_PROC_TASK_PRIORITY,
+        &adapter->process_task_handle
+    );
+
+    if (ret != pdPASS) {
+        LOGE("Failed to create process task");
+        adapter->task_running = false;
+        while (adapter->rx_task_handle != NULL) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+        return -1;
+    }
+
+    LOGI("cAT UART tasks started");
     return 0;
 }
 
-int cat_uart_adapter_stop_task(cat_uart_adapter_t *adapter)
+int cat_uart_adapter_stop_service(cat_uart_adapter_t *adapter)
 {
     if (!adapter) {
         return -1;
@@ -296,12 +405,17 @@ int cat_uart_adapter_stop_task(cat_uart_adapter_t *adapter)
 
     adapter->task_running = false;
 
-    /* Wait for task to finish */
-    while (adapter->task_handle != NULL) {
+    /* Wake up process task if waiting */
+    if (adapter->data_sem) {
+        xSemaphoreGive(adapter->data_sem);
+    }
+
+    /* Wait for both tasks to finish */
+    while (adapter->rx_task_handle != NULL || adapter->process_task_handle != NULL) {
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 
-    LOGI("cAT UART task stopped");
+    LOGI("cAT UART tasks stopped");
     return 0;
 }
 

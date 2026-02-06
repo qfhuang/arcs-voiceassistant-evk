@@ -69,6 +69,14 @@ typedef struct {
 } wifi_mgr_wifi_sta_config_t;
 
 /**
+ * @brief WiFi 断开事件信息（包含失败原因）
+ */
+typedef struct {
+    wifi_mgr_wifi_sta_config_t sta_config;
+    wifi_mgr_connect_fail_info_t fail_info;
+} wifi_mgr_disconnect_event_info_t;
+
+/**
  * @brief WiFi 扫描信息结构
  */
 typedef struct {

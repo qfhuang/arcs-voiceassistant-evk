@@ -25,7 +25,7 @@
 #include "lsc_session_text.h"
 
 /*缓存500ms的音频*/
-#define VOICE_CLOUD_RECORD_STREAM_BEFORE_DATA_LENGTH  (32000)
+#define VOICE_CLOUD_RECORD_STREAM_BEFORE_DATA_LENGTH  (32000 + 16000)
 #define VOICE_CLOUD_RECORD_STREAM_BUFFER_SIZE (VOICE_CLOUD_RECORD_STREAM_BEFORE_DATA_LENGTH + 10240)
 
 static StreamBufferHandle_t g_record_stream_buffer = NULL;
@@ -311,12 +311,13 @@ static void voice_audio_send_task(void *pvParameters)
 {
 #define AUDIO_SEND_DATA_MAX_SIZE    (2560)
 #define AUDIO_STREAM_PCM_FRAME_SIZE (640)
-#define AUDIO_STREAM_ICO_FRAME_SIZE (40)
+#define AUDIO_STREAM_ICO_FRAME_SIZE (1200)
 
     short ico_encoded_len = 0;
     uint8_t *pcm = lisa_mem_alloc(AUDIO_STREAM_PCM_FRAME_SIZE);
     assert(pcm != NULL);
     uint8_t *ico = lisa_mem_alloc(AUDIO_STREAM_ICO_FRAME_SIZE);
+    short ico_frame_len = 0;
     assert(ico != NULL);
     int ret = 0;
     ret = ico_encode_init();
@@ -340,38 +341,47 @@ static void voice_audio_send_task(void *pvParameters)
             continue;
         }
 
+        if (bytes_available < AUDIO_STREAM_PCM_FRAME_SIZE) {
+            /* 数据未达到阈值，等待后重试 */
+            vTaskDelay(pdMS_TO_TICKS(5));
+            continue;
+        }
+
         received_size =
             xStreamBufferReceive(g_record_stream_buffer, pcm, AUDIO_STREAM_PCM_FRAME_SIZE, pdMS_TO_TICKS(20));
         if (received_size <= 0) {
             continue;
         }
 
-        ico_encoded_len = 0;
-        int r = ico_codec_encode((short *)pcm, (void *)&ico[0], &ico_encoded_len);
+        ico_frame_len = 0;
+        int r = ico_codec_encode((short *)pcm, (void *)&ico[ico_encoded_len], &ico_frame_len);
         if (r != 0) {
             LOGE("ico_codec_encode failed");
             continue;
         } else {
-            ico_encoded_len <<= 1;
-            ret = session_voice_send_audio(ico, ico_encoded_len);
-            if (ret == LSC_INVALID_STATE) {
-                /* Session已关闭或need_audio=false，不重试，直接跳过 */
-                continue;
-            } else if (ret != 0) {
-                /* 其他错误，重试最多2次 */
-                for(int retry = 0; retry < 2; retry++){
-                    LOGW("session_voice_send_audio failed, retrying...");
-                    vTaskDelay(pdMS_TO_TICKS(20));
-                    ret = session_voice_send_audio(ico, ico_encoded_len);
-                    if (ret == 0) {
-                        break;
-                    }
-                    if (ret == LSC_INVALID_STATE) {
-                        /* Session在重试过程中关闭了 */
-                        break;
+            ico_frame_len <<= 1;
+            ico_encoded_len += ico_frame_len;
+            if((ico_encoded_len + 40 >= AUDIO_STREAM_ICO_FRAME_SIZE) || (bytes_available < (AUDIO_STREAM_PCM_FRAME_SIZE << 1))){
+
+                ret = session_voice_send_audio(ico, ico_encoded_len);
+                if ((ret != 0) && (ret != LSC_INVALID_STATE)) {
+                    /* 其他错误，重试最多2次 */
+                    for(int retry = 0; retry < 2; retry++){
+                        LOGW("session_voice_send_audio failed, retrying...");
+                        vTaskDelay(pdMS_TO_TICKS(20));
+                        ret = session_voice_send_audio(ico, ico_encoded_len);
+                        if (ret == 0) {
+                            break;
+                        }
+                        if (ret == LSC_INVALID_STATE) {
+                            /* Session在重试过程中关闭了 */
+                            break;
+                        }
                     }
                 }
+                ico_encoded_len = 0;
             }
+
         }
     }
 }
@@ -391,10 +401,6 @@ static void mcp_msg_cb_handle(void *unused, uint32_t msg_id, void *data, uint32_
     }
 
     cJSON *resp = mcp_process(root);
-    if (resp == NULL) {
-        LOGE("mcp_msg_cb_handle, mcp_cloud_handle failed, resp is null");
-        return;
-    }
     cJSON_Delete(root);
     if (resp == NULL) {
         return;
@@ -426,7 +432,12 @@ static void mcp_call_resp_cb_handle(void *unused, uint32_t msg_id, void *data, u
     }
 
     if (g_lsc_conn_obj && g_lsc_conn_obj->send_text) {
-        g_lsc_conn_obj->send_text((char *)data);
+        int ret = g_lsc_conn_obj->send_text((char *)data);
+        if (ret == 0) {
+            LOGI("MCP async response sent successfully to cloud");
+        } else {
+            LOGE("mcp_call_resp_cb_handle, send_text failed with ret=%d", ret);
+        }
     } else {
         LOGE("mcp_call_resp_cb_handle, mcp response send failed, lsc_conn_obj is null or send_text is null");
     }

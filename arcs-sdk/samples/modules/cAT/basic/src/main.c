@@ -309,8 +309,8 @@ int main(void)
 
     /* Initialize with UART adapter */
     cat_uart_config_t uart_config = {
-        .uart_device_name = CONFIG_SDK_MODULE_CAT_UART_DEVICE,
-        .baudrate = CONFIG_SDK_MODULE_CAT_UART_BAUDRATE,
+        .uart_device_name = "uart1",
+        .baudrate = 115200,
     };
 
     cat_uart_adapter_t *adapter = cat_uart_adapter_init(&uart_config);
@@ -319,21 +319,12 @@ int main(void)
         return -1;
     }
 
-    /* Get IO interface from adapter */
-    const struct cat_io_interface *io = cat_uart_adapter_get_io(adapter);
-    const struct cat_mutex_interface *mutex = cat_uart_adapter_get_mutex(adapter);
-
-    /* Initialize cAT parser */
-    cat_init(&cat, &cat_desc, io, mutex);
-
     LOGI("AT command parser ready on %s", uart_config.uart_device_name);
     LOGI("Try commands: AT+VERSION?, AT+LED=1, AT+HELP");
     print_supported_commands();
 
-    /* Start background processing task */
-    cat_uart_adapter_start_task(adapter, &cat,
-                                 CONFIG_SDK_MODULE_CAT_TASK_STACK_SIZE,
-                                 CONFIG_SDK_MODULE_CAT_TASK_PRIORITY);
+    /* Start background processing tasks (also initializes cAT parser) */
+    cat_uart_adapter_start_service(adapter, &cat, &cat_desc);
 
     /* Main loop can do other things */
     while (1) {

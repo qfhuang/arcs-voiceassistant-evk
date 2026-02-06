@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "voice_msg.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -15,10 +16,10 @@ typedef enum{
 
 typedef enum{
     RCMD_ROUTER_STATUS_SESSION_FINISH = 0,
-    
+
 }rcmd_router_status_e;
 
-typedef void (*rcmd_router_action_t)(void *params,rcmd_router_cmd_type_e cmd_type);
+typedef void (*rcmd_router_action_t)(voice_msg_cloud_recognized_command_t *params, rcmd_router_cmd_type_e cmd_type);
 typedef void (*rcmd_router_status_action_t)(rcmd_router_status_e status,rcmd_router_cmd_type_e cmd_type);
 
 typedef enum{
@@ -51,14 +52,14 @@ int rcmd_router_init(rcmd_router_config_t *config);
  * - ONLINE_FIRST: Execute only when device is offline
  * - TIMEOUT_FALLBACK: Cache command and wait for online result with timeout
  *
- * @param data - Offline command string (null-terminated)
+ * @param data - Offline command structure containing command and context
  * @param is_cloud_connected - Whether the device is connected to cloud service
  *
  * @note In TIMEOUT_FALLBACK mode, the command is cached in a list and a delayed task
  *       is submitted to workqueue. If online command arrives before timeout, the
  *       cached command will be invalidated. Otherwise, it will be executed when timeout.
  */
-void rcmd_router_offline_cmd_proc(char *data, bool is_cloud_connected);
+void rcmd_router_offline_cmd_proc(voice_msg_cloud_recognized_command_t *data, bool is_cloud_connected);
 
 /**
  * Process online voice command
@@ -67,11 +68,11 @@ void rcmd_router_offline_cmd_proc(char *data, bool is_cloud_connected);
  * It will traverse the cached command list and invalidate any matching offline
  * commands to prevent duplicate execution.
  *
- * @param data - Online command string (null-terminated)
+ * @param data - Online command structure containing command and context
  *
  * @note This function is ignored in OFFLINE_ONLY strategy mode.
  */
-void rcmd_router_online_cmd_proc(char *data);
+void rcmd_router_online_cmd_proc(voice_msg_cloud_recognized_command_t *data);
 
 /**
  * Process offline status

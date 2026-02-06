@@ -170,7 +170,7 @@ static void playback_demo(app_player_t *player)
 
     /* 等待 500ms 后停止 */
     vTaskDelay(pdMS_TO_TICKS(500));
-    ret = app_player_stop_sync(player);
+    ret = app_player_stop(player);
     if (ret != APP_PLAYER_OK) {
         LOGE("Failed to stop: %d", ret);
     }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, LISTENAI
+ * Copyright (c) 2026, LISTENAI
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -55,12 +55,12 @@ __attribute__((weak)) void lisa_gpioa_pinmux()
 
 __attribute__((weak)) void lisa_gpiob_pinmux()
 {
+    IOMuxManager_PinConfigure(CSK_IOMUX_PAD_B, USB_DET_PIN, 0);
+    IOMuxManager_PinConfigure(CSK_IOMUX_PAD_B, LED_PIN, 0);
     IOMuxManager_PinConfigure(CSK_IOMUX_PAD_B, POWER_EN_PIN, 0);
     IOMuxManager_PinConfigure(CSK_IOMUX_PAD_B, POWER_KEY_PIN, 0);
     IOMuxManager_PinConfigure(CSK_IOMUX_PAD_B, CHARGE_DET_PIN, 0);
     IOMuxManager_PinConfigure(CSK_IOMUX_PAD_B, LCD_RST_PIN, 0);
-    IOMuxManager_PinConfigure(CSK_IOMUX_PAD_B, USB_DET_PIN, 0);
-    IOMuxManager_PinConfigure(CSK_IOMUX_PAD_B, LED_PIN, 0);
 }
 
 __attribute__((weak)) void lisa_i2c0_pinmux()
@@ -91,6 +91,10 @@ __attribute__((weak)) void lisa_pwm_pinmux()
 }
 
 __attribute__((weak)) void lisa_qspi_lcd_pinmux()
+{
+}
+
+__attribute__((weak)) void lisa_rgb_pinmux()
 {
 }
 

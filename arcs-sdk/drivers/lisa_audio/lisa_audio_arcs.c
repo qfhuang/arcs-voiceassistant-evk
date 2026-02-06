@@ -144,6 +144,9 @@ static int audio_ioctl(lisa_device_t *dev, uint8_t cmd, void *arg)
             lisa_mutex_unlock(priv->mutex);
             return LISA_DEVICE_OK;
 
+        case LISA_AUDIO_IOCTL_PLAY_GET_STATUS:
+            return arcs_audio_play_control(&priv->play, cmd, arg);
+
         default:
             return LISA_DEVICE_ERR_NOT_SUPPORT;
     }
@@ -247,7 +250,7 @@ int audio_submit_event_from_isr(internal_audio_event_t *event)
             return 0;
         }
 
-        if(audio_priv.phase_comp.record_skip_samples > audio_priv.echo_drop_samples){
+        if(audio_priv.phase_comp.echo_skip_samples > audio_priv.echo_drop_samples){
             audio_priv.echo_drop_samples += event->samples;
             return 0;
         }

@@ -72,7 +72,7 @@ int main(int argc, char **argv)
     service_volume_init();
     service_brightness_init();
     service_button_init();
-    #if !CONFIG_4G_MODULE
+    #if !CONFIG_LISA_MODEM
     service_camera_init();
     #endif
 

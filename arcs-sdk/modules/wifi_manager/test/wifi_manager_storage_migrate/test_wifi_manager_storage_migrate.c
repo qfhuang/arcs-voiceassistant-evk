@@ -22,6 +22,18 @@ static int s_mutex;
 static int s_alloc_count;
 static int s_free_count;
 
+static int kv_load_no_data(wifi_storage_ctx_t *ctx, wifi_storage_item_t **out_list, uint32_t *out_count)
+{
+    (void)ctx;
+    if (out_list != NULL) {
+        *out_list = NULL;
+    }
+    if (out_count != NULL) {
+        *out_count = 0;
+    }
+    return -ENOENT;
+}
+
 static void *test_malloc(size_t size)
 {
     return malloc(size);
@@ -75,6 +87,7 @@ void setUp(void)
 {
     mock_lisa_kv_reset();
     mock_storage_deps_reset();
+    wifi_storage_kv_load_list_fake.custom_fake = kv_load_no_data;
     s_alloc_count = 0;
     s_free_count = 0;
     init_ctx();
@@ -153,8 +166,12 @@ static wifi_storage_item_t *s_allocated_list = NULL;
 
 static int blob_load_success(wifi_storage_ctx_t *ctx, wifi_storage_item_t **out_list, uint32_t *out_count)
 {
-    (void)ctx;
-    *out_list = s_mock_list;
+    wifi_storage_item_t *list = ctx->ops.calloc(2, sizeof(wifi_storage_item_t));
+    if (list == NULL) {
+        return -ENOMEM;
+    }
+    memcpy(list, s_mock_list, sizeof(s_mock_list));
+    *out_list = list;
     *out_count = 2;
     return 0;
 }
@@ -168,6 +185,48 @@ static int blob_load_with_alloc(wifi_storage_ctx_t *ctx, wifi_storage_item_t **o
     strcpy(s_allocated_list->ap_info.ssid, "AllocatedSSID");
     s_allocated_list->enable = 1;
     *out_list = s_allocated_list;
+    *out_count = 1;
+    return 0;
+}
+
+static int blob_load_with_empty_ssid(wifi_storage_ctx_t *ctx, wifi_storage_item_t **out_list, uint32_t *out_count)
+{
+    wifi_storage_item_t *list = ctx->ops.calloc(2, sizeof(wifi_storage_item_t));
+    if (list == NULL) {
+        return -ENOMEM;
+    }
+    strcpy(list[0].ap_info.ssid, "TestSSID1");
+    list[0].enable = 1;
+    list[0].version = WIFI_STORAGE_VERSION_CURRENT;
+    list[1].version = WIFI_STORAGE_VERSION_LEGACY;
+    list[1].enable = 1;
+    *out_list = list;
+    *out_count = 2;
+    return 0;
+}
+
+static int kv_load_with_empty_ssid(wifi_storage_ctx_t *ctx, wifi_storage_item_t **out_list, uint32_t *out_count)
+{
+    wifi_storage_item_t *list = ctx->ops.calloc(1, sizeof(wifi_storage_item_t));
+    if (list == NULL) {
+        return -ENOMEM;
+    }
+    list[0].enable = 1;
+    /* ssid left empty */
+    *out_list = list;
+    *out_count = 1;
+    return 0;
+}
+
+static int blob_load_single_valid(wifi_storage_ctx_t *ctx, wifi_storage_item_t **out_list, uint32_t *out_count)
+{
+    wifi_storage_item_t *list = ctx->ops.calloc(1, sizeof(wifi_storage_item_t));
+    if (list == NULL) {
+        return -ENOMEM;
+    }
+    strcpy(list[0].ap_info.ssid, "LegacyValid");
+    list[0].enable = 1;
+    *out_list = list;
     *out_count = 1;
     return 0;
 }
@@ -201,7 +260,9 @@ void test_migrate_load_list_success_should_return_list_and_save_to_kv(void)
 
     TEST_ASSERT_EQUAL(0, ret);
     TEST_ASSERT_EQUAL(2u, out_count);
-    TEST_ASSERT_EQUAL_PTR(s_mock_list, out_list);
+    TEST_ASSERT_NOT_NULL(out_list);
+    TEST_ASSERT_EQUAL_STRING("TestSSID1", out_list[0].ap_info.ssid);
+    TEST_ASSERT_EQUAL_STRING("TestSSID2", out_list[1].ap_info.ssid);
     TEST_ASSERT_EQUAL(1, wifi_storage_kv_save_list_fake.call_count);
 }
 
@@ -233,6 +294,47 @@ void test_migrate_load_list_kv_save_fail_should_free_list(void)
     TEST_ASSERT_NULL(out_list);
     TEST_ASSERT_EQUAL(0u, out_count);
     TEST_ASSERT_EQUAL(s_alloc_count, s_free_count);
+}
+
+void test_migrate_load_list_should_filter_empty_ssid(void)
+{
+    wifi_storage_blob_legacy_load_list_fake.custom_fake = blob_load_with_empty_ssid;
+    wifi_storage_kv_save_list_fake.return_val = 0;
+
+    wifi_storage_item_t *out_list = NULL;
+    uint32_t out_count = 0;
+    int ret = wifi_storage_migrate_load_list(&s_ctx, &out_list, &out_count);
+
+    TEST_ASSERT_EQUAL(0, ret);
+    TEST_ASSERT_EQUAL(1u, out_count);
+    TEST_ASSERT_NOT_NULL(out_list);
+    TEST_ASSERT_EQUAL_STRING("TestSSID1", out_list[0].ap_info.ssid);
+    TEST_ASSERT_EQUAL(1, wifi_storage_kv_save_list_fake.call_count);
+    TEST_ASSERT_EQUAL(1u, wifi_storage_kv_save_list_fake.arg2_val);
+
+    const wifi_storage_item_t *saved_list = wifi_storage_kv_save_list_fake.arg1_val;
+    TEST_ASSERT_NOT_NULL(saved_list);
+    TEST_ASSERT_EQUAL_STRING("TestSSID1", saved_list[0].ap_info.ssid);
+    TEST_ASSERT_EQUAL(1, saved_list[0].enable);
+}
+
+void test_migrate_load_list_should_drop_empty_ssid_in_kv(void)
+{
+    wifi_storage_blob_legacy_load_list_fake.custom_fake = blob_load_single_valid;
+    wifi_storage_kv_load_list_fake.custom_fake = kv_load_with_empty_ssid;
+    wifi_storage_kv_save_list_fake.return_val = 0;
+
+    wifi_storage_item_t *out_list = NULL;
+    uint32_t out_count = 0;
+    int ret = wifi_storage_migrate_load_list(&s_ctx, &out_list, &out_count);
+
+    TEST_ASSERT_EQUAL(0, ret);
+    TEST_ASSERT_EQUAL(1u, out_count);
+    TEST_ASSERT_NOT_NULL(out_list);
+    TEST_ASSERT_EQUAL_STRING("LegacyValid", out_list[0].ap_info.ssid);
+    TEST_ASSERT_NOT_NULL(wifi_storage_kv_save_list_fake.arg1_val);
+    TEST_ASSERT_EQUAL_STRING("LegacyValid", wifi_storage_kv_save_list_fake.arg1_val[0].ap_info.ssid);
+    WIFI_STORAGE_FREE(&s_ctx, out_list);
 }
 
 void test_migrate_load_list_blob_eio_should_return_eio(void)
@@ -298,6 +400,7 @@ int main(void)
     RUN_TEST(test_migrate_load_list_success_should_return_list_and_save_to_kv);
     RUN_TEST(test_migrate_load_list_blob_load_fail_should_return_error);
     RUN_TEST(test_migrate_load_list_kv_save_fail_should_free_list);
+    RUN_TEST(test_migrate_load_list_should_filter_empty_ssid);
     RUN_TEST(test_migrate_load_list_blob_eio_should_return_eio);
 
     /* migrate_delete_legacy tests */

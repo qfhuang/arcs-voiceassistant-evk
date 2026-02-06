@@ -27,4 +27,8 @@ config FACE_COMPARE_SCORE_THRESHOLD
     range 0 100
     default 90
 
+config ONLY_FACE_REGISTER
+    bool "only face register"
+    default y
+
 osource "src/button/Kconfig"
