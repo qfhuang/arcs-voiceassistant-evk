@@ -742,7 +742,7 @@ static int home_nav_scr_open(const struct lisa_ui_nav_scr *scr, void **data)
     LISA_UI_LOGD("nav scr open, id: %d", scr->unique_id);
 
     model_voice_init();
-    #if !CONFIG_LISA_MODEM
+    #if !CONFIG_4G_MODULE
     model_camera_init();
     #endif
     model_wifi_init();

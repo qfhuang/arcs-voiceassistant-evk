@@ -191,9 +191,9 @@ struct _noPollConn {
 	noPollRead       receive;
 
 	/**
-	 * @internal Current connection send function.
+	 * @internal Current connection receive function.
 	 */
-	noPollRead       nopoll_send;
+	noPollRead       send;
 
 	/**
 	 * @internal The connection role.

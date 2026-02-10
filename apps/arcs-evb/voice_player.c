@@ -1,21 +1,24 @@
 #include <string.h>
-#include <stdio.h>
 
 #include "sys_init.h"
 #include "voice_msg.h"
 #include "app_datas.h"
+#include "voice_player_comm.h"
 
 #include "tone.h"
-#include "app_tone.h"
-#include "player_mgr.h"
-#include "lisa_player.h"
-#include "lisa_mem.h"
+#include "app_player.h"
+#include <stdio.h>
+#include "FreeRTOS.h"
+#include "task.h"
 #include "service_alarm.h"
-#include "voice_cloud.h"
-#include "audio_player.h"
-
-#define TAG "platform"
+#define TAG "voice_player"
 #include "lisa_log.h"
+
+// 从 comm 模块获取播放器实例
+extern app_player_t *tone_player;
+extern app_player_t *tts_player;
+extern app_player_t *music_player;
+extern app_player_t *alert_player;
 
 void voice_player_play_msg(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
@@ -37,12 +40,12 @@ void voice_player_play_msg(void *unused, uint32_t msg_id, void *data, uint32_t l
         }
 
         if (app_datas->voice_cloud_connected == 1) {
-            player_mgr_play(AIP, app_tone_get_url(TONE_ID_0), 0);
+            app_player_play(tone_player, app_tone_get_url(TONE_ID_0));
         } else {
             if (app_datas->auth_failed) {
-                player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_7), 0);
+                app_player_play(tone_player, app_tone_get_url(TONE_ID_7));
             } else {
-                player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_5), 0);
+                app_player_play(tone_player, app_tone_get_url(TONE_ID_5));
             }
         }
     } break;
@@ -55,25 +58,25 @@ void voice_player_play_msg(void *unused, uint32_t msg_id, void *data, uint32_t l
             return;
         }
 
-        player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_0), 0);
+        app_player_play(tone_player, app_tone_get_url(TONE_ID_0));
     } break;
     case VOICE_MSG_CLOUD_CLOUD_AUTH_SUCCESS: {
         app_datas->auth_failed = 0;
-        player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_1), 0);
+        app_player_play(tone_player, app_tone_get_url(TONE_ID_1));
     } break;
     case VOICE_MSG_CLOUD_CLOUD_AUTH_FAILED: {
         app_datas->auth_failed = 1;
-        player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_7), 0);
+        app_player_play(tone_player, app_tone_get_url(TONE_ID_7));
     } break;
     case VOICE_MSG_WIFI_DISCONNECTED: {
-        player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_2), 0);
+        app_player_play(tone_player, app_tone_get_url(TONE_ID_2));
     } break;
     case VOICE_MSG_CLOUD_TTS_URL: {
         if (data == NULL) {
             LOGE("Invalid data");
         } else {
             LOGI("Ready to play tts url: %s", (char *)data);
-            player_mgr_play(TTS, (char *)data, 0);
+            app_player_play(tts_player, (char *)data);
         }
     } break;
     default:
@@ -94,57 +97,51 @@ static void voice_player_audio_item(void *unused, uint32_t msg_id, void *data, u
         return;
     }
 
-    audio_out_t *list = (audio_out_t *)lisa_mem_calloc(items->cnt, sizeof(audio_out_t));
-    if (list == NULL) {
-        LOGE("Failed to allocate memory");
-        return;
-    }
-
-    for (int i = 0; i < items->cnt; i++) {
-        memcpy(list[i].mid, items->items[i].id, strlen(items->items[i].id) + 1);
-    }
-
-    player_mgr_play_array(CONTENT, list, items->cnt);
-
-    lisa_mem_free(list);
+    // 使用新的播放列表接口
+    voice_player_play_array(items->items, items->cnt);
 }
 
 static void voice_player_play_control(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
     switch (msg_id) {
     case VOICE_MSG_PLAY_CONTROL_PLAY: {
-        player_mgr_resume(CONTENT);
+        app_player_resume(music_player);
     } break;
     case VOICE_MSG_PLAY_CONTROL_PAUSE: {
-        player_mgr_pause(CONTENT);
+        app_player_pause(music_player);
     } break;
     case VOICE_MSG_PLAY_CONTROL_NEXT: {
-        player_mgr_play_next(CONTENT);
+        voice_player_play_next();
     } break;
     case VOICE_MSG_PLAY_CONTROL_PREVIOUS: {
-        player_mgr_play_prev(CONTENT);
+        voice_player_play_prev();
     } break;
     case VOICE_MSG_PLAY_CONTROL_REPLAY: {
+        // 重新播放当前歌曲
+        voice_player_replay_current();
     } break;
     default:
         break;
     }
 }
 
-static void on_tts_play_status(int player_id, uint16_t status, void *arg)
+/**
+ * @brief 播放器事件回调
+ */
+static void tts_event_callback(app_player_t *player, app_player_event_t event, void *user_data)
 {
-    uint32_t msg = 0;
+    LOGI("tts player, event: %d", event);
 
-    LOGI("player id: %d, status: %d", player_id, status);
-
-    if (status == PLAYER_EVT_PLAYING) {
+    if (event == APP_PLAYER_EVENT_PLAYING) {
         voice_msg_pub(VOICE_MSG_PLAYER_TTS_PLAYING, NULL, 0);
-    } else if (status == PLAYER_EVT_PAUSED) {
+    } else if (event == APP_PLAYER_EVENT_PAUSED) {
         voice_msg_pub(VOICE_MSG_PLAYER_TTS_PAUSED, NULL, 0);
-    } else if (status == PLAYER_EVT_PLAYBACK_COMPLETE) {
+    } else if (event == APP_PLAYER_EVENT_COMPLETED) {
         voice_msg_pub(VOICE_MSG_PLAYER_TTS_STOPED, NULL, 0);
     }
+
 }
+
 
 static void voice_alarm_trigger(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
@@ -159,20 +156,20 @@ static void voice_alarm_trigger(void *unused, uint32_t msg_id, void *data, uint3
     struct app_datas *app_datas = get_app_datas();
     if (app_datas == NULL || app_datas->voice_cloud_connected == 0) {
         LOGI("voice_alarm_trigger, cloud is not connect, use local tone to play.");
-        player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_6), 0);
+        app_player_play(tone_player, app_tone_get_url(TONE_ID_6));
         return;
     }
 
     if (alarm->text[0] == 0) {
         LOGI("voice_alarm_trigger, alarm text len is 0, use local tone to play.");
-        player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_6), 0);
+        app_player_play(tone_player, app_tone_get_url(TONE_ID_6));
         return;
     }
 
     char *tts_text = lisa_mem_alloc(256);
     if (tts_text == NULL) {
         LOGW("voice_alarm_trigger, tts text malloc falid, use local tone to play.");
-        player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_6), 0);
+        app_player_play(tone_player, app_tone_get_url(TONE_ID_6));
         return;
     }
 
@@ -184,7 +181,8 @@ static void voice_alarm_trigger(void *unused, uint32_t msg_id, void *data, uint3
 static void voice_player_mcp_chat_exit(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
     LOGI("voice_player_mcp_chat_exit, stop content player");
-    audio_player_stop_by_user();
+    app_player_stop(tts_player);
+    app_player_stop(music_player);
 }
 
 void voice_player_ready(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
@@ -206,7 +204,7 @@ void voice_player_ready(void *unused, uint32_t msg_id, void *data, uint32_t len,
     voice_msg_sub(VOICE_MSG_ALARM_TRIGGER, voice_alarm_trigger, NULL);
     voice_msg_sub(VOICE_MSG_CLOUD_MCP_CHAT_EXIT, voice_player_mcp_chat_exit, NULL);
 
-    player_mgr_register_status_cb(TTS, on_tts_play_status, NULL);
+    app_player_register_callback(tts_player, tts_event_callback, "TTS");
 }
 
 static int voice_player_init(void)

@@ -6,7 +6,7 @@
 #include "lisa_log.h"
 #include "lisa_kv.h"
 #include "kv.h"
-#include "player_mgr.h"
+#include "voice_player_comm.h"
 
 #define DEFAULT_VOLUME 50
 
@@ -32,9 +32,26 @@ void service_volume_set(int volume)
     }
 
     lisa_kv_set_int(KV_KEY_USER_VOLUME, volume);
-    player_mgr_set_volume(volume);
+    voice_player_set_system_volume(volume);
 
     LOGI("Volume set to %d", volume);
+}
+
+void service_volume_set_no_save(int volume)
+{
+    if (volume < 0) {
+        volume = 0;
+    }
+    if (volume > 100) {
+        volume = 100;
+    }
+
+    voice_player_set_system_volume_no_save(volume);
+}
+
+void service_volume_save(void)
+{
+    voice_player_save_system_volume();
 }
 
 int service_volume_get(void)

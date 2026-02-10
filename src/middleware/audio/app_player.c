@@ -12,7 +12,7 @@
 #define TAG "APP_PLAYER"
 #define TONE_ID_TAG "mem://"
 
-#define APP_PLAYER_VOL_RANGE_MIN (1)
+#define APP_PLAYER_VOL_RANGE_MIN (0)
 #define APP_PLAYER_VOL_RANGE_MAX (100)
 #define APP_PLAYER_USE_AUDIO_PLAYER (1)
 

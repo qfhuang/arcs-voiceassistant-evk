@@ -21,25 +21,6 @@ choice
         bool "uart backend"
 endchoice
 
-
-config LOG_BACKEND_SEGGER_RTT
-    bool "SEGGER RTT backend"
-    select SUPPORT_SEGGER_RTT
-    default n
-    help
-        Enable SEGGER RTT as log backend.
-    
-if LOG_BACKEND_SEGGER_RTT
-
-config LOG_BACKEND_SEGGER_RTT_NAME
-    string "SEGGER RTT log backend name"
-    default "rtt.log"
-    help
-        Define the name of the SEGGER RTT log backend.
-        This name will be used to identify the log backend in the system.
-
-endif
-
 config LOG_MODE_ASYNC
     bool "asynchronous mode"
     default y
