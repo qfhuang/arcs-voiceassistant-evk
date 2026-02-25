@@ -20,7 +20,6 @@
 #include "ls_wifi_type.h"
 #include "rf_cali.h"
 #include "voice_msg.h"
-#include "ls_utils.h"
 
 // #include "assistant_controller.h"
 // #include "assistant_view.h"
@@ -176,7 +175,6 @@ static void wifi_mgr_connection_cb(wifi_mgr_connection_info_t *connection_info, 
     s_handle->sta_connect.is_valid = true;
     s_handle->sta_connect.status = connection_info->status;
     if(connection_info->status == WIFI_MGR_STA_CONNECTED){
-        memset(connection_info->sta_info->bssid,0,sizeof(connection_info->sta_info->bssid));
         memcpy(&s_handle->sta_connect.sta_cfg,connection_info->sta_info,sizeof(s_handle->sta_connect.sta_cfg));
         wifi_mgr_storage_save_ap(connection_info->sta_info);
     }
@@ -259,14 +257,6 @@ void ls_wifi_pre_init(ls_wifi_stack_init_done_cb pre_init_done)
     wifi_ops_register(&ops);
     wifi_init();
 
-    #if CONFIG_SAL_USING_POSIX
-    // Register lwIP network device with priority 50
-    extern int app_netdev_register(const char *name, uint8_t priority);
-    if (app_netdev_register("wifi0", 200) != 0)
-    {
-        CLOGW("Failed to register lwIP network device");
-    }
-    #endif
     // shell_init(cli_shell_process);
 
     // init wifi manager

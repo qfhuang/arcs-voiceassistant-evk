@@ -5,6 +5,7 @@
 #include "voice_msg.h"
 #include "app_datas.h"
 #include "sys_init.h"
+#include "voice_player_comm.h"
 
 #define TAG "voice.app.cloud"
 
@@ -52,11 +53,18 @@ static void voice_cloud_iat_txt(void *unused, uint32_t msg_id, void *data, uint3
     }
 }
 
+static void voice_cloud_session_starting(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
+{
+    LOGI("voice_cloud_session_starting");
+
+    voice_player_set_tts_expected(true);
+}
+
 static void voice_cloud_session_finished(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
     LOGI("voice_cloud_session_finished");
 
-    // player_mgr_focus_release(AIP);
+    voice_player_set_tts_expected(false);
 }
 
 static void voice_cloud_mcp_chat_exit(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
@@ -71,6 +79,7 @@ int voice_cloud_evt_init(void)
 {
     voice_msg_sub(VOICE_MSG_CLOUD_CONNECTED, voice_cloud_connected, NULL);
     voice_msg_sub(VOICE_MSG_CLOUD_DISCONNECTED, voice_cloud_disconnected, NULL);
+    voice_msg_sub(VOICE_MSG_CLOUD_SESSION_STARTING, voice_cloud_session_starting, NULL);
     voice_msg_sub(VOICE_MSG_CLOUD_SESSION_FINISHED, voice_cloud_session_finished, NULL);
 
     voice_msg_sub(VOICE_MSG_CLOUD_TTS_TEXT_START, voice_cloud_tts_txt, NULL);

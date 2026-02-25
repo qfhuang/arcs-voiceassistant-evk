@@ -33,6 +33,7 @@ rsource "EasyFlash/Kconfig"
 rsource "csk_sqlite3/Kconfig"
 
 # Network and Communication
+rsource "4g_module/Kconfig"
 rsource "libcurl/Kconfig"
 rsource "httpclient/Kconfig"
 rsource "http_ssl/Kconfig"
