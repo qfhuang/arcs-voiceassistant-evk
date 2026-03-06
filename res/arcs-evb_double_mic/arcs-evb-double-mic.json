@@ -29,10 +29,6 @@
       "destination": "bins/boot.bin"
     },
     {
-      "source": "tools/romfs.py",
-      "destination": "romfs.py"
-    },
-    {
       "source": "tools/cskburn/*",
       "destination": "."
     }

@@ -42,6 +42,7 @@ static void stop_btn_event_cb(lv_event_t *e)
     lv_event_code_t code = lv_event_get_code(e);
     
     if (code == LV_EVENT_CLICKED) {
+        model_alarm_set_ringing(false);
         LISA_UI_LOGD("Stop button clicked, navigating to home");
         lisa_ui_nav_scr_nav_to(LISA_UI_NAV_SCR_ID_HOME);
     }

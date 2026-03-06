@@ -6,8 +6,7 @@
 #include "cJSON.h"
 #include "lisa_log.h"
 #include "mcp.h"
-#include "player_mgr.h"
-
+#include "voice_player_comm.h"
 #define TAG "mcp_tool_volume"
 
 static cJSON *volume_control_list(const char *name)
@@ -25,6 +24,8 @@ static cJSON *volume_control_list(const char *name)
     cJSON_AddStringToObject(intent_property, "description",
         "调节类型：set（设定到具体值或极值，如：调到10档、最大声、最小声）；adjustUp（调大声、加两档）；adjustDown（调小声、小一点）");
     cJSON *intent_enum = cJSON_CreateArray();
+    cJSON_AddItemToArray(intent_enum, cJSON_CreateString("mute"));
+    cJSON_AddItemToArray(intent_enum, cJSON_CreateString("unmute"));
     cJSON_AddItemToArray(intent_enum, cJSON_CreateString("set"));
     cJSON_AddItemToArray(intent_enum, cJSON_CreateString("adjustUp"));
     cJSON_AddItemToArray(intent_enum, cJSON_CreateString("adjustDown"));
@@ -50,7 +51,7 @@ static cJSON *volume_control_list(const char *name)
 }
 static int volume_adjust(int delta)
 {
-    int current_volume = player_mgr_get_volume();
+    int current_volume = voice_player_get_system_volume();
     int new_volume = current_volume + delta;
 
     if (new_volume > 100) {
@@ -59,7 +60,8 @@ static int volume_adjust(int delta)
         new_volume = 0;
     }
 
-    return player_mgr_set_volume(new_volume);
+
+    return voice_player_set_system_volume(new_volume);
 }
 
 static cJSON *volume_control_call(const char *id, const char *name, cJSON *args)
@@ -87,17 +89,25 @@ static cJSON *volume_control_call(const char *id, const char *name, cJSON *args)
     LOGI("Volume control - text: %s, intent: %s, value: %s, unit: %s",
          text, intent, value ? value : "null", unit);
 
-    if (strcmp(intent, "set") == 0) {
+    if (strcmp(intent, "mute") == 0) {
+        voice_player_set_system_volume(0);
+    } else if (strcmp(intent, "unmute") == 0) {
+        if (value) {
+            voice_player_set_system_volume(atoi(value));
+        } else {
+            voice_player_set_system_volume(50);
+        }
+    } else if (strcmp(intent, "set") == 0) {
         if (value) {
             if (strcmp(value, "max") == 0) {
-                player_mgr_set_volume(100);
+                voice_player_set_system_volume(100);
             } else if (strcmp(value, "min") == 0) {
-                player_mgr_set_volume(0);
+                voice_player_set_system_volume(0);
             } else if (strcmp(value, "mid") == 0) {
-                player_mgr_set_volume(50);
+                voice_player_set_system_volume(50);
             } else {
                 int target_vol = atoi(value);
-                player_mgr_set_volume(target_vol);
+                voice_player_set_system_volume(target_vol);
             }
         }
     } else if (strcmp(intent, "adjustUp") == 0) {
@@ -144,7 +154,7 @@ static cJSON *volume_get_list(const char *name)
 
 static cJSON *volume_get_call(const char *id, const char *name, cJSON *args)
 {
-    int current_vol = player_mgr_get_volume();
+    int current_vol = voice_player_get_system_volume();
 
     LOGI("Get volume: %d", current_vol);
 

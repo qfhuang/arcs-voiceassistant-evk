@@ -72,6 +72,14 @@ static int __execute_focus_loss_policy(app_player_t *player, app_player_focus_lo
             LISA_LOGI(TAG, "Player %s: executing STOP policy", player->name);
             player->paused_by_focus = false;  // STOP后不可恢复
 
+            /* 清除待播放URL，防止焦点恢复时自动播放旧内容 */
+            if (player->pending_url) {
+                LISA_LOGI(TAG, "Player %s: clearing pending URL on STOP", player->name);
+                lisa_mem_free(player->pending_url);
+                player->pending_url = NULL;
+                player->pending_throw_time = 0;
+            }
+
             // 使用核心层同步停止，确保操作完成，不操作焦点（PA控制由STOPPED事件回调处理）
             app_player_core_stop_sync(player);
             break;

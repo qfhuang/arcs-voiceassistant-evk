@@ -35,6 +35,16 @@ typedef struct {
 
 static alarm_model_ctx_t g_alarm_ctx = {0};
 
+bool model_alarm_is_ringing(void)
+{
+    return g_alarm_ctx.is_ringing;
+}
+
+void model_alarm_set_ringing(bool ringing)
+{
+    g_alarm_ctx.is_ringing = ringing;
+}
+
 #ifdef LISA_UI_PLATFORM_ARCS
 static void on_alarm_create_event(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {

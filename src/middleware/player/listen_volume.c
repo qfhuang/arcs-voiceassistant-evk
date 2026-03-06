@@ -39,7 +39,7 @@ void listen_set_volume(int vol)
 
 	lisa_mutex_lock(s_mutex, LISA_OS_WAIT_FOREVER);
 	vol = vol > 100 ? 100 : vol;
-	vol = vol < 1 ? 1 : vol;
+	vol = vol < 0 ? 0 : vol;
 	app_player_volume(PLAYER_T_CLOUD, vol);
 	app_player_volume(PLAYER_T_TONE, vol);
 	s_vol = vol;
