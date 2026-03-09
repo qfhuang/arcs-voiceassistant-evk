@@ -29,10 +29,32 @@ static void model_volume_set_invoke_bn(void *arg, uint32_t arg_len)
     service_volume_set(volume);
 }
 
+static void model_volume_set_no_save_invoke_bn(void *arg, uint32_t arg_len)
+{
+    uint8_t volume = *(uint8_t *)arg;
+    service_volume_set_no_save(volume);
+}
+
+static void model_volume_save_invoke_bn(void *arg, uint32_t arg_len)
+{
+    service_volume_save();
+}
+
 static void model_brightness_set_invoke_bn(void *arg, uint32_t arg_len)
 {
     uint8_t brightness = *(uint8_t *)arg;
     service_brightness_set(brightness);
+}
+
+static void model_brightness_set_no_save_invoke_bn(void *arg, uint32_t arg_len)
+{
+    uint8_t brightness = *(uint8_t *)arg;
+    service_brightness_set_no_save(brightness);
+}
+
+static void model_brightness_save_invoke_bn(void *arg, uint32_t arg_len)
+{
+    service_brightness_save();
 }
 #endif
 
@@ -105,5 +127,55 @@ int model_common_brightness_set(uint8_t brightness)
 
     LISA_UI_LOGD("Brightness set to: %d", brightness);
 
+    return 0;
+}
+
+int model_common_volume_set_no_save(uint8_t volume)
+{
+    if (volume > 100) {
+        volume = 100;
+    }
+
+    model_common_ctx.volume = volume;
+
+#ifdef LISA_UI_PLATFORM_ARCS
+    LISA_UI_INVOKE_BN(model_volume_set_no_save_invoke_bn, &volume, sizeof(volume));
+#endif
+
+    return 0;
+}
+
+int model_common_volume_save(void)
+{
+#ifdef LISA_UI_PLATFORM_ARCS
+    uint8_t dummy = 0;
+    LISA_UI_INVOKE_BN(model_volume_save_invoke_bn, &dummy, sizeof(dummy));
+#endif
+    LISA_UI_LOGD("Volume saved to flash");
+    return 0;
+}
+
+int model_common_brightness_set_no_save(uint8_t brightness)
+{
+    if (brightness > 100) {
+        return -1;
+    }
+
+    model_common_ctx.brightness = brightness;
+
+#ifdef LISA_UI_PLATFORM_ARCS
+    LISA_UI_INVOKE_BN(model_brightness_set_no_save_invoke_bn, &brightness, sizeof(brightness));
+#endif
+
+    return 0;
+}
+
+int model_common_brightness_save(void)
+{
+#ifdef LISA_UI_PLATFORM_ARCS
+    uint8_t dummy = 0;
+    LISA_UI_INVOKE_BN(model_brightness_save_invoke_bn, &dummy, sizeof(dummy));
+#endif
+    LISA_UI_LOGD("Brightness saved to flash");
     return 0;
 }

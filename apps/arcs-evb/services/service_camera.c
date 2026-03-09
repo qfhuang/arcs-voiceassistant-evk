@@ -230,14 +230,17 @@ int service_camera_capture(uint8_t *buffer, uint32_t buffer_len)
     ret = lisa_camera_capture(cam_ctx.camera_dev, &fb);
     if (ret != LISA_DEVICE_OK || fb == NULL) {
         LISA_LOGE(TAG, "Capture failed: %d", ret);
+        lisa_camera_stop(cam_ctx.camera_dev);
         return -4;
     }
 
+    uint32_t copy_len = fb->len;
     if (buffer_len < fb->len) {
-        LISA_LOGE(TAG, "Buffer len %d is smaller than fb len %d", buffer_len, fb->len);
+        LISA_LOGE(TAG, "Buffer len %d is smaller than fb len %d, truncating", buffer_len, fb->len);
+        copy_len = buffer_len;
     }
 
-    memcpy(buffer, fb->buf, fb->len);
+    memcpy(buffer, fb->buf, copy_len);
 
     lisa_camera_release_fb(cam_ctx.camera_dev, fb);
     lisa_camera_stop(cam_ctx.camera_dev);

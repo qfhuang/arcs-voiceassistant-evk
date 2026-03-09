@@ -38,6 +38,7 @@ __attribute__((weak)) void lisa_gpioa_pinmux()
 
 __attribute__((weak)) void lisa_gpiob_pinmux()
 {
+    IOMuxManager_PinConfigure(CSK_IOMUX_PAD_B, PA_EN_PIN, 0);
 }
 
 __attribute__((weak)) void lisa_i2c0_pinmux()
