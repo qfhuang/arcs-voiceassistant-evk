@@ -31,6 +31,8 @@ typedef struct {
 
 void model_alarm_set_data(const alarm_data_t *data);
 int model_alarm_get_data(alarm_data_t *data);
+bool model_alarm_is_ringing(void);
+void model_alarm_set_ringing(bool ringing);
 int model_alarm_get_time_info(uint64_t timestamp, alarm_time_info_t *info);
 const char *model_alarm_get_event_text(void);
 int model_alarm_init(void);

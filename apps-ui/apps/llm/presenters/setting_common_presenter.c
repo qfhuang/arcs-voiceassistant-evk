@@ -35,7 +35,7 @@ static void setting_common_volume_changed_cb(uint8_t volume, void *user_data)
 {
     (void)user_data;
     LISA_UI_LOGD("Volume changed to: %d%%", volume);
-    model_common_volume_set(volume);
+    model_common_volume_set_no_save(volume);
 }
 
 /**
@@ -46,7 +46,7 @@ static void setting_common_brightness_changed_cb(uint8_t brightness, void *user_
 {
     (void)user_data;
     LISA_UI_LOGD("Brightness changed to: %d%%", brightness);
-    model_common_brightness_set(brightness);
+    model_common_brightness_set_no_save(brightness);
 }
 
 static int setting_common_nav_scr_open(const struct lisa_ui_nav_scr *scr, void **data)
@@ -102,6 +102,12 @@ static int setting_common_nav_scr_show(const struct lisa_ui_nav_scr *scr, void *
 static int setting_common_nav_scr_close(const struct lisa_ui_nav_scr *scr, void *data)
 {
     struct setting_common_nav_scr_data *scr_data = (struct setting_common_nav_scr_data *)data;
+
+    /* 退出页面时将音量和亮度保存到flash */
+    model_common_volume_save();
+    model_common_brightness_save();
+    LISA_UI_LOGD("Settings saved to flash on page close");
+
     if (scr_data) {
         if (scr_data->view) {
             lv_obj_del(scr_data->view);

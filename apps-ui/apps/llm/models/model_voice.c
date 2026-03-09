@@ -196,8 +196,7 @@ static void voice_cloud_session_starting(void *unused, uint32_t msg_id, void *da
     LISA_UI_INVOKE_UI_ARG_NONE({
 #ifdef LISA_UI_PLATFORM_ARCS
         if (lisa_ui_nav_scr_get_top_id() == LISA_UI_NAV_SCR_ID_ALARM_RING) {
-            alarm_data_t alarm_data;
-            if (model_alarm_get_data(&alarm_data) == 0 && alarm_data.timestamp > 0) {
+            if (model_alarm_is_ringing()) {
                 LISA_UI_LOGI("Voice session starting on alarm page, navigating to home");
                 lisa_ui_nav_scr_nav_to(LISA_UI_NAV_SCR_ID_HOME);
             }
@@ -511,9 +510,8 @@ int model_voice_off(void)
             return;
         }
         
-        alarm_data_t alarm_data;
-        bool alarm_is_ringing = (model_alarm_get_data(&alarm_data) == 0 && alarm_data.timestamp > 0);
-        
+        bool alarm_is_ringing = model_alarm_is_ringing();
+
         if (!alarm_is_ringing) {
             app_datas->can_wakeup = false;
             LISA_UI_LOGI("Voice off: can_wakeup set to false");

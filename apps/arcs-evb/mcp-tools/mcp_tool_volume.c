@@ -74,7 +74,15 @@ static cJSON *volume_control_call(const char *id, const char *name, cJSON *args)
     LOGI("Volume control - text: %s, intent: %s, value: %s, unit: %s",
          text, intent, value ? value : "null", unit);
 
-    if (strcmp(intent, "set") == 0) {
+    if (strcmp(intent, "mute") == 0) {
+        service_volume_set(0);
+    } else if (strcmp(intent, "unmute") == 0) {
+        if (value) {
+            service_volume_set(atoi(value));
+        } else {
+            service_volume_set(50);
+        }
+    } else if (strcmp(intent, "set") == 0) {
         if (value) {
             if (strcmp(value, "max") == 0) {
                 service_volume_set(100);
