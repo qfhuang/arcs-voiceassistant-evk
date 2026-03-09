@@ -957,7 +957,7 @@ int net_l2_socket_create(net_if_t *net_if, uint16_t ethertype)
 
     if (lwip_getsockopt(filter->sock, SOL_SOCKET, SO_CONNINFO, &(filter->conn), &len))
     {
-        lwip_close(filter->sock);
+        close(filter->sock);
         return -1;
     }
     filter->net_if = net_if;

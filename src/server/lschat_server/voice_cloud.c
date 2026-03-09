@@ -270,7 +270,9 @@ static void voice_event_cb(session_voice_event_e evt, void *data, uint32_t size,
         lsc_stream_text_request_thread_async((char *)data, stream_text_cb_handle, NULL, true);
         break;
     case SESSION_VOICE_IAT:
-        voice_msg_pub(VOICE_MSG_CLOUD_IAT_UPDATE, (char *)data, size);
+        if (data != NULL && size > 0 && ((char *)data)[0] != '\0') {
+            voice_msg_pub(VOICE_MSG_CLOUD_IAT_UPDATE, (char *)data, size);
+        }
         break;
     case SESSION_VOICE_IAT_START:
         voice_msg_pub(VOICE_MSG_CLOUD_IAT_START, NULL, 0);
