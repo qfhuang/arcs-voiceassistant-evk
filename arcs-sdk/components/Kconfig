@@ -28,5 +28,7 @@ rsource "lisa_bluetooth/Kconfig"
 rsource "work_queue/Kconfig"
 rsource "app_player/Kconfig"
 rsource "httpdns/Kconfig"
+rsource "lisa_modem/Kconfig"
+rsource "lisa_net/Kconfig"
 
 endmenu
