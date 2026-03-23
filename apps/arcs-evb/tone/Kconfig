@@ -1,0 +1,5 @@
+config APP_TONE_FLASH_ADDR
+	hex "Tone Flash Address"
+	default 0x30100000
+	help
+	  Flash address for tone.bin used by app_tone_default_init().

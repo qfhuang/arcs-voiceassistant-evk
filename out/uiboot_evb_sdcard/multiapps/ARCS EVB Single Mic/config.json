@@ -1,0 +1,80 @@
+{
+    "version": "2.0",
+    "app_name": "ARCS EVB Single Mic",
+    "icon": {
+        "file": "default.png",
+        "type": "png"
+    },
+    "image": [
+        {
+            "file": "ap.bin",
+            "fmt": "raw",
+            "md5": "9f7d8ac57d822adf8b63a7b113408024",
+            "check": {
+                "type": "none",
+                "value": "0"
+            },
+            "copy_to": {
+                "type": "nor",
+                "addr": "0x100000",
+                "size": "379644"
+            }
+        },
+        {
+            "file": "tone.bin",
+            "fmt": "raw",
+            "md5": "4ce2b332568dc21cd00fdea6892dfe23",
+            "check": {
+                "type": "none",
+                "value": "0"
+            },
+            "copy_to": {
+                "type": "nor",
+                "addr": "0x200000",
+                "size": "186995"
+            }
+        },
+        {
+            "file": "algo.bin",
+            "fmt": "raw",
+            "md5": "c72142d7c3c26dda7380db5e29946f4c",
+            "check": {
+                "type": "none",
+                "value": "0"
+            },
+            "copy_to": {
+                "type": "nor",
+                "addr": "0x300000",
+                "size": "1436480"
+            }
+        },
+        {
+            "file": "wrap.json",
+            "fmt": "raw",
+            "md5": "7f2db481e9502a0880d6c750a34fbc3f",
+            "check": {
+                "type": "none",
+                "value": "0"
+            },
+            "copy_to": {
+                "type": "nor",
+                "addr": "0x5d0000",
+                "size": "763"
+            }
+        },
+        {
+            "file": "cp.bin",
+            "fmt": "raw",
+            "md5": "47846ac26ddebd05cc4a680504e763a0",
+            "check": {
+                "type": "none",
+                "value": "0"
+            },
+            "copy_to": {
+                "type": "nor",
+                "addr": "0x800000",
+                "size": "4557736"
+            }
+        }
+    ]
+}
