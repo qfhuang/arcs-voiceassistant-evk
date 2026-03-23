@@ -6,9 +6,9 @@
 
 | 区域 | 起始地址 | 大小 | 用途 |
 |------|---------|------|------|
-| CP Bootstrap | 0x30000000 | 256 KB | 启动代码 |
-| AP Application | 0x30040000 | 1 MB | AP 核固件 |
-| ROMFS | 0x30100000 | 7 MB | 资源文件 |
+| CP Bootstrap | 0x30000000 | 1 MB | 启动代码 |
+| AP Application | 0x30100000 | 1 MB | AP 核固件 |
+| ROMFS | 0x30200000 | 6 MB | 资源文件 |
 | CP Firmware | 0x30800000 | 8 MB | CP 核固件 |
 | FAT FS | 0xF00000 | 1 MB | 文件系统 |
 | WiFi NVS | 0xFF0000 | 64 KB | WiFi 配置 |

@@ -13,8 +13,7 @@ static uint32_t s_skip_count = 0;
 
 int app_tone_default_init()
 {
-
-	void *tone_addr = (void*)0x30100000;
+	void *tone_addr = (void *)CONFIG_APP_TONE_FLASH_ADDR;
 
 	int ret = app_tone_init((uint32_t)tone_addr);
 	if (ret != 0)
