@@ -97,7 +97,7 @@ typedef uint16_t in_port_t;
 #define SO_TYPE        0x1008 /* get socket type */
 #define SO_CONTIMEO    0x1009 /* Unimplemented: connect timeout */
 #define SO_NO_CHECK    0x100a /* don't create UDP checksum */
-#define SO_SSL_CONFIG  0x100b /* SSL/TLS configuration */
+// #define SO_SSL_CONFIG  0x100b /* SSL/TLS configuration */
 
 /* Level number for (get/set)sockopt() to apply to socket itself */
 #define SOL_SOCKET  0xfff    /* options for socket level */
