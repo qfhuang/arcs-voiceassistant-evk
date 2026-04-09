@@ -139,14 +139,25 @@
 #error "cp wifi sram error"
 #endif
 
+#if CONFIG_ARCS_CP_CORE
+/* CP核: 确保CP-SRAM不超出边界，IPC基地址可动态调整 */
+#if (MEM_CP_SRAM_BASE + MEM_CP_SRAM_SIZE) > __MEM_TOTAL_SRAM_END__
+#error "cp sram overflow"
+#endif
+#endif
+
 /* wifi sram 必须要在 0x20000000 ~ 0x20040000之间 */
+#if CONFIG_ARCS_AP_CORE
 #if (MEM_AP_WIFI_RAM_BASE < 0x20000000) || ((MEM_AP_WIFI_RAM_BASE + MEM_AP_WIFI_RAM_SIZE) > (0x20000000 + __KB__(256)))
 #error "ap wifi sram error"
 #endif
+#endif
 
 /* luna code & instruction & data 必须要在 0x20040000 ~ 0x200B0000 + 448(KB)之间 */
+#if CONFIG_ARCS_AP_CORE
 #if (MEM_LUNA_BASE < 0x20040000) || ((MEM_LUNA_BASE + MEM_LUNA_SIZE) > (0x20040000 + __KB__(448)))
 #error "ap luna sram error"
+#endif
 #endif
 
 /* 根据实际需要调整 */

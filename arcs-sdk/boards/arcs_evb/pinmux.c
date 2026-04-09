@@ -134,5 +134,7 @@ __attribute__((weak)) void lisa_uart1_pinmux()
 
 __attribute__((weak)) void lisa_uart2_pinmux()
 {
+    IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 16, 4);  /* TX */
+    IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 15, 4);  /* RX */
 }
 
