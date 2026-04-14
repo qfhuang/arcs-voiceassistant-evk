@@ -1,0 +1,44 @@
+{
+  "copy_operations": [
+    {
+      "source": "apps/arcs-evb/res/signle-mic/download.bat",
+      "destination": "download.bat"
+    },
+    {
+      "source": "apps/arcs-evb/res/signle-mic/boot.bin",
+      "destination": "bins/boot.bin"
+    },
+    {
+      "source": "apps/arcs-evb/res/signle-mic/ap.bin",
+      "destination": "bins/ap.bin"
+    },
+    {
+      "source": "apps/arcs-evb/res/signle-mic/romfs.bin",
+      "destination": "bins/romfs.bin"
+    },
+    {
+      "source": "apps/arcs-evb/res/signle-mic/cp.bin",
+      "destination": "bins/cp.bin"
+    },
+    {
+      "source": "apps/arcs-evb/res/signle-mic/arcs-evb-all.bin",
+      "destination": "bins/arcs-evb-all.bin"
+    },
+    {
+      "source": "apps/arcs-evb/res/signle-mic/res-info.md",
+      "destination": "res-info.md"
+    },
+    {
+      "source": "apps/arcs-evb/res/signle-mic/pack_config.json",
+      "destination": "pack_config.json"
+    },
+    {
+      "source": "apps/arcs-evb/res/signle-mic/arcs-evb.json",
+      "destination": "arcs-evb.json"
+    },
+    {
+      "source": "tools/cskburn/*",
+      "destination": "."
+    }
+  ]
+}

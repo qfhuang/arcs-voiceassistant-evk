@@ -1,0 +1,377 @@
+#
+# Public boot options: expose only BOOT_* knobs to the main
+# application Kconfig tree and avoid leaking boot-internal defaults.
+#
+config BOOT_AP_ENTRY
+    hex "AP entry"
+    default 0
+
+config BOOT_SECOND_STAGE
+    bool "Enable boot second stage (boot_s)"
+    default n
+    help
+        Enable the second boot stage which includes FreeRTOS, USB stack,
+        ADB, display, and other advanced features.
+        When disabled, boot_f jumps directly to the application.
+
+config BOOT_ADB
+    bool "Bootloader recovery ADB transport"
+    default n
+    select BOOT_SECOND_STAGE
+    help
+        Compile the bootloader ADB transport into boot_s for explicit
+        recovery sessions only.
+        Normal boot and automatic OTA second-stage handoff must not
+        enumerate ADB through this option.
+
+if BOOT_ADB
+
+choice
+    prompt "Bootloader recovery ADB backend"
+    default BOOT_ADB_BACKEND_TINYUSB
+    help
+        Select the USB stack backend used by boot recovery ADB.
+
+    config BOOT_ADB_BACKEND_TINYUSB
+        bool "TinyUSB"
+        help
+            Use the TinyUSB-based boot recovery ADB backend.
+            This is the only backend supported today.
+
+    config BOOT_ADB_BACKEND_CHERRYUSB
+        bool "CherryUSB"
+        help
+            Reserve the boot recovery ADB backend for a future
+            CherryUSB implementation. This backend is not supported yet.
+
+endchoice
+
+endif
+
+config BOOT_ADB_SHELL
+    bool "Bootloader recovery ADB shell"
+    default n
+    depends on BOOT_ADB
+    select SDK_MODULE_LETTER_SHELL
+    select ARCS_HAL_CRYPTO
+    help
+        Enable the bootloader ADB shell for explicit recovery sessions.
+        Applications should request this with BOOT_* knobs rather than
+        enabling CONFIG_ADB_SHELL in the main app build.
+
+config BOOT_ADB_SYNC
+    bool "Bootloader recovery ADB sync"
+    default n
+    select BOOT_ADB
+    select BOOT_ADB_SHELL
+    select BOOT_RECOVERY
+    select BOOT_EARLY_INIT
+    select BOOT_EARLY_CLOCK_INIT
+    select BOOT_EARLY_PSRAM_INIT
+    select FILE_SYSTEM
+    select FATFS_FILESYSTEM
+    select LSFS
+    select LSFS_FAT
+    select DISK_DRIVER
+    select DISK_DRIVER_SDMMC
+    help
+        Enable recovery-only ADB push/pull and sync support in boot_s.
+        Applications should request this through BOOT_* knobs; boot owns
+        the private storage, filesystem, and default-root wiring.
+
+config ADB_SHELL
+    default y if BOOT_ADB_SHELL
+
+config ADB_SYNC
+    default y if BOOT_ADB_SYNC
+
+config ADB_PUSH_PULL_DEFAULT_ROOT
+    default "/SD:/adb/" if BOOT_ADB_SYNC
+
+config SDK_MODULE_LETTER_SHELL
+    default y if BOOT_ADB_SHELL
+
+config SDK_MODULE_LETTER_SHELL_CONFIG_FILE
+    default "shell_cfg_user.h" if BOOT_ADB_SHELL
+
+config BOOT_CP_ENTRY
+    hex "CP entry"
+    default 0
+    depends on !MEM_CONFIG
+
+config BOOT_FLASH_SIZE
+    hex "Flash size"
+    default 0x40000 if BOOT_ADB_SYNC
+    default 0x28000 if BOOT_OTA_SOURCE_TF
+    default 0x1C000 if BOOT_SECOND_STAGE && BOOT_OTA_PACKAGE
+    default 0x4000 if BOOT_SECOND_STAGE
+    default 0x2000
+
+config BOOT_PARTAB_SIZE
+    hex "Boot OTA partab size"
+    default 0x1000
+    depends on BOOT_OTA_PACKAGE
+    help
+      Reserve one flash page at the tail of the boot area for OTA partab and
+      request metadata. The merge step subtracts this size from the boot image
+      payload budget.
+
+choice
+    prompt "boot log level"
+    default BOOT_LOG_LVL_NON
+
+    config BOOT_LOG_LVL_NON
+        bool "non"
+    config BOOT_LOG_LVL_ERR
+        bool "err"
+    config BOOT_LOG_LVL_WRN
+        bool "wrn"
+    config BOOT_LOG_LVL_INF
+        bool "inf"
+    config BOOT_LOG_LVL_DBG
+        bool "dbg"
+
+endchoice
+
+config BOOT_LOG
+    bool "Boot UART logging"
+    default n
+    help
+      Enable early UART initialization and boot log output in boot_f.
+      Disable to reduce boot time and code size.
+
+config BOOT_UART_PORT
+    int "boot log port"
+    default SYSLOG_UART_PORT if BOOT
+    default 0
+
+config BOOT_UART_TX_PIN
+    int "boot uart tx pin"
+    default SYSLOG_UART_TX_PIN if BOOT
+    default 3
+
+config BOOT_UART_BAUDRATE
+    int "boot log baud rate"
+    default SYSLOG_UART_BAUDRATE if BOOT
+    default 921600
+
+config BOOT_UART_PIN_FUNC_SEL
+    int "boot log pin func sel"
+    default SYSLOG_UART_TX_PIN_FUNC_SEL if BOOT
+    default 2
+
+menuconfig BOOT_CHECK_GPIO
+    bool "GPIO Boot Check"
+    default n
+    help
+      Enable GPIO boot check to determine the boot mode based on GPIO states.
+
+if BOOT_CHECK_GPIO
+
+config BOOT_CHECK_GPIO_PIN
+    int "GPIO Boot Check Pin"
+    default 0
+
+config BOOT_CHECK_GPIO_PORT
+    int "GPIO Boot Check Port"
+    default 0
+
+config BOOT_CHECK_GPIO_LEVEL
+    int "GPIO Boot Check Level"
+    default 0
+
+endif
+
+config BOOT_RECOVERY
+    bool "Boot recovery logic"
+    default n
+    help
+      Enable recovery checks in boot_f: watchdog timeout detection,
+      soft/hard reboot requests, application header validation, and
+      reboot counter management.
+
+config BOOT_RECOVERY_API
+    bool "Boot public recovery API"
+    default n
+    select BOOT_RECOVERY
+    help
+      Expose uboot recovery public API for app-side recovery request/reboot.
+      This switch enables API integration without requiring boot image build.
+
+config BOOT_WDT_API
+    bool "Boot public watchdog API"
+    default n
+    help
+      Expose uboot watchdog public API for app-side enable/disable/feed of the
+      boot AP watchdog. This switch only enables the API surface; boot-side
+      runtime watchdog behavior is still controlled by CONFIG_BOOT_WDT.
+
+menuconfig BOOT_EARLY_INIT
+    bool "Boot early initialization (stage 1)"
+    default n
+    help
+      Enable early hardware initialization in boot_f (Flash XIP stage).
+
+if BOOT_EARLY_INIT
+
+config BOOT_EARLY_CLOCK_INIT
+    bool "Early clock initialization"
+    default n
+
+config BOOT_EARLY_PSRAM_INIT
+    bool "Early PSRAM initialization"
+    default n
+
+endif
+
+choice BOOT_APP_CORE
+    prompt "Application target core"
+    default BOOT_APP_CORE_CP
+    help
+      Select which core the application runs on.
+
+config BOOT_APP_CORE_CP
+    bool "CP core"
+    help
+      Start the application on the CP core via software reset.
+
+config BOOT_APP_CORE_AP
+    bool "AP core (direct call)"
+    help
+      Call the application entry point directly on the AP core.
+
+endchoice
+
+menuconfig BOOT_OTA_PACKAGE
+    bool "OTA package support"
+    default n
+    help
+      Enable boot-side OTA package upgrade support.
+
+config BOOT_OTA_API
+    bool "Boot public OTA API"
+    default n
+    select LISA_DEVICE
+    select LISA_FLASH
+    help
+      Expose uboot OTA public API for app-side OTA request/reboot.
+      Boot-side package parsing and source handling remain internal.
+      Store backend defaults to flash so APP-only projects do not need
+      to select BOOT_CONTROL_STORE_* internals explicitly.
+
+config BOOT_OTA_SOURCE_TF
+    bool "Bootloader OTA source from TF card"
+    default n
+    depends on BOOT_OTA_PACKAGE && BOOT_SECOND_STAGE
+    select FILE_SYSTEM
+    select FATFS_FILESYSTEM
+    select LSFS
+    select LSFS_FAT
+    select DISK_DRIVER
+    select DISK_DRIVER_SDMMC
+    help
+      Enable boot-side OTA package reading from the default TF mount point.
+      Request paths may be provided as `/SD:/download/update.txz`,
+      `/download/update.txz`, or `download/update.txz`; boot normalizes the
+      latter two forms to `/SD:/...` before opening the package. Projects that
+      override `CONFIG_BOOT_FLASH_SIZE` should reserve at least `0x28000` for
+      boot when this option is enabled.
+
+choice BOOT_CONTROL_STORE
+    prompt "Boot control store backend"
+    default BOOT_CONTROL_STORE_FLASH if BOOT_OTA_API
+    default BOOT_CONTROL_STORE_FLASH if BOOT_OTA_PACKAGE
+    default BOOT_CONTROL_STORE_NONE
+
+config BOOT_CONTROL_STORE_NONE
+    bool "None (stub)"
+
+config BOOT_CONTROL_STORE_FLASH
+    bool "Direct Flash R/W"
+
+config BOOT_CONTROL_STORE_TEST
+    bool "In-memory test backend"
+
+endchoice
+
+if BOOT_CONTROL_STORE_FLASH || BOOT_OTA_API
+
+config BOOT_CONTROL_STORE_BASE_ADDR
+    hex "Boot control store base address"
+    default 0x3003E000 if BOOT_ADB_SYNC
+    default 0x30026000 if BOOT_OTA_SOURCE_TF
+    default 0x3001A000 if BOOT_SECOND_STAGE && BOOT_OTA_PACKAGE
+    default 0x30F00000
+    help
+      Flash base address reserved for the boot control store.
+      Boot OTA builds default to the page right before the boot tail metadata
+      so the control store stays between boot payload and the application
+      image without consuming extra app flash space.
+
+config BOOT_CONTROL_STORE_SIZE
+    int "Boot control store size"
+    default 4096
+    help
+      Size of the flash region reserved for the boot control store.
+      Uses hybrid storage: register for boot_mode, flash for OTA request.
+
+endif
+
+config BOOT_WDT
+    bool "Boot watchdog before jumping to app"
+    default n
+    help
+      Enable the boot watchdog before jumping to app. This watchdog is connected
+      to the AP core side, and is the AP watchdog used by boot and the public
+      WDT API exposed to app-side projects.
+
+menuconfig BOOT_VADDR_REMAP
+    bool "Use vaddr_remap for application partition switching"
+    default n
+
+if BOOT_VADDR_REMAP
+
+choice BOOT_VADDR_TARGET
+    prompt "Remap target device"
+    default BOOT_VADDR_TARGET_FLASH
+
+config BOOT_VADDR_TARGET_FLASH
+    bool "Flash"
+
+config BOOT_VADDR_TARGET_PSRAM
+    bool "PSRAM"
+
+endchoice
+
+choice BOOT_VADDR_REGION
+    prompt "Default boot region"
+    default BOOT_VADDR_REGION_A
+
+config BOOT_VADDR_REGION_A
+    bool "Region A (0x08000000)"
+
+config BOOT_VADDR_REGION_B
+    bool "Region B (0x10000000)"
+
+config BOOT_VADDR_REGION_C
+    bool "Region C (0x18000000)"
+
+config BOOT_VADDR_REGION_D
+    bool "Region D (0x1C000000)"
+
+endchoice
+
+config BOOT_VADDR_FLASH_OFFSET
+    hex "Flash offset for boot region"
+    default 0x20000
+
+config BOOT_VADDR_PSRAM_COPY_SIZE
+    hex "PSRAM copy size (bytes)"
+    default 0x80000
+    depends on BOOT_VADDR_TARGET_PSRAM
+
+config BOOT_VADDR_RUNTIME_SELECT
+    bool "Enable runtime partition selection"
+    default n
+
+endif

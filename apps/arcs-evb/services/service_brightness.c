@@ -71,8 +71,6 @@ void lisa_pwm_pinmux()
 #define BRIGHTNESS_INVERT  1
 #define DEFAULT_BRIGHTNESS 70
 
-static int s_brightness = DEFAULT_BRIGHTNESS;
-
 void service_brightness_set(int brightness);
 static lisa_device_t *s_display_device = NULL;
 
@@ -137,7 +135,6 @@ void service_brightness_set(int brightness)
         brightness = 100;
     }
 
-    s_brightness = brightness;
     lisa_kv_set_int(KV_KEY_USER_BRIGHTNESS, brightness);
 
     if (s_display_device) {
@@ -150,34 +147,6 @@ void service_brightness_set(int brightness)
     } else {
         LOGW("Display device not available");
     }
-}
-
-void service_brightness_set_no_save(int brightness)
-{
-    if (brightness < 0) {
-        brightness = 0;
-    }
-    if (brightness > 100) {
-        brightness = 100;
-    }
-
-    s_brightness = brightness;
-
-    if (s_display_device) {
-        int hw_brightness = brightness;
-#if BRIGHTNESS_INVERT
-        hw_brightness = 100 - brightness;
-#endif
-        lisa_display_set_brightness(s_display_device, hw_brightness);
-    } else {
-        LOGW("Display device not available");
-    }
-}
-
-void service_brightness_save(void)
-{
-    lisa_kv_set_int(KV_KEY_USER_BRIGHTNESS, s_brightness);
-    LOGI("Brightness %d saved to flash", s_brightness);
 }
 
 int service_brightness_get(void)

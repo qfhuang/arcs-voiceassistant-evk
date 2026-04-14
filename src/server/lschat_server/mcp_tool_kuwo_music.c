@@ -5,7 +5,7 @@
 #include "lisa_log.h"
 
 #include "mcp.h"
-#include "voice_msg.h"
+#include "pdk_msg.h"
 
 static cJSON *ls_play_kuwo_music_items_create(void)
 {
@@ -96,8 +96,8 @@ static cJSON *ls_play_kuwo_music_call(const char *id, const char *name, cJSON *a
     }
 
     int cnt = cJSON_GetArraySize(item_array);
-    struct voice_msg_audio_items *music_items =
-        lisa_mem_alloc(sizeof(struct voice_msg_audio_items) + cnt * sizeof(struct voice_msg_audio_item));
+    struct pdk_msg_audio_items *music_items =
+        lisa_mem_alloc(sizeof(struct pdk_msg_audio_items) + cnt * sizeof(struct pdk_msg_audio_item));
     if (!music_items) {
         LOGE("Failed to allocate memory");
         return NULL;
@@ -125,8 +125,8 @@ static cJSON *ls_play_kuwo_music_call(const char *id, const char *name, cJSON *a
         }
     }
 
-    voice_msg_pub(VOICE_MSG_CLOUD_AUDIO_ITEM, music_items,
-                  sizeof(struct voice_msg_audio_items) + cnt * sizeof(struct voice_msg_audio_item));
+    pdk_msg_pub(PDK_MSG_CLOUD_AUDIO_ITEM, music_items,
+                  sizeof(struct pdk_msg_audio_items) + cnt * sizeof(struct pdk_msg_audio_item));
     lisa_mem_free(music_items);
 
     cJSON *result = mcp_tool_call_result_create(name);

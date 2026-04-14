@@ -234,13 +234,13 @@ int rtsp_streamer_send_rtp_packet(rtsp_streamer_t* streamer, const uint8_t* jpeg
 	rtsp_session_t* session = NULL;
 	int sent_count = 0;
 	while (client != NULL) {
-		session = (rtsp_session_t*)client->value;
-		if (session->is_streaming && !session->is_stopped) {
-			if (session->is_tcp_transport) {
-				int ret = send(session->client, buf, rtp_packet_size + 4, 0);
-				if (session->is_debug && sent_count == 0) {
-					printf("+ TCP send RTP: %d bytes, ret=%d\n", rtp_packet_size + 4, ret);
-				}
+			session = (rtsp_session_t*)client->value;
+			if (session->is_streaming && !session->is_stopped) {
+				if (session->is_tcp_transport) {
+					int ret = rtsp_session_send(session, buf, rtp_packet_size + 4);
+					if (session->is_debug && sent_count == 0) {
+						printf("+ TCP send RTP: %d bytes, ret=%d\n", rtp_packet_size + 4, ret);
+					}
 			} else {
 				rtsp_socker_peer_addr(session->client, &addr, &port);
 				int ret = rtsp_udp_socket_send(streamer->rtp_sock, &buf[4], rtp_packet_size, addr, session->video_rtp_port);
@@ -542,6 +542,11 @@ void rtsp_streamer_stream_audio_frame(rtsp_streamer_t* streamer, const uint8_t* 
 
 	uint8_t rtp_packet[1200];
 	size_t offset = 0;
+	uint32_t audio_rate = streamer->audio_config.sample_rate;
+
+	if (audio_rate == 0) {
+		audio_rate = 8000;
+	}
 
 	rtp_packet[offset++] = 0x80;
 	rtp_packet[offset++] = streamer->audio_config.payload_type;
@@ -557,7 +562,7 @@ void rtsp_streamer_stream_audio_frame(rtsp_streamer_t* streamer, const uint8_t* 
 	} else {
 		// 根据相对于起始时间的偏移计算时间戳
 		uint32_t elapsed_ms = ms - streamer->start_ms;
-		streamer->audio_timestamp = (elapsed_ms * 8);  // 8000 / 1000 = 8
+		streamer->audio_timestamp = (elapsed_ms * audio_rate) / 1000U;
 	}
 
 	rtp_packet[offset++] = (streamer->audio_timestamp >> 24) & 0xFF;
@@ -584,15 +589,15 @@ void rtsp_streamer_stream_audio_frame(rtsp_streamer_t* streamer, const uint8_t* 
 
 		if (should_send_audio) {
 			if (session->is_tcp_transport) {
-				char tcp_header[4];
-				tcp_header[0] = 0x24;
-				tcp_header[1] = 0x02;  // Audio RTP channel
-				tcp_header[2] = (offset >> 8) & 0xFF;
-				tcp_header[3] = offset & 0xFF;
-				send(session->client, tcp_header, 4, 0);
-				send(session->client, rtp_packet, offset, 0);
+				uint8_t tcp_packet[sizeof(rtp_packet) + 4];
+				tcp_packet[0] = 0x24;
+				tcp_packet[1] = 0x02;  // Audio RTP channel
+				tcp_packet[2] = (offset >> 8) & 0xFF;
+				tcp_packet[3] = offset & 0xFF;
+				memcpy(tcp_packet + 4, rtp_packet, offset);
+				rtsp_session_send(session, tcp_packet, offset + 4);
 				if (session->is_debug && sent_count == 0) {
-					printf("+ TCP send AUDIO RTP: %d bytes, channel=2\n", (int)offset);
+					printf("+ TCP send AUDIO RTP: %d bytes, channel=2\n", (int)(offset + 4));
 				}
 			} else {
 				int ret = rtsp_udp_socket_send(streamer->audio_rtp_sock, rtp_packet, offset,
@@ -621,4 +626,3 @@ void rtsp_streamer_stream_audio_frame(rtsp_streamer_t* streamer, const uint8_t* 
 		audio_frame_count = 0;
 	}
 }
-

@@ -1,230 +1,251 @@
-#include "tusb.h"
-#include "log_print.h"
+/*
+ * Copyright (c) 2024, LISTENAI
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * USB descriptors for CherryUSB.
+ * Keep TinyUSB-era behavior:
+ *   - CONFIG_DISK_DRIVER_SDMMC=n : ADB + CDC
+ *   - CONFIG_DISK_DRIVER_SDMMC=y : runtime switch by sys.usb.msc
+ */
+
+#include "usbd_core.h"
+#include "usb_cdc.h"
+#include "usbd_adb.h"
+#include "usb_msc.h"
+
 #include <string.h>
 
-enum
-{
-  ITF_NUM_ADB = 0,
-  ITF_NUM_CDC,
-  ITF_NUM_CDC_DATA,
-#if CONFIG_APP_USB_AUDIO_ENABLE
-  ITF_NUM_AUDIO_CONTROL,     // USB Audio
-  ITF_NUM_AUDIO_STREAMING,   // USB Audio
-#endif
-  ITF_NUM_TOTAL
-};
+/* ------------------------------------------------------------------ */
+/* Endpoint addresses                                                  */
+/* ------------------------------------------------------------------ */
+#define ADB_IN_EP  0x81
+#define ADB_OUT_EP 0x02
 
-static tusb_desc_device_t const desc_device_adb = {
-    .bLength = sizeof(tusb_desc_device_t),
-    .bDescriptorType = TUSB_DESC_DEVICE,
-    .bcdUSB = 0x0200,
-    .bDeviceClass = 0,
-    .bDeviceSubClass = 0,
-    .bDeviceProtocol = 0,
-    .bMaxPacketSize0 = CFG_TUD_ENDPOINT0_SIZE,
-    .idVendor = 0x0483,
-    .idProduct = 0x0adb, // Android Debug Bridge (ADB) device
-    .bcdDevice = 0x0100,
-    .iManufacturer = 0x01,
-    .iProduct = 0x02,
-    .iSerialNumber = 0x03,
-    .bNumConfigurations = 0x01,
-};
+#define CDC_INT_EP 0x85
+#define CDC_IN_EP  0x83
+#define CDC_OUT_EP 0x04
 
-static tusb_desc_device_t const desc_device_msc = {
-    .bLength = sizeof(tusb_desc_device_t),
-    .bDescriptorType = TUSB_DESC_DEVICE,
-    .bcdUSB = 0x0200,
-    .bDeviceClass = TUSB_CLASS_MSC,
-    .bDeviceSubClass = TUSB_CLASS_VENDOR_SPECIFIC,
-    .bDeviceProtocol = 0,
-    .bMaxPacketSize0 = CFG_TUD_ENDPOINT0_SIZE,
-    .idVendor = 0x0483,
-    .idProduct = 0x4001,
-    .bcdDevice = 0x0100,
-    .iManufacturer = 0x01,
-    .iProduct = 0x02,
-    .iSerialNumber = 0x03,
-    .bNumConfigurations = 0x01,
-};
+#define MSC_IN_EP  0x83
+#define MSC_OUT_EP 0x04
 
-const char *string_desc_arr[] = {
-    (const char[]){0x09, 0x04}, // 0: is supported language is English (0x0409)
-    "ListenAi",                 // 1: Manufacturer
-    "VoiceAssistant",           // 2: Product
-    NULL,                       // 3: Serial (will be obtained dynamically)
-    "ADB Interface",            // 4: Interface
-    "Audio Interface",          // 5: Interface
-    "CDC Audio Stream",         // 6: CDC Interface
-};
 
-#define EPNUM_MSC_OUT 0x01
-#define EPNUM_MSC_IN  0x81
-
-#define ADB_BULK_OUT_EP 0x02
-#define ADB_BULK_IN_EP  0x82
-
-#define EPNUM_CDC_NOTIF 0x83
-#define EPNUM_CDC_OUT   0x04
-#define EPNUM_CDC_IN    0x84
-
-#define EPNUM_AUDIO     0x85
-#if (CFG_TUD_MAX_SPEED == OPT_MODE_HIGH_SPEED)
-#define EP_BULK_MAX_SIZE 512
+/* ------------------------------------------------------------------ */
+/* Max packet size                                                     */
+/* ------------------------------------------------------------------ */
+#ifdef CONFIG_USB_HS
+#  define EP_BULK_MPS 512
 #else
-#define EP_BULK_MAX_SIZE 64
+#  define EP_BULK_MPS 64
 #endif
 
-#define ADB_DESCRIPTOR(_itfnum, _stridx, _epout, _epin, _epsize)                                                       \
-    /* Interface */                                                                                                    \
-    9, TUSB_DESC_INTERFACE, _itfnum, 0, 2, TUSB_CLASS_VENDOR_SPECIFIC, 0x42, 0x01, _stridx, /* Endpoint Out */         \
-        7, TUSB_DESC_ENDPOINT, _epout, TUSB_XFER_BULK, U16_TO_U8S_LE(_epsize), 0,           /* Endpoint In */          \
-        7, TUSB_DESC_ENDPOINT, _epin, TUSB_XFER_BULK, U16_TO_U8S_LE(_epsize), 0
+#define USBD_VID 0x0483
 
-// #define CONFIG_TOTAL_LEN_ADB (TUD_CONFIG_DESC_LEN + CFG_TUD_AUDIO * TUD_AUDIO_MIC_FOUR_CH_DESC_LEN)
-// ADB descriptor length: 9 (interface) + 7 (ep out) + 7 (ep in) = 23
-#define ADB_DESC_LEN 23
+#define ADB_DESC_SIZE 23
+#define CDC_DESC_SIZE CDC_ACM_DESCRIPTOR_LEN
+#define MSC_DESC_SIZE MSC_DESCRIPTOR_LEN
 
-#if CONFIG_APP_USB_AUDIO_ENABLE
-#define CONFIG_TOTAL_LEN_ADB (TUD_CONFIG_DESC_LEN + ADB_DESC_LEN + TUD_CDC_DESC_LEN + CFG_TUD_AUDIO * TUD_AUDIO_MIC_FOUR_CH_DESC_LEN)
-static uint8_t const desc_cfg_adb[] = {
-    TUD_CONFIG_DESCRIPTOR(1, ITF_NUM_TOTAL, 0, CONFIG_TOTAL_LEN_ADB, TUSB_DESC_CONFIG_ATT_REMOTE_WAKEUP, 100),
-    ADB_DESCRIPTOR(ITF_NUM_ADB, 4, ADB_BULK_OUT_EP, ADB_BULK_IN_EP, EP_BULK_MAX_SIZE),
-    TUD_CDC_DESCRIPTOR(ITF_NUM_CDC, 6, EPNUM_CDC_NOTIF, 8, EPNUM_CDC_OUT, EPNUM_CDC_IN, EP_BULK_MAX_SIZE),
-    TUD_AUDIO_MIC_FOUR_CH_DESCRIPTOR(ITF_NUM_AUDIO_CONTROL, 5,
-                                     CFG_TUD_AUDIO_FUNC_1_N_BYTES_PER_SAMPLE_TX,
-                                     CFG_TUD_AUDIO_FUNC_1_N_BYTES_PER_SAMPLE_TX * 8,
-                                     EPNUM_AUDIO, CFG_TUD_AUDIO_EP_SZ_IN),
+/* ------------------------------------------------------------------ */
+/* Legacy descriptor sets                                              */
+/* ------------------------------------------------------------------ */
+#ifdef CONFIG_DISK_DRIVER_SDMMC
+extern bool app_usb_runtime_msc_only(void);
+
+/* ADB + CDC: keep historical PID and class fields. */
+enum {
+    ITF_ADB = 0,
+    ITF_CDC_CTRL,
+    ITF_CDC_DATA,
+    ITF_ADB_CDC_TOTAL,
 };
+
+#define ITF_MSC 0
+
+#define USB_CONFIG_SIZE_ADB_CDC (9 + ADB_DESC_SIZE + CDC_DESC_SIZE)
+#define USB_CONFIG_SIZE_MSC     (9 + MSC_DESC_SIZE)
+
+static const uint8_t device_descriptor_adb_cdc[] = {
+    USB_DEVICE_DESCRIPTOR_INIT(USB_2_0,
+                               0x00, 0x00, 0x00,
+                               USBD_VID, 0x0adb,
+                               0x0100,
+                               0x01)
+};
+
+static const uint8_t device_descriptor_msc[] = {
+    USB_DEVICE_DESCRIPTOR_INIT(USB_2_0,
+                               0x08, 0xff, 0x00,
+                               USBD_VID, 0x4001,
+                               0x0100,
+                               0x01)
+};
+
+static const uint8_t config_descriptor_adb_cdc[] = {
+    USB_CONFIG_DESCRIPTOR_INIT(USB_CONFIG_SIZE_ADB_CDC,
+                               ITF_ADB_CDC_TOTAL,
+                               0x01,
+                               USB_CONFIG_BUS_POWERED,
+                               100),
+    ADB_DESCRIPTOR_INIT(ITF_ADB, ADB_IN_EP, ADB_OUT_EP, EP_BULK_MPS),
+    CDC_ACM_DESCRIPTOR_INIT(ITF_CDC_CTRL, CDC_INT_EP, CDC_OUT_EP, CDC_IN_EP,
+                            EP_BULK_MPS, 0x06),
+};
+
+static const uint8_t config_descriptor_msc[] = {
+    USB_CONFIG_DESCRIPTOR_INIT(USB_CONFIG_SIZE_MSC,
+                               0x01,
+                               0x01,
+                               USB_CONFIG_BUS_POWERED,
+                               100),
+    MSC_DESCRIPTOR_INIT(ITF_MSC, MSC_OUT_EP, MSC_IN_EP, EP_BULK_MPS, 0x00),
+};
+
+static const uint8_t device_quality_descriptor_adb_cdc[] = {
+    USB_DEVICE_QUALIFIER_DESCRIPTOR_INIT(USB_2_0, 0x00, 0x00, 0x00, 0x01),
+};
+
+static const uint8_t device_quality_descriptor_msc[] = {
+    USB_DEVICE_QUALIFIER_DESCRIPTOR_INIT(USB_2_0, 0x08, 0xff, 0x00, 0x01),
+};
+
 #else
-// USB Audio disabled - removed TUD_AUDIO_MIC_FOUR_CH_DESC_LEN from total length
-#define CONFIG_TOTAL_LEN_ADB (TUD_CONFIG_DESC_LEN + ADB_DESC_LEN + TUD_CDC_DESC_LEN)
-static uint8_t const desc_cfg_adb[] = {
-    TUD_CONFIG_DESCRIPTOR(1, ITF_NUM_TOTAL, 0, CONFIG_TOTAL_LEN_ADB, TUSB_DESC_CONFIG_ATT_REMOTE_WAKEUP, 100),
-    ADB_DESCRIPTOR(ITF_NUM_ADB, 4, ADB_BULK_OUT_EP, ADB_BULK_IN_EP, EP_BULK_MAX_SIZE),
-    TUD_CDC_DESCRIPTOR(ITF_NUM_CDC, 6, EPNUM_CDC_NOTIF, 8, EPNUM_CDC_OUT, EPNUM_CDC_IN, EP_BULK_MAX_SIZE),
-    // USB Audio descriptor removed to prevent continuous isochronous packets
-    // TUD_AUDIO_MIC_FOUR_CH_DESCRIPTOR(ITF_NUM_AUDIO_CONTROL, 5,
-    //                                  CFG_TUD_AUDIO_FUNC_1_N_BYTES_PER_SAMPLE_TX,
-    //                                  CFG_TUD_AUDIO_FUNC_1_N_BYTES_PER_SAMPLE_TX * 8,
-    //                                  EPNUM_AUDIO, CFG_TUD_AUDIO_EP_SZ_IN),
+
+/* No SDMMC -> always ADB + CDC. */
+enum {
+    ITF_ADB = 0,
+    ITF_CDC_CTRL,
+    ITF_CDC_DATA,
+    ITF_ADB_CDC_TOTAL,
 };
+
+#define USB_CONFIG_SIZE_ADB_CDC (9 + ADB_DESC_SIZE + CDC_DESC_SIZE)
+
+static const uint8_t device_descriptor_adb_cdc[] = {
+    USB_DEVICE_DESCRIPTOR_INIT(USB_2_0,
+                               0x00, 0x00, 0x00,
+                               USBD_VID, 0x0adb,
+                               0x0100,
+                               0x01)
+};
+
+static const uint8_t config_descriptor_adb_cdc[] = {
+    USB_CONFIG_DESCRIPTOR_INIT(USB_CONFIG_SIZE_ADB_CDC,
+                               ITF_ADB_CDC_TOTAL,
+                               0x01,
+                               USB_CONFIG_BUS_POWERED,
+                               100),
+    ADB_DESCRIPTOR_INIT(ITF_ADB, ADB_IN_EP, ADB_OUT_EP, EP_BULK_MPS),
+    CDC_ACM_DESCRIPTOR_INIT(ITF_CDC_CTRL, CDC_INT_EP, CDC_OUT_EP, CDC_IN_EP,
+                            EP_BULK_MPS, 0x06),
+};
+
+static const uint8_t device_quality_descriptor_adb_cdc[] = {
+    USB_DEVICE_QUALIFIER_DESCRIPTOR_INIT(USB_2_0, 0x00, 0x00, 0x00, 0x01),
+};
+
 #endif
 
-
-#define CONFIG_TOTAL_LEN_MSC (TUD_CONFIG_DESC_LEN + TUD_MSC_DESC_LEN)
-static uint8_t const desc_cfg_msc[] = {
-    TUD_CONFIG_DESCRIPTOR(1, 1, 0, CONFIG_TOTAL_LEN_MSC, TUSB_DESC_CONFIG_ATT_REMOTE_WAKEUP, 100),
-    TUD_MSC_DESCRIPTOR(0, 0, EPNUM_MSC_OUT, EPNUM_MSC_IN, EP_BULK_MAX_SIZE),
+/* ------------------------------------------------------------------ */
+/* String descriptors                                                  */
+/* ------------------------------------------------------------------ */
+static const char *string_descriptors[] = {
+    (const char[]){ 0x09, 0x04 },
+    "ListenAi",
+    "VoiceAssistant",
+    NULL,
+    "ADB Interface",
+    "Audio Interface",
+    "CDC Audio Stream",
 };
 
-extern bool app_usb_msc_enabled();
+#define STRING_DESC_COUNT (sizeof(string_descriptors) / sizeof(string_descriptors[0]))
 
-uint8_t const *tud_descriptor_configuration_cb(uint8_t index)
+static char serial_str[17];
+
+static const char *build_serial_string(void)
 {
-    (void)index;
-    if (app_usb_msc_enabled()) {
-        return desc_cfg_msc;
-    }
+    volatile uint32_t *id_lo = (volatile uint32_t *)0x48600208;
+    volatile uint32_t *id_hi = (volatile uint32_t *)0x4860020c;
+    uint8_t chip_id[8];
 
-    return desc_cfg_adb;
+    memcpy(chip_id, (const void *)id_lo, 4);
+    memcpy(chip_id + 4, (const void *)id_hi, 4);
+
+    const char hex[] = "0123456789ABCDEF";
+    for (int i = 0; i < 8; i++) {
+        serial_str[i * 2] = hex[chip_id[i] >> 4];
+        serial_str[i * 2 + 1] = hex[chip_id[i] & 0x0f];
+    }
+    serial_str[16] = '\0';
+
+    return serial_str;
 }
 
-uint8_t const *tud_descriptor_device_cb(void)
+/* ------------------------------------------------------------------ */
+/* Descriptor callbacks                                                */
+/* ------------------------------------------------------------------ */
+static const uint8_t *device_descriptor_callback(uint8_t speed)
 {
-    if (app_usb_msc_enabled()) {
-        return (uint8_t const *)&desc_device_msc;
+    (void)speed;
+#ifdef CONFIG_DISK_DRIVER_SDMMC
+    if (app_usb_runtime_msc_only()) {
+        return device_descriptor_msc;
     }
-
-    return (uint8_t const *)&desc_device_adb;
+#endif
+    return device_descriptor_adb_cdc;
 }
 
-// Function to get the chip's unique ID
-static size_t get_chip_id(uint8_t *id_buffer, size_t buffer_size)
+static const uint8_t *config_descriptor_callback(uint8_t speed)
 {
-    // TODO: Read chip ID from efuse.
-    // For now, we'll use a placeholder static ID because there is no chip id in efuse.
-    const uint8_t chip_id[] = {0xFF, 0xBB, 0xCC, 0xDD, 0xEE, 0x00, 0x11, 0x22};
-    size_t id_len = sizeof(chip_id);
-
-    // Make sure we don't overflow the buffer
-    if (id_len > buffer_size) {
-        id_len = buffer_size;
+    (void)speed;
+#ifdef CONFIG_DISK_DRIVER_SDMMC
+    if (app_usb_runtime_msc_only()) {
+        return config_descriptor_msc;
     }
-
-    // Copy the ID to the provided buffer
-    memcpy(id_buffer, chip_id, id_len);
-
-    return id_len;
+#endif
+    return config_descriptor_adb_cdc;
 }
 
-// Function to get chip ID and convert it to a USB string descriptor
-static uint16_t *get_serial_string_desc(uint16_t desc_str[], size_t max_len)
+static const uint8_t *device_quality_descriptor_callback(uint8_t speed)
 {
-    uint8_t unique_id[16] = {0};
-    size_t id_len = get_chip_id(unique_id, sizeof(unique_id));
-
-    // Convert the binary ID to a hex string in UTF-16 format for USB
-    if (id_len > max_len / 4) {
-        id_len = max_len / 4; // Ensure we don't overflow
+    (void)speed;
+#ifdef CONFIG_DISK_DRIVER_SDMMC
+    if (app_usb_runtime_msc_only()) {
+        return device_quality_descriptor_msc;
     }
-
-    // Hex digits for conversion
-    const char hex_digits[] = "0123456789ABCDEF";
-
-    // Fill in the descriptor data
-
-    for (size_t i = 0; i < id_len; i++) {
-        desc_str[1 + i * 2] = hex_digits[unique_id[i] >> 4];      // High nibble
-        desc_str[1 + i * 2 + 1] = hex_digits[unique_id[i] & 0xF]; // Low nibble
-    }
-
-    // First 16-bit word contains string descriptor info
-    // 0x0300 means string descriptor with length of 3 bytes
-    // Length = num of bytes = (id_len * 4) + 2 (for descriptor header)
-    desc_str[0] = (TUSB_DESC_STRING << 8) | (id_len * 4 + 2);
-
-    return desc_str;
+#endif
+    return device_quality_descriptor_adb_cdc;
 }
 
-uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid)
+static const char *string_descriptor_callback(uint8_t speed, uint8_t index)
 {
-    (void)langid;
-    static uint16_t desc_str[32];
-    uint8_t chr_count;
+    (void)speed;
 
-    // Handle special case for language descriptor (index 0)
-    if (index == 0) {
-        memcpy(&desc_str[1], string_desc_arr[0], 2);
-        chr_count = 1;
-    }
-    // Handle special case for serial number (index 3)
-    else if (index == 3) {
-        // Serial Number is index 3 - get it dynamically from chip ID
-        return get_serial_string_desc(desc_str, 32);
-    }
-    // Handle all other descriptors with proper bounds checking
-    else if (index < sizeof(string_desc_arr) / sizeof(string_desc_arr[0])) {
-        // Get the string from the array
-        const char *str = string_desc_arr[index];
-
-        // If the string is NULL, return NULL
-        if (str == NULL) {
-            return NULL;
-        }
-
-        chr_count = strlen(str);
-        if (chr_count > 31) {
-            chr_count = 31;
-        }
-
-        // Convert ASCII to UTF-16
-        for (uint8_t i = 0; i < chr_count; i++) {
-            desc_str[1 + i] = str[i];
-        }
+    if (index == 3) {
+        return build_serial_string();
     }
 
-    // first byte is length (including header), second byte is string type
-    desc_str[0] = (TUSB_DESC_STRING << 8) | (2 * chr_count + 2);
-    return desc_str;
+    if (index >= STRING_DESC_COUNT) {
+        return NULL;
+    }
+
+    return string_descriptors[index];
 }
+
+const struct usb_descriptor app_usb_descriptor = {
+    .device_descriptor_callback = device_descriptor_callback,
+    .config_descriptor_callback = config_descriptor_callback,
+    .device_quality_descriptor_callback = device_quality_descriptor_callback,
+    .string_descriptor_callback = string_descriptor_callback,
+};
+
+/* ------------------------------------------------------------------ */
+/* Endpoint addresses exported for class modules                       */
+/* ------------------------------------------------------------------ */
+const uint8_t g_adb_in_ep = ADB_IN_EP;
+const uint8_t g_adb_out_ep = ADB_OUT_EP;
+const uint8_t g_cdc_int_ep = CDC_INT_EP;
+const uint8_t g_cdc_in_ep = CDC_IN_EP;
+const uint8_t g_cdc_out_ep = CDC_OUT_EP;
+const uint8_t g_msc_in_ep = MSC_IN_EP;
+const uint8_t g_msc_out_ep = MSC_OUT_EP;

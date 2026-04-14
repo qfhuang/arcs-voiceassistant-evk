@@ -1,0 +1,12 @@
+menu "Shell Commands"
+
+config BT_SHELL
+    bool "BT shell commands"
+    depends on MIDDLEWARE_BT_MANAGER
+    default y if MIDDLEWARE_BT_MANAGER
+    help
+      Enable BT shell commands for testing bt_manager functionality.
+      Provides: bt_scan, bt_scan_stop, bt_connect, bt_disconnect,
+      bt_audio_start, bt_audio_stop, bt_status.
+
+endmenu

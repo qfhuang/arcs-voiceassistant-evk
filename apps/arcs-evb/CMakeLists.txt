@@ -2,6 +2,17 @@ cmake_minimum_required(VERSION 3.13)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+
+if(CONFIG_BOARD_DUAL_MIC)
+    set(CONFIG_FILES dual_mic.conf CACHE STRING "ARCS-EVB managed Kconfig overlay" FORCE)
+    message(STATUS "Using arcs-evb config overlay: ${CONFIG_FILES}")
+else()
+    unset(CONFIG_FILES CACHE)
+    unset(CONFIG_FILES)
+    message(STATUS "Using arcs-evb default single-mic configuration")
+endif()
+
+
 # 设置默认板型 (如果未在命令行指定)
 if(NOT DEFINED BOARD)
     set(BOARD "arcs_evb")
@@ -57,24 +68,9 @@ add_subdirectory(${PROJECT_TOP_DIR}/modules ${CMAKE_BINARY_DIR}/modules)
 add_subdirectory(${PROJECT_TOP_DIR}/src ${CMAKE_BINARY_DIR}/src)
 
 # ========== 编译工程目录下的tone模块（需要在modules和src之后） ==========
-# 创建tone库
-listenai_library_named(app_tone)
-
-# 添加tone源文件
-listenai_library_sources(
-    ${CMAKE_CURRENT_SOURCE_DIR}/tone/app_tone.c
-)
-
-# 添加tone的include目录
 listenai_include_directories(
-    ${CMAKE_CURRENT_SOURCE_DIR}/tone
     ${TONE_GENERATED_DIR}
 )
-
-# 让tone库依赖于tone.h的生成
-if(TARGET generate_tone_header)
-    add_dependencies(app_tone generate_tone_header)
-endif()
 
 message(STATUS "Building tone module from project directory: ${CMAKE_CURRENT_SOURCE_DIR}/tone")
 # ========== tone模块编译配置结束 ==========
@@ -90,18 +86,23 @@ add_subdirectory(romfs)
 
 listenai_add_executable(${PROJECT_NAME})
 
+if(TARGET generate_tone_header)
+    # Ensure the generated tone.h exists before compiling app sources that include it.
+    add_dependencies(${PROJECT_NAME} generate_tone_header)
+endif()
+
 # add_subdirectory(msgs)
 # add_subdirectory(recognize)
 
 target_sources(
     ${PROJECT_NAME} PRIVATE
     main.c
-    voice_player.c
+    pdk_player.c
     offline_cmd.c
 )
-
-# 链接工程目录下的tone库
-listenai_link_libraries(app_tone)
+listenai_code_relocate(LIBRARY chryusb LOCATION PSRAM)
+# 链接工程目录下的tone库（当 app_tone 未作为独立库编译时，由 middleware/tone 提供）
+# listenai_link_libraries(app_tone)
 
 target_link_options(${PROJECT_NAME} PRIVATE
     -Wl,--wrap,gettimeofday
@@ -109,3 +110,10 @@ target_link_options(${PROJECT_NAME} PRIVATE
     -Wl,--wrap,time
     -Wl,--wrap,gmtime_r
 )
+
+# 远端核 (AP) 固件编译
+option(BUILD_REMOTE "Build remote AP firmware" OFF)
+
+if(BUILD_REMOTE)
+    include(build_remote.cmake)
+endif()

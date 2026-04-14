@@ -5,7 +5,7 @@
 ## 功能特性
 
 - **总线支持**: 支持 SPI 4-Wire、SPI 3-Wire、QSPI、RGB 并行等多种总线接口，支持独立命令通道（软件 SPI）
-- **面板支持**: 支持 ST7789P3、AXS15231B、ST7701S 等多款显示控制器
+- **面板支持**: 支持 ST7789P3、AXS15231B、ST7701S、NV3030B 等多款显示控制器
 - **背光控制**: 支持 PWM 调光和单线调光两种背光控制方式
 - **显示方向**: 支持 0°/90°/180°/270° 四种显示方向，可选 CPDMA 硬件加速旋转
 - **像素格式**: 支持 RGB565、RGB888、BGR565、ARGB8888、单色等多种像素格式
@@ -20,10 +20,11 @@
 # 启用 Display 驱动
 CONFIG_LISA_DISPLAY_DEVICE=y
 
-# 选择面板驱动（三选一）
+# 选择面板驱动（四选一）
 CONFIG_LISA_DISPLAY_PANEL_ST7789P3=y    # ST7789P3 面板
 # CONFIG_LISA_DISPLAY_PANEL_AXS15231B=y # AXS15231B 面板
 # CONFIG_LISA_DISPLAY_PANEL_ST7701S=y   # ST7701S 面板
+# CONFIG_LISA_DISPLAY_PANEL_NV3030B=y   # NV3030B 面板（170x320，SPI 4-Wire）
 
 # 选择总线类型（可多选，根据使用场景组合）
 CONFIG_LISA_DISPLAY_BUS_SPI_4WIRE=y     # 4线 SPI
@@ -315,6 +316,64 @@ lisa_display_write(display, 0, 0, &desc, framebuffer);
 - RGB 模式下建议使用 PSRAM 分配大容量帧缓冲
 - 根据实际硬件调整 RGB 时序参数（h_pulse_width、blanking 等）
 
+## 自定义屏幕初始化参数
+
+所有 Panel 驱动均支持在 `lisa_display_attach_bus()` 时传入自定义的初始化序列，覆盖驱动内置的默认序列。这在以下场景中非常有用：
+
+- 同一款 Panel IC 搭配不同厂商的屏幕模组，需要不同的初始化参数
+- 需要在运行时动态调整 Panel 初始化参数（如 Gamma 校正、刷新率等）
+- 快速验证新的初始化序列，无需修改驱动代码
+
+### 序列格式
+
+`custom_init_params` 是一个 `uint8_t` 数组，按照 **寄存器地址 → 参数长度 → 参数数据** 的顺序逐条排列，多条寄存器配置依次拼接：
+
+```
+[寄存器地址] [参数长度 N] [参数1] [参数2] ... [参数N] [下一个寄存器地址] [参数长度] ...
+```
+
+示例：
+
+```c
+static const uint8_t custom_init_params[] = {
+    // 寄存器地址, 参数长度, 参数数据...
+    0x36, 1, 0x00,                          // 寄存器 0x36 (MADCTL)，1 个参数
+    0x3A, 1, 0x05,                          // 寄存器 0x3A (COLMOD)，1 个参数，RGB565
+    0xB2, 5, 0x0C, 0x0C, 0x00, 0x33, 0x33, // 寄存器 0xB2 (Porch Setting)，5 个参数
+    0xC6, 1, 0x0F,                          // 寄存器 0xC6 (Frame Rate)，1 个参数，60Hz
+};
+```
+
+### 使用方法
+
+在 `lisa_display_config_t` 中设置 `panel_init_params` 和 `panel_init_params_len` 字段：
+
+```c
+lisa_display_config_t config = {
+    .bus_type = LISA_DISPLAY_BUS_SPI_4WIRE,
+    .bus_config.spi_4wire = {
+        .spi_dev = spi,
+        .cs_gpio = gpiob,
+        .cs_pin = 1,
+        .dc_gpio = gpiob,
+        .dc_pin = 0,
+        .spi_freq = 50000000,
+    },
+    .rst_gpio = gpioa,
+    .rst_pin = 1,
+    // 传入自定义初始化参数
+    .panel_init_params = custom_init_params,
+    .panel_init_params_len = sizeof(custom_init_params),
+};
+lisa_display_attach_bus(display, &config);
+```
+
+### 注意事项
+
+- 如果不设置 `panel_init_params`（或设为 `NULL`/长度为 0），驱动将使用内置的默认初始化序列
+- 序列中的寄存器地址为原始的 1 字节值（如 `0x36`），驱动会自动处理不同总线的命令格式转换
+- 驱动在解析序列时会进行边界检查，如果数据截断会输出警告日志
+
 ## 硬件配置
 
 ### 引脚复用配置
@@ -590,6 +649,7 @@ panels/README.md
 - `panels/panel_st7789p3.c` - ST7789P3 面板驱动
 - `panels/panel_axs15231b.c` - AXS15231B 面板驱动
 - `panels/panel_st7701s.c` - ST7701S 面板驱动（480x480 RGB 接口）
+- `panels/panel_nv3030b.c` - NV3030B 面板驱动（170x320 SPI 4-Wire 接口）
 
 ### 配置文件
 - `Kconfig` - 顶层配置选项
@@ -598,4 +658,5 @@ panels/README.md
 - `panels/Kconfig.st7789p3` - ST7789P3 配置
 - `panels/Kconfig.axs15231b` - AXS15231B 配置
 - `panels/Kconfig.st7701s` - ST7701S 配置
+- `panels/Kconfig.nv3030b` - NV3030B 配置
 - `CMakeLists.txt` - 构建配置

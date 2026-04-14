@@ -10,11 +10,14 @@
 
 #include "lisa_device.h"
 #include "lisa_audio.h"
+#if CONFIG_ACMF
+#include "acmf.h"
+#endif
 
 #include "cJSON.h"
-#include "voice_msg.h"
+#include "pdk_msg.h"
 #include "acomp_wakeup.h"
-#include "voice_cloud.h"
+#include "pdk_cloud.h"
 #include "app_wakeup_debug.h"
 #include "app_wakeup.h"
 
@@ -31,6 +34,33 @@
 #define BUFFER_SAMPLES      256
 
 lisa_device_t *g_audio_dev = NULL;
+
+/* 降噪后音频输出回调链表 */
+static struct app_wakeup_audio_out_node *s_audio_out_cb_head = NULL;
+
+int app_wakeup_audio_out_cb_register(struct app_wakeup_audio_out_node *entry)
+{
+    if (entry == NULL || entry->cb == NULL) {
+        return -1;
+    }
+    entry->next = s_audio_out_cb_head;
+    s_audio_out_cb_head = entry;
+    return 0;
+}
+
+int app_wakeup_audio_out_cb_unregister(struct app_wakeup_audio_out_node *entry)
+{
+    struct app_wakeup_audio_out_node **pp = &s_audio_out_cb_head;
+    while (*pp) {
+        if (*pp == entry) {
+            *pp = entry->next;
+            entry->next = NULL;
+            return 0;
+        }
+        pp = &(*pp)->next;
+    }
+    return -1;
+}
 /* Record gain configuration - Default values */
 static int32_t g_record_analog_gain = 36;      /* 30 dB */
 static int32_t g_record_digital_gain = 0;       /* 0 dB */
@@ -118,8 +148,13 @@ static int app_algo_keyword_and_kid_extract(const uint8_t *const in, uint8_t *ou
 						cJSON *key_json = cJSON_GetObjectItem(rlt0_json, "keyword");
 						cJSON *kid_json = cJSON_GetObjectItem(rlt0_json, "iresid");
 						cJSON *threshlod_json = cJSON_GetObjectItem(rlt0_json, "ncm");
-						if (key_json && threshlod_json) {
-							char *proc_keyword = __remove_digits_and_special(key_json->valuestring);
+                        cJSON *intent_json = cJSON_GetObjectItem(rlt0_json, "intent");
+                        /*兼容旧的版本协议*/
+                        if(intent_json == NULL){
+                            intent_json = cJSON_GetObjectItem(rlt0_json, "intentStr");
+                        }
+						if (key_json && threshlod_json && intent_json) {
+							char *proc_keyword = __remove_digits_and_special(intent_json->valuestring);
 							if (proc_keyword) {
 								ret = 0;
 								const int kw_len = strlen(proc_keyword);
@@ -150,10 +185,10 @@ static void wakeup_event_handler(uint32_t event, void *event_data, uint32_t even
         ret = app_algo_keyword_and_kid_extract(event_data, keyword, sizeof(keyword) - 1);
         if (ret == 0) {
             if(is_wakeup_keyword(keyword)){
-                voice_msg_pub(VOICE_MSG_WAKEUP_KEYWORD, keyword, strlen(keyword) + 1);
+                pdk_msg_pub(PDK_MSG_WAKEUP_KEYWORD, keyword, strlen(keyword) + 1);
             }
             else{
-                voice_msg_pub(VOICE_MSG_WAKEUP_COMMAND, keyword, strlen(keyword) + 1);
+                pdk_msg_pub(PDK_MSG_WAKEUP_COMMAND, keyword, strlen(keyword) + 1);
             }
         }
     } else if (event & WAKEUP_CB_EVENT_STREAM_UPDATE) {
@@ -183,10 +218,10 @@ static void wakeup_event_handler(uint32_t event, void *event_data, uint32_t even
         static acomp_wakeup_algo_mode_e prev_mode = -1;
         if(mode != prev_mode){
             if(mode == ACOMP_WAKEUP_ALGO_MODE_WAKEUP){
-                voice_msg_pub(VOICE_MSG_WAKEUP_RECOGNIZED_FINISH, NULL, 0);
+                pdk_msg_pub(PDK_MSG_WAKEUP_RECOGNIZED_FINISH, NULL, 0);
             }
             else{
-                voice_msg_pub(VOICE_MSG_WAKEUP_RECOGNIZED_START, NULL, 0);
+                pdk_msg_pub(PDK_MSG_WAKEUP_RECOGNIZED_START, NULL, 0);
             }
             LISA_LOGI(TAG, "wakeup switch mode to:%d", mode);
             prev_mode = mode;}
@@ -231,6 +266,36 @@ static void stream_data_fusion(mic_ref_in_t *algo_buf_in, mic_in_t *adc_data, re
 
 }
 
+#if CONFIG_ACMF
+static void acmf_capture_cb(const acmf_capture_event_t *event, void *user_data)
+{
+    uint8_t *buffer;
+    uint32_t buf_size;
+    uint16_t desc_idx;
+
+    if (!event->mic_data || event->mic_samples == 0) {
+        return;
+    }
+
+    buffer = acomp_wakeup_stream_tx_buffer_alloc(WAKEUP_AUDIO_MIX2CH_STREAM_CH_INDEX, &buf_size, &desc_idx);
+    if (buffer && buf_size > 0) {
+        int frames = event->mic_samples / (sizeof(mic_in_t) / sizeof(int16_t));
+        int max_frames = buf_size / sizeof(mic_ref_in_t);
+        if (frames > max_frames) {
+            frames = max_frames;
+        }
+
+        const ref_in_t *echo = (event->echo_data) ? (const ref_in_t *)event->echo_data
+                                                   : (const ref_in_t *)echo_zero;
+        stream_data_fusion((mic_ref_in_t *)buffer, (mic_in_t *)event->mic_data,
+                           (ref_in_t *)echo, frames);
+        acomp_wakeup_stream_tx_buffer_submit(WAKEUP_AUDIO_MIX2CH_STREAM_CH_INDEX,
+                                              buffer, frames * sizeof(mic_ref_in_t), desc_idx);
+    } else {
+        LOGE("acomp_wakeup_stream_tx_buffer_alloc failed");
+    }
+}
+#else
 static void audio_stream_callback(const lisa_audio_event_t *event, void *user_data)
 {
     int len;
@@ -257,6 +322,7 @@ static void audio_stream_callback(const lisa_audio_event_t *event, void *user_da
         LOGE("acomp_wakeup_stream_tx_buffer_alloc failed");
     }
 }
+#endif
 
 
 /**
@@ -335,8 +401,10 @@ static int start_playback(lisa_device_t *audio_dev)
         return ret;
     }
 
-#ifdef CONFIG_LISA_AUDIO_PLAY_ECHO_ENABLE
-    LISA_LOGI(LOG_TAG, "Playback started (Echo collection enabled)");
+#if defined(CONFIG_LISA_AUDIO_PLAY_ECHO_ENABLE)
+    LISA_LOGI(LOG_TAG, "Playback started (hardware echo enabled)");
+#elif defined(CONFIG_LISA_AUDIO_PLAY_SOFT_ECHO)
+    LISA_LOGI(LOG_TAG, "Playback started (soft echo enabled)");
 #else
     LISA_LOGI(LOG_TAG, "Playback started");
 #endif
@@ -348,48 +416,69 @@ static int audio_init(void)
 {
     int ret;
     lisa_device_t *audio_dev = NULL;
-    TaskHandle_t play_task_handle = NULL;
 
-    LISA_LOGI(TAG, "Fused format: 4-channel (mic0, mic1, ref0, ref1)");
-
-    /* Initialize audio device */
-    
     GPDMA_Initialize();
 
-    /* Get audio device */
+    /* Get audio device (needed for hardware config even with ACMF) */
     audio_dev = lisa_device_get("audio0");
     if (!audio_dev) {
         LISA_LOGE(TAG, "Failed to get audio device");
-        return NULL;
+        return -1;
     }
+    g_audio_dev = audio_dev;
     LISA_LOGI(TAG, "Audio device acquired");
 
-    /* Register unified callback */
+#if CONFIG_ACMF
+    /* Init ACMF framework and register cards */
+    acmf_init();
+#if CONFIG_ACMF_CARD_ADC
+    acmf_card_adc_init();
+#endif
+#if CONFIG_ACMF_CARD_DAC
+    acmf_card_dac_init();
+#endif
+
+    /* Open ADC handle with format */
+#if CONFIG_ACOMP_WAKEUP_ALGORITHM_TYPE_DUAL_MIC
+    acmf_config_t fmt = {.sample_rate = 16000, .channels = 2, .bits_per_sample = 16};
+#else
+    acmf_config_t fmt = {.sample_rate = 16000, .channels = 1, .bits_per_sample = 16};
+#endif
+    acmf_handle_t *adc = acmf_handle_open("adc", ACMF_CAP_INPUT, &fmt);
+    if (!adc) {
+        LISA_LOGE(TAG, "Failed to open ACMF adc handle");
+        return -1;
+    }
+
+    /* Register capture callback on handle */
+    ret = acmf_handle_capture_register(adc, acmf_capture_cb, NULL);
+    if (ret != 0) {
+        LISA_LOGE(TAG, "Failed to register ACMF capture cb: %d", ret);
+        return ret;
+    }
+    LISA_LOGI(TAG, "ACMF capture callback registered");
+#else
+    /* Register direct ISR callback */
     ret = lisa_audio_register_callback(audio_dev, audio_stream_callback, NULL);
     if (ret != LISA_DEVICE_OK) {
         LISA_LOGE(TAG, "Failed to register callback: %d", ret);
-        return NULL;
-    }
-    LISA_LOGI(TAG, "Audio callback registered");
-
-    if (!audio_dev) {
-        LISA_LOGE(TAG, "Failed to initialize audio device");
         return -1;
     }
- 
+    LISA_LOGI(TAG, "Audio callback registered");
+#endif
 
-    /* Start recording hardware (but data collection controlled by flag) */
+    /* Configure and start recording hardware */
     if (start_recording(audio_dev) != LISA_DEVICE_OK) {
         LISA_LOGE(TAG, "Failed to start recording");
-        lisa_audio_unregister_callback(audio_dev, audio_stream_callback);
         return -2;
     }
 
-    /* Start playback */
+    /* Configure and start playback hardware */
     if (start_playback(audio_dev) != LISA_DEVICE_OK) {
         LISA_LOGE(TAG, "Failed to start playback");
         return -3;
     }
+
     /* 设置相位补偿 */
     lisa_audio_phase_compensation_t phase_comp = {
         .record_skip_samples = 0,
@@ -401,13 +490,9 @@ static int audio_init(void)
         LISA_LOGE(TAG, "设置相位补偿失败: %d", ret);
         return ret;
     }
-    g_audio_dev = audio_dev;
     LISA_LOGI(TAG, "相位补偿已设置");
 
     LISA_LOGI(TAG, "System running...");
-    LISA_LOGI(TAG, "Use 'start_record' and 'stop_record' commands to control");
-
-   
     return 0;
 }
 
@@ -491,7 +576,12 @@ static void wakeup_out_stream_to_cloud(uint8_t *data, int len)
             rec_buf[i] = uac_rec[i][3];
         }
     
-        voice_cloud_chat_send_audio((uint8_t *)rec_buf, LS_RECORD_ONE_CHNNEL_SIZE);
+        pdk_cloud_chat_send_audio((uint8_t *)rec_buf, LS_RECORD_ONE_CHNNEL_SIZE);
+
+        /* 降噪后音频输出回调链表 */
+        for (struct app_wakeup_audio_out_node *n = s_audio_out_cb_head; n != NULL; n = n->next) {
+            n->cb(rec_buf, LS_RECORD_ONE_CHNNEL_SIZE);
+        }
     }
 }
 
@@ -631,8 +721,17 @@ int app_wakeup_init(struct wakeup_algo_resources *algo_res)
 }
 
 int app_wakeup_sensitivity_level_set(app_wakeup_sensitivity_level_e level){
+
+    static const int level_remap[] = {
+        [APP_WAKEUP_SENSITIVITY_LEVEL_0] = ACOMP_WAKEUP_THRESHOLD_LEVEL_1,
+        [APP_WAKEUP_SENSITIVITY_LEVEL_1] = ACOMP_WAKEUP_THRESHOLD_LEVEL_2,
+        [APP_WAKEUP_SENSITIVITY_LEVEL_2] = ACOMP_WAKEUP_THRESHOLD_LEVEL_3,
+        [APP_WAKEUP_SENSITIVITY_LEVEL_3] = ACOMP_WAKEUP_THRESHOLD_LEVEL_4,
+        [APP_WAKEUP_SENSITIVITY_LEVEL_4] = ACOMP_WAKEUP_THRESHOLD_LEVEL_5,
+    };
     
     s_sensitivity_level = level;
+    acomp_wakeup_set_threshold(level_remap[level]);
     LISA_LOGI(TAG,"app_wakeup_sensitivity_level_set %d",level);
 }
 

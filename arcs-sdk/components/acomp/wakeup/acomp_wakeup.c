@@ -400,7 +400,7 @@ int acomp_wakeup_remove_callback(wakeup_event_cb_t cb)
         return ACOMP_ERR_INVALID_STATE;
     }
 
-    ret = gcl_cb_list_remove(wakeup_handle->event_callbacks, cb);
+    ret = gcl_cb_list_remove_callback(wakeup_handle->event_callbacks, cb);
     return ret;
 }
 

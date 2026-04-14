@@ -448,7 +448,8 @@ def pack_image(input_dir, image_path, volume_name):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="ROMFS pack/list/extract tool")
-    subparsers = parser.add_subparsers(dest="command", required=True)
+    subparsers = parser.add_subparsers(dest="command")
+    subparsers.required = True
 
     pack_parser = subparsers.add_parser("pack", help="pack a directory into ROMFS image")
     pack_parser.add_argument("-i", "--input", required=True, help="input directory")

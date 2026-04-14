@@ -7,7 +7,7 @@
 #include "mcp.h"
 #include "service_camera.h"
 #include "sysheap.h"
-#include "voice_msg.h"
+#include "pdk_msg.h"
 
 static cJSON *take_photo_list(const char *name)
 {
@@ -23,7 +23,7 @@ static cJSON *take_photo_call(const char *id, const char *name, cJSON *args)
 {
     LOGI("Taking photo...");
 
-    voice_msg_pub(VOICE_MSG_CLOUD_MCP_IMAGE_RECOGNITION, (void *)id, strlen(id) + 1);
+    pdk_msg_pub(PDK_MSG_CLOUD_MCP_IMAGE_RECOGNITION, (void *)id, strlen(id) + 1);
 
     return NULL;
 }

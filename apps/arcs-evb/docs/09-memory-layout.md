@@ -52,7 +52,7 @@
 | 堆 | 大小 | 配置项 |
 |----|------|--------|
 | SRAM Heap | 23.5 KB | CONFIG_HEAP_SIZE=0x5e00 |
-| PSRAM Heap | 6.0 MB | CONFIG_PSRAM_HEAP_SIZE=0x600000 |
+| PSRAM Heap | 8.0 MB | CONFIG_PSRAM_HEAP_SIZE=0x800000 |
 | LVGL Heap | 1.0 MB | CONFIG_LVGL_HEAP_SIZE=0x100000 |
 
 ## KV 存储

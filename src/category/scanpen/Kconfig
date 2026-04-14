@@ -1,0 +1,4 @@
+menu "Scanpen Configuration"
+    depends on CATEGORY_SCANPEN
+
+endmenu

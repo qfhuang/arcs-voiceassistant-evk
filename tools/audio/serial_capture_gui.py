@@ -195,6 +195,17 @@ class AudioRecorderGUI:
         self.seq_num = 0
         self.md5_ctx = None
         self.device_md5 = None
+        self.stop_ack_received = False
+        self.stop_wait_timeout = 20.0
+        self.stop_requested = False
+        self.stop_in_progress = False
+        self.stop_deadline = 0.0
+        self.stop_start_ts = 0.0
+        self.last_stop_elapsed_ms = 0
+        self.log_debug_enabled = False
+        self.close_after_stop = False
+        self.stats_update_interval = 0.2
+        self.last_stats_update_ts = 0.0
         self.is_saving_file = False  # 记录当前是否在保存文件
 
         # 音频数据队列（用于波形显示）
@@ -216,7 +227,6 @@ class AudioRecorderGUI:
 
         # 协议解析器
         self.protocol = CDCProtocol()
-        self.lock = threading.Lock()
 
         # 创建GUI
         self.create_widgets()
@@ -351,9 +361,13 @@ class AudioRecorderGUI:
         self.device_md5_label = ttk.Label(status_frame, text="-", width=40)
         self.device_md5_label.grid(row=3, column=1, columnspan=3, sticky=tk.W)
 
+        ttk.Label(status_frame, text="STOP耗时:").grid(row=4, column=0, sticky=tk.W)
+        self.stop_cost_label = ttk.Label(status_frame, text="-", width=20)
+        self.stop_cost_label.grid(row=4, column=1, sticky=tk.W)
+
         # 启动波形更新动画
         self.ani = animation.FuncAnimation(self.fig, self.update_waveform,
-                                          interval=100, blit=False)
+                                          interval=150, blit=False)
 
     def init_waveform_lines(self):
         """初始化波形线（每个通道独立子图）"""
@@ -382,7 +396,7 @@ class AudioRecorderGUI:
 
             # 只在最后一个子图显示X轴标签
             if ch == num_channels - 1:
-                ax.set_xlabel('样本', fontsize=8)
+                ax.set_xlabel('Samples', fontsize=8)
             else:
                 ax.set_xticklabels([])
 
@@ -562,7 +576,17 @@ class AudioRecorderGUI:
 
     def update_status(self, message, color="black"):
         """更新状态信息"""
-        self.status_label.config(text=message, foreground=color)
+        if threading.current_thread() is threading.main_thread():
+            self.status_label.config(text=message, foreground=color)
+        else:
+            self.root.after(0, self.update_status, message, color)
+
+    def log_info(self, message):
+        print(message)
+
+    def log_debug(self, message):
+        if self.log_debug_enabled:
+            print(message)
 
     def update_statistics(self):
         """更新统计信息"""
@@ -572,27 +596,28 @@ class AudioRecorderGUI:
     def update_waveform(self, frame):
         """更新波形显示（多通道支持）"""
         try:
-            # 从队列获取新的音频数据
-            while not self.audio_queue.empty():
+            # 只处理队列里的“最新一帧”波形数据，避免GUI消费跟不上时占用过多CPU
+            latest_data = None
+            while True:
                 try:
-                    new_data = self.audio_queue.get_nowait()
-
-                    # 解析交叉排列的多通道数据
-                    channel_data = self.parse_interleaved_pcm(new_data)
-
-                    # 更新每个通道的数据
-                    for ch, samples in channel_data.items():
-                        if ch in self.waveform_data:
-                            # 拼接新数据
-                            self.waveform_data[ch] = np.concatenate([self.waveform_data[ch], samples])
-
-                            # 限制最大缓冲区为1000000个样本
-                            max_buffer_size = 1000000
-                            if len(self.waveform_data[ch]) > max_buffer_size:
-                                self.waveform_data[ch] = self.waveform_data[ch][-max_buffer_size:]
-
+                    latest_data = self.audio_queue.get_nowait()
                 except queue.Empty:
                     break
+
+            if latest_data is not None:
+                # 解析交叉排列的多通道数据
+                channel_data = self.parse_interleaved_pcm(latest_data)
+
+                # 更新每个通道的数据
+                for ch, samples in channel_data.items():
+                    if ch in self.waveform_data:
+                        # 拼接新数据
+                        self.waveform_data[ch] = np.concatenate([self.waveform_data[ch], samples])
+
+                        # 限制最大缓冲区为1000000个样本
+                        max_buffer_size = 1000000
+                        if len(self.waveform_data[ch]) > max_buffer_size:
+                            self.waveform_data[ch] = self.waveform_data[ch][-max_buffer_size:]
 
             # 更新每条波形线和对应子图的X轴
             num_channels = int(self.channels_var.get())
@@ -660,12 +685,16 @@ class AudioRecorderGUI:
         cmd_id = data[0]
         status = data[1]
 
+        if cmd_id == CommandID.STOP_RECORD:
+            self.stop_ack_received = True
+            self.log_info(f"[STOP] 收到停止响应，status={status}")
+
         status_str = {0: "成功", 1: "失败", 2: "忙碌", 3: "不支持"}.get(status, "未知")
         cmd_str = {1: "开始录音", 2: "停止录音", 3: "查询状态"}.get(cmd_id, f"命令{cmd_id}")
 
         message = f"{cmd_str}: {status_str}"
         color = "green" if status == 0 else "red"
-        self.update_status(message, color)
+        self.root.after(0, self.update_status, message, color)
 
     def handle_audio_data(self, data):
         """处理音频数据"""
@@ -683,7 +712,6 @@ class AudioRecorderGUI:
         # 写入文件（仅当启用保存时）
         if self.audio_file:
             self.audio_file.write(pcm_data)
-            self.audio_file.flush()
 
         # 更新MD5（无论是否保存文件都需要计算）
         self.md5_ctx.update(pcm_data)
@@ -692,8 +720,15 @@ class AudioRecorderGUI:
         self.byte_count += len(pcm_data)
         self.seq_num += 1
 
+        # 停止请求后仍继续接收并计算MD5，但不再更新波形/统计，避免STOP阶段积压
+        if self.stop_requested:
+            return
+
         # 更新GUI
-        self.root.after(0, self.update_statistics)
+        now = time.monotonic()
+        if now - self.last_stats_update_ts >= self.stats_update_interval:
+            self.last_stats_update_ts = now
+            self.root.after(0, self.update_statistics)
 
         # 添加到波形队列（无论是否保存文件都显示波形）
         try:
@@ -712,23 +747,27 @@ class AudioRecorderGUI:
             return
 
         self.device_md5 = data.hex()
-        self.device_md5_label.config(text=self.device_md5)
-
-        # 比较MD5
+        self.log_info(f"[MD5] 收到设备MD5: {self.device_md5}")
         pc_md5 = self.md5_ctx.hexdigest()
-        self.pc_md5_label.config(text=pc_md5)
-
-        # 显示结果
         if pc_md5 == self.device_md5:
             if self.is_saving_file:
-                self.update_status("录音完成，MD5校验通过 ✓", "green")
+                status_msg = "录音完成，MD5校验通过 ✓"
             else:
-                self.update_status("录音完成（未保存文件），MD5校验通过 ✓", "green")
+                status_msg = "录音完成（未保存文件），MD5校验通过 ✓"
+            status_color = "green"
         else:
             if self.is_saving_file:
-                self.update_status("录音完成，MD5校验失败 ✗", "red")
+                status_msg = "录音完成，MD5校验失败 ✗"
             else:
-                self.update_status("录音完成（未保存文件），MD5校验失败 ✗", "red")
+                status_msg = "录音完成（未保存文件），MD5校验失败 ✗"
+            status_color = "red"
+
+        def _update_md5_ui():
+            self.device_md5_label.config(text=self.device_md5)
+            self.pc_md5_label.config(text=pc_md5)
+            self.update_status(status_msg, status_color)
+
+        self.root.after(0, _update_md5_ui)
 
     def handle_frame(self, frame):
         """处理接收到的帧"""
@@ -755,13 +794,12 @@ class AudioRecorderGUI:
                     for byte in data:
                         frame = parser.parse_byte(byte)
                         if frame:
-                            with self.lock:
-                                self.handle_frame(frame)
+                            self.handle_frame(frame)
                 else:
                     time.sleep(0.01)
 
             except Exception as e:
-                print(f"接收线程异常: {e}")
+                self.log_info(f"接收线程异常: {e}")
                 break
 
     def start_recording(self):
@@ -795,6 +833,11 @@ class AudioRecorderGUI:
         self.seq_num = 0
         self.md5_ctx = hashlib.md5()
         self.device_md5 = None
+        self.stop_ack_received = False
+        self.stop_requested = False
+        self.last_stop_elapsed_ms = 0
+        self.last_stats_update_ts = 0.0
+        self.stop_cost_label.config(text="-")
 
         # 重置波形数据为字典格式（多通道）
         num_channels = int(self.channels_var.get())
@@ -844,21 +887,48 @@ class AudioRecorderGUI:
 
     def stop_recording(self):
         """停止录音"""
-        if not self.recording:
+        if not self.recording or self.stop_in_progress:
             return
 
         self.recording = False
+        self.stop_requested = True
+        self.stop_in_progress = True
+        self.stop_start_ts = time.time()
         self.update_status("正在停止录音...", "orange")
+        self.stop_btn.config(state=tk.DISABLED)
 
         # 发送停止录音命令
-        if self.send_command(CommandID.STOP_RECORD):
-            # 等待MD5数据
-            time.sleep(1)
+        if not self.send_command(CommandID.STOP_RECORD):
+            self.log_info("[STOP] 发送STOP命令失败，直接执行本地收尾")
+            self._finish_stop()
+            return
+
+        # 不阻塞Tk主线程，周期轮询MD5/STOP响应，避免接收线程卡在UI调用上
+        self.stop_deadline = time.time() + self.stop_wait_timeout
+        self.root.after(20, self._poll_stop_completion)
+
+    def _poll_stop_completion(self):
+        """轮询STOP完成状态（主线程）"""
+        got_md5 = self.device_md5 is not None
+        got_stop_ack = self.stop_ack_received
+        timed_out = time.time() >= self.stop_deadline
+
+        if (got_md5 and got_stop_ack) or timed_out:
+            self.log_info(f"[STOP] 等待结束: MD5={'Y' if got_md5 else 'N'}, STOP_ACK={'Y' if got_stop_ack else 'N'}")
+            self._finish_stop()
+            return
+
+        self.root.after(20, self._poll_stop_completion)
+
+    def _finish_stop(self):
+        """执行停止录音的本地资源回收"""
+        if not self.stop_in_progress:
+            return
 
         # 停止接收线程
         self.running = False
-        if self.rx_thread:
-            self.rx_thread.join(timeout=2)
+        if self.rx_thread and self.rx_thread.is_alive():
+            self.rx_thread.join(timeout=0.3)
 
         # 关闭文件和串口
         if self.audio_file:
@@ -871,21 +941,42 @@ class AudioRecorderGUI:
 
         self.start_btn.config(state=tk.NORMAL)
         self.stop_btn.config(state=tk.DISABLED)
+        self.stop_in_progress = False
+        if self.stop_start_ts > 0:
+            self.last_stop_elapsed_ms = int((time.time() - self.stop_start_ts) * 1000)
+            self.stop_start_ts = 0.0
+        self.stop_cost_label.config(text=f"{self.last_stop_elapsed_ms} ms")
+        self.log_info(f"[STOP] 本次耗时: {self.last_stop_elapsed_ms} ms")
 
-        # 如果没有收到MD5数据，显示停止信息
-        if not self.device_md5:
-            if self.is_saving_file:
-                self.update_status("录音已停止", "orange")
+        # 如果没有收到MD5/STOP响应，显示停止信息
+        got_md5 = self.device_md5 is not None
+        got_stop_ack = self.stop_ack_received
+        if not got_md5 or not got_stop_ack:
+            if not got_md5 and not got_stop_ack:
+                self.update_status("录音已停止：未收到MD5和STOP响应", "orange")
+            elif not got_md5:
+                self.update_status("录音已停止：未收到MD5", "orange")
             else:
-                self.update_status("录音已停止（未保存文件）", "orange")
+                self.update_status("录音已停止：未收到STOP响应", "orange")
+
+        if self.close_after_stop:
+            self.root.destroy()
+
+    def _try_close_after_stop(self):
+        """等待STOP回收完成后再关闭窗口"""
+        if self.stop_in_progress:
+            self.root.after(50, self._try_close_after_stop)
+            return
+        self.root.destroy()
 
     def on_closing(self):
         """窗口关闭事件"""
-        if self.recording:
+        if self.recording or self.stop_in_progress:
             if messagebox.askokcancel("退出", "录音正在进行，确定要退出吗？"):
-                self.stop_recording()
-                time.sleep(0.5)
-                self.root.destroy()
+                self.close_after_stop = True
+                if self.recording and not self.stop_in_progress:
+                    self.stop_recording()
+                self.root.after(50, self._try_close_after_stop)
         else:
             self.root.destroy()
 

@@ -8,5 +8,6 @@ menu "Voice Application"
 rsource "../../modules/Kconfig"
 rsource "../../src/Kconfig"
 orsource "../../apps-ui/Kconfig"
+rsource "Kconfig.net"
 
 endmenu

@@ -1,4 +1,4 @@
-# LISA Camera 摄像头驱动示例
+# LISA Camera 摄像头捕获示例
 
 ## 功能说明
 
@@ -47,6 +47,12 @@
 .. include:: /sample_build.rst
 ```
 
+## 烧录
+
+```{eval-rst}
+.. include:: /sample_flash.rst
+```
+
 ## 预期输出
 
 ```
@@ -67,30 +73,13 @@ Frame 2 sending...
 
 ## 核心 API
 
-### 设备管理
-
 | API | 说明 |
 |-----|------|
 | `lisa_device_get()` | 获取设备对象 |
 | `lisa_device_ready()` | 检查设备是否就绪 |
-
-### 总线配置
-
-| API | 说明 |
-|-----|------|
-| `lisa_camera_attach_bus()` | 附加DVP/SPI总线接口 |
-
-### 摄像头配置
-
-| API | 说明 |
-|-----|------|
-| `lisa_camera_setup()` | 配置摄像头参数（分辨率、格式等）|
+| `lisa_camera_attach_bus()` | 附加 DVP/SPI 总线接口 |
+| `lisa_camera_setup()` | 配置摄像头参数（分辨率、格式等） |
 | `lisa_camera_get_capabilities()` | 查询摄像头能力 |
-
-### 图像捕获
-
-| API | 说明 |
-|-----|------|
 | `lisa_camera_start()` | 启动摄像头 |
 | `lisa_camera_stop()` | 停止摄像头 |
 | `lisa_camera_capture()` | 捕获一帧图像 |

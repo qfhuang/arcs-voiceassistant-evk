@@ -8,7 +8,7 @@ export APP_PATH=arcs/wifi_bt_demo
 
 SHRINK ?= 0
 
-BT_MODE = bt_dual_mode
+BT_MODE = bt_dual
 
 #CONFIG_DEEP_SLEEP/CONFIG_GPIO_ADC_TEST just for testing
 CONFIG_DEEP_SLEEP = 1

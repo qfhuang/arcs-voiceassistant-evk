@@ -1,1 +1,2 @@
+listenai_add_subdirectory_ifdef(CONFIG_SCAN_SERVER scan_server)
 listenai_add_subdirectory_ifdef(CONFIG_SERVER_VOICE_LSCHAT lschat_server)

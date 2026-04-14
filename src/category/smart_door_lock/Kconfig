@@ -1,0 +1,22 @@
+menu "Smart Door Lock Configuration"
+    depends on CATEGORY_SMART_DOOR_LOCK
+
+config DOOR_LOCK_FACE_DETECT
+    bool "Enable face detection flow"
+    default y
+    help
+      Enable IR camera + face/liveness detection flow.
+
+config DOOR_LOCK_DISPLAY
+    bool "Enable camera display flow"
+    default y
+    help
+      Enable RGB camera to display preview flow.
+
+config DOOR_LOCK_CLOUD_STREAM
+    bool "Enable cloud streaming flow"
+    default y
+    help
+      Enable RGB camera to cloud streaming flow.
+
+endmenu

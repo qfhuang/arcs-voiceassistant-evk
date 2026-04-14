@@ -319,17 +319,14 @@ static void cat_uart_process_task(void *arg)
     cat_uart_adapter_t *adapter = (cat_uart_adapter_t *)arg;
 
     while (adapter->task_running) {
-        if (ringbuf_is_empty(adapter) && adapter->cat_obj->state == CAT_STATE_IDLE) {
-            xSemaphoreTake(adapter->data_sem, portMAX_DELAY);
-        }
-
-        if (!adapter->task_running) {
-            break;
-        }
-
         cat_status status = cat_service(adapter->cat_obj);
-        if (status == CAT_STATUS_ERROR) {
-            LOGE("cAT service error");
+
+        if (ringbuf_is_empty(adapter)) {
+            if (status == CAT_STATUS_OK) {
+                xSemaphoreTake(adapter->data_sem, portMAX_DELAY);
+            } else {
+                vTaskDelay(pdMS_TO_TICKS(1));
+            }
         }
     }
 

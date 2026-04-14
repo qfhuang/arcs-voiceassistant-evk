@@ -11,18 +11,27 @@
 #include "lisa_ui.h"
 #include "lisa_ui_invoke.h"
 
+#ifdef CONFIG_WIFI_MANAGER
 #include "model_wifi.h"
+#endif
 #include "model_qrcode.h"
 
 #ifdef LISA_UI_PLATFORM_ARCS
-#include "bt_app_if.h"
+#include "lisa_ble_api.h"
 #include "lisa_thread.h"
 #include "HTTPCUsr_api.h"
-#include "voice_msg.h"
+#include "pdk_msg.h"
 #include "lvgl.h"
 #include "cJSON.h"
 #include "app_datas.h"
 #include "lisa_ui_invoke.h"
+#include "sysutils.h"
+#endif
+
+#ifdef LISA_UI_PLATFORM_ARCS
+#define MODEL_QRCODE_CTX_SECTION __psram_bss__
+#else
+#define MODEL_QRCODE_CTX_SECTION
 #endif
 
 LV_IMG_DECLARE(ble_qr);
@@ -49,7 +58,7 @@ typedef struct {
     lv_img_dsc_t quota_qrcode_img;
 } qrcode_model_ctx_t;
 
-static qrcode_model_ctx_t g_qrcode_ctx = {0};
+MODEL_QRCODE_CTX_SECTION static qrcode_model_ctx_t g_qrcode_ctx;
 
 // Default text strings
 static const char *DEFAULT_NOT_CONNECTED_TEXT = "当前网络未连接请使用微信扫码配网";
@@ -233,7 +242,7 @@ static void download_qrcode_start(void)
     }
 }
 
-static void voice_cloud_role_setting_qrcode_handle(void *unused, uint32_t msg_id, void *data, uint32_t len,
+static void pdk_cloud_role_setting_qrcode_handle(void *unused, uint32_t msg_id, void *data, uint32_t len,
                                                    void *user_data)
 {
     if (!data || len == 0 || len >= sizeof(g_qrcode_ctx.role_setting_qrcode_url)) {
@@ -402,7 +411,7 @@ struct auth_failed_rsp {
     uint8_t auth_failed;
 };
 
-static void get_auth_failed_worker(void *data, uint32_t len, struct voice_invoke_rsp *rsp)
+static void get_auth_failed_worker(void *data, uint32_t len, struct pdk_invoke_rsp *rsp)
 {
     struct auth_failed_rsp *auth_rsp = (struct auth_failed_rsp *)rsp;
     struct app_datas *app_datas = get_app_datas();
@@ -416,7 +425,7 @@ static void get_auth_failed_worker(void *data, uint32_t len, struct voice_invoke
     }
 }
 
-static void voice_cloud_show_qrcode_handle(void *unused, uint32_t msg_id, void *data, uint32_t len,
+static void pdk_cloud_show_qrcode_handle(void *unused, uint32_t msg_id, void *data, uint32_t len,
                                           void *user_data)
 {
     if (!data || len == 0) {
@@ -495,9 +504,9 @@ int model_qrcode_init(void)
 
     g_qrcode_ctx.initialized = true;
 #ifdef LISA_UI_PLATFORM_ARCS
-    voice_msg_sub(VOICE_MSG_CLOUD_ROLE_SETTING_QRCODE, voice_cloud_role_setting_qrcode_handle, NULL);
-    voice_msg_sub(VOICE_MSG_CLOUD_SHOW_QRCODE, voice_cloud_show_qrcode_handle, NULL);
-    LISA_UI_LOGI("Subscribed to VOICE_MSG_CLOUD_SHOW_QRCODE");
+    pdk_msg_sub(PDK_MSG_CLOUD_ROLE_SETTING_QRCODE, pdk_cloud_role_setting_qrcode_handle, NULL);
+    pdk_msg_sub(PDK_MSG_CLOUD_SHOW_QRCODE, pdk_cloud_show_qrcode_handle, NULL);
+    LISA_UI_LOGI("Subscribed to PDK_MSG_CLOUD_SHOW_QRCODE");
 #endif
 
     return 0;
@@ -542,15 +551,20 @@ int model_qrcode_get_config_data(qrcode_data_t *data)
         model_qrcode_init();
     }
 
+#ifdef CONFIG_WIFI_MANAGER
     model_wifi_status_t wifi_sta = model_wifi_get_status();
 
     if (wifi_sta == MODEL_WIFI_STATUS_DISCONNECTED || wifi_sta == MODEL_WIFI_STATUS_UNKNOWN) {
+#else
+    // In 4G mode, always show BLE QR code
+    {
+#endif
         data->status = QR_STATUS_NOT_CONNECTED;
         data->top_text = DEFAULT_NOT_CONNECTED_TEXT;
         data->bottom_text = "";
         data->qr_image = &ble_qr;
 #ifdef LISA_UI_PLATFORM_ARCS
-        app_ble_adv_start(0, BLE_ADV_GEN);
+        lisa_ble_adv_start(0, LISA_BLE_ADV_GEN);
 #endif
         return 0;
     }
@@ -561,8 +575,8 @@ int model_qrcode_get_config_data(qrcode_data_t *data)
         .auth_failed = 0,
     };
 
-    int r = voice_invoke_sync(get_auth_failed_worker, NULL, 0,
-                              (struct voice_invoke_rsp *)&auth_rsp, 1000);
+    int r = pdk_invoke_sync(get_auth_failed_worker, NULL, 0,
+                              (struct pdk_invoke_rsp *)&auth_rsp, 1000);
 
     if (r == 0 && auth_rsp.err == 0 && auth_rsp.auth_failed) {
         data->top_text = "云端鉴权失败";

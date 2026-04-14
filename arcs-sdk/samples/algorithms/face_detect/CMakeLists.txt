@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.13)
+cmake_minimum_required(VERSION 3.19)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
@@ -6,7 +6,7 @@ find_package(listenai-cmake REQUIRED HINTS $ENV{ARCS_BASE})
 
 project(arcs)
 
-listenai_include_directories(${CMAKE_CURRENT_SOURCE_DIR})
+# listenai_include_directories(${CMAKE_CURRENT_SOURCE_DIR})
 
 add_subdirectory(src)
 

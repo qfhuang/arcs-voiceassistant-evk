@@ -57,13 +57,42 @@ cd /path/to/arcs-evb
 ./build.sh -S ./apps/arcs-evb -C
 ```
 
+#### 一键编译 AP / CP 并打包单麦资源
+
+```bash
+./build.sh -S ./apps/arcs-evb -DBUILD_REMOTE=y -DCONFIG_APLICATION_PACK_IMAGES=y
+```
+
+编译完成后会得到以下产物：
+
+- `build/arcs-evb.bin`：CP 固件
+- `build/remote-ap/arcs.bin`：AP 固件
+- `build/romfs.bin`：ROMFS 镜像
+- `apps/arcs-evb/res/signle-mic/`：最终交付目录，仅保留 `boot.bin`、`ap.bin`、`romfs.bin`、`cp.bin` 和 `arcs-evb-all.bin`
+
+#### 一键编译双麦 AP / CP
+
+```bash
+./build.sh -S ./apps/arcs-evb -DCONFIG_BOARD_DUAL_MIC=y -DBUILD_REMOTE=y
+```
+
+如需同步刷新双麦交付目录中的 `ap.bin` 和 `cp.bin`：
+
+```bash
+./build.sh -S ./apps/arcs-evb -DCONFIG_BOARD_DUAL_MIC=y -DBUILD_REMOTE=y -DCONFIG_APLICATION_PACK_IMAGES=y -t pack_images
+```
+
+双麦也会生成合并固件 `arcs-evb-all.bin`，资源目录为 `apps/arcs-evb/res/dual-mic/`。
+
 ---
 
 ### 2. 烧录固件
 
+当前单麦版本统一使用 ROMFS 方式交付资源，`apps/arcs-evb/res/signle-mic/` 不再重复保存 `tone.bin` 和 `algo/*` 分散资源。
+
 项目支持两种资源打包方式：**资源分散方式** 和 **ROMFS 打包方式**，烧录分区有所不同。
 
-#### 方式一：资源分散方式（默认）
+#### 方式一：资源分散方式（历史流程）
 
 将资源文件（`algo.bin`、`wrap.json`、`tone.bin`）分别烧录到不同的 FLASH 分区。
 
@@ -155,7 +184,7 @@ ROMFS（Read-Only Memory File System）是一种只读文件系统，用于将�
 
 ### ROMFS 镜像生成流程
 
-编译时，CMake 会自动调用 `genromfs` 工具，将 `apps/arcs-evb/romfs/image/` 目录下的所有文件打包成 `romfs.image`。
+编译时，CMake 会自动调用 `genromfs` 工具，将 `apps/arcs-evb/romfs/image/` 目录下的所有文件打包成 `romfs.bin`。
 
 #### 自动生成配置
 
@@ -167,7 +196,7 @@ set(ROMFS_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/image")
 
 # ROMFS 输出目录
 set(ROMFS_OUTPUT_DIR "${CMAKE_BINARY_DIR}")
-set(ROMFS_IMAGE_FILE "${ROMFS_OUTPUT_DIR}/romfs.image")
+set(ROMFS_IMAGE_FILE "${ROMFS_OUTPUT_DIR}/romfs.bin")
 
 # 检查 genromfs 工具是否可用
 find_program(GENROMFS_EXECUTABLE genromfs)
@@ -180,7 +209,7 @@ add_custom_target(generate_romfs_image ALL
 )
 ```
 
-编译完成后，ROMFS 镜像文件将生成到 `build/romfs.image`。
+编译完成后，ROMFS 镜像文件将生成到 `build/romfs.bin`。
 
 #### 手动生成 ROMFS 镜像
 
@@ -191,16 +220,16 @@ add_custom_target(generate_romfs_image ALL
 sudo apt-get install genromfs
 
 # 生成 ROMFS 镜像
-genromfs -f romfs.image -d apps/arcs-evb/romfs/image -V arcs-evb
+genromfs -f romfs.bin -d apps/arcs-evb/romfs/image -V arcs-evb
 
 # 查看镜像信息
-file romfs.image
-# 输出：romfs.image: romfs filesystem, version 1 2956368 bytes, named arcs-evb.
+file romfs.bin
+# 输出：romfs.bin: romfs filesystem, version 1 2956368 bytes, named arcs-evb.
 ```
 
 **genromfs 参数说明：**
 
-- `-f romfs.image`：指定输出的镜像文件名
+- `-f romfs.bin`：指定输出的镜像文件名
 - `-d apps/arcs-evb/romfs/image`：指定源文件目录
 - `-V arcs-evb`：指定卷标名称（volume label）
 
@@ -294,7 +323,7 @@ prompt=请通过"小聆小聆"唤醒我   # 提示语（播报文本）
 ### 如何修改 ROMFS 内容？
 
 1. 修改源文件目录 `apps/arcs-evb/romfs/image/` 下的文件
-2. 重新编译项目，CMake 会自动重新生成 `romfs.image`
+2. 重新编译项目，CMake 会自动重新生成 `romfs.bin`
 3. 烧录新的 `romfs.bin` 到设备
 
 **示例：修改唤醒词**
@@ -310,7 +339,7 @@ keyword=xiao du xiao du
 ./build.sh -S ./apps/arcs-evb -C
 
 # 烧录新的 ROMFS 镜像
-adb push build/romfs.image /RAW/NAND/100000
+adb push build/romfs.bin /RAW/NAND/100000
 ```
 
 ---
@@ -455,7 +484,7 @@ export NUCLEI_TOOLCHAIN_PATH=/path/to/listenai-dev-tools/gcc
 
 **错误信息：**
 ```
-genromfs not found in PATH, romfs.image will not be generated automatically
+genromfs not found in PATH, romfs.bin will not be generated automatically
 ```
 
 **解决方法：**

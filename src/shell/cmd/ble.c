@@ -4,7 +4,7 @@
 #include "cmd.h"
 #include "stddef.h"
 #include "string.h"
-#include "bt_app_if.h"
+#include "lisa_ble_api.h"
 
 static int ble_cmd_help(int argc, char **argv);
 
@@ -18,7 +18,7 @@ static int ble_cmd_help(int argc, char **argv);
 static int ble_net_start(int argc, char **argv)
 {
     uint8_t adv_id = 0;
-    uint8_t adv_type = BLE_ADV_GEN;
+    uint8_t adv_type = LISA_BLE_ADV_GEN;
 
     if (argc >= 1) {
         adv_id = (uint8_t)atoi(argv[0]);
@@ -27,20 +27,20 @@ static int ble_net_start(int argc, char **argv)
     if (argc >= 2) {
         adv_type = (uint8_t)atoi(argv[1]);
 
-        if (adv_type > BLE_ADV_DIR_HDC) {
+        if (adv_type > LISA_BLE_ADV_DIR_HDC) {
             printf("Invalid adv_type. Valid values: 0-3\n");
-            printf("  0: BLE_ADV_GEN (General)\n");
-            printf("  1: BLE_ADV_GEN_PAIRED (General Paired)\n");
-            printf("  2: BLE_ADV_DIR (Directed)\n");
-            printf("  3: BLE_ADV_DIR_HDC (Directed High Duty Cycle)\n");
+            printf("  0: LISA_BLE_ADV_GEN (General)\n");
+            printf("  1: LISA_BLE_ADV_GEN_PAIRED (General Paired)\n");
+            printf("  2: LISA_BLE_ADV_DIR(Directed)\n");
+            printf("  3: LISA_BLE_ADV_DIR_HDC (Directed High Duty Cycle)\n");
             return -1;
         }
     }
 
     printf("Starting BLE advertising (adv_id=%d, adv_type=%d)...\n", adv_id, adv_type);
 
-    uint8_t ret = app_ble_adv_start(adv_id, adv_type);
-    if (ret != pdTRUE) {
+    uint8_t ret = lisa_ble_adv_start(adv_id, adv_type);
+    if (ret != 0) {
         printf("Failed to start BLE advertising, error code: %d\n", ret);
         return -1;
     }
@@ -66,8 +66,8 @@ static int ble_net_stop(int argc, char **argv)
 
     printf("Stopping BLE advertising (adv_id=%d)...\n", adv_id);
 
-    uint8_t ret = app_ble_adv_stop(adv_id);
-    if (ret != pdTRUE) {
+    uint8_t ret = lisa_ble_adv_stop(adv_id);
+    if (ret != 0) {
         printf("Failed to stop BLE advertising, error code: %d\n", ret);
         return -1;
     }
@@ -99,10 +99,10 @@ static int ble_cmd_help(int argc, char **argv)
     }
 
     printf("\nAdv Type Values:\n");
-    printf("  0: BLE_ADV_GEN (General)\n");
-    printf("  1: BLE_ADV_GEN_PAIRED (General Paired)\n");
-    printf("  2: BLE_ADV_DIR (Directed)\n");
-    printf("  3: BLE_ADV_DIR_HDC (Directed High Duty Cycle)\n");
+    printf("  0: LISA_BLE_ADV_GEN (General)\n");
+    printf("  1: LISA_BLE_ADV_GEN_PAIRED (General Paired)\n");
+    printf("  2: LISA_BLE_ADV_DIR(Directed)\n");
+    printf("  3: LISA_BLE_ADV_DIR_HDC (Directed High Duty Cycle)\n");
 
     return 0;
 }

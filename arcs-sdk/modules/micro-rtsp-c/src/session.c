@@ -26,6 +26,42 @@ void rtsp_session_handle_command_option(rtsp_session_t* session);
 void rtsp_session_handle_command_describe(rtsp_session_t* session);
 void rtsp_session_handle_command_setup(rtsp_session_t* session);
 void rtsp_session_handle_command_play(rtsp_session_t* session);
+void rtsp_session_handle_command_teardown(rtsp_session_t* session);
+
+static int rtsp_socket_send_all(int sock, const void *buf, size_t len) {
+	const uint8_t *ptr = (const uint8_t *)buf;
+	size_t sent = 0;
+
+	while (sent < len) {
+		int ret = send(sock, ptr + sent, len - sent, 0);
+		if (ret <= 0) {
+			return -1;
+		}
+		sent += (size_t)ret;
+	}
+
+	return 0;
+}
+
+int rtsp_session_send(rtsp_session_t* session, const void *buf, size_t len) {
+	int ret;
+
+	if (session == NULL || buf == NULL || len == 0) {
+		return -1;
+	}
+
+	if (session->send_lock != NULL) {
+		rtos_mutex_lock(session->send_lock);
+	}
+
+	ret = rtsp_socket_send_all(session->client, buf, len);
+
+	if (session->send_lock != NULL) {
+		rtos_mutex_unlock(session->send_lock);
+	}
+
+	return ret;
+}
 
 
 
@@ -57,12 +93,20 @@ void rtsp_session_init(rtsp_session_t* session, int client, rtsp_streamer_t* str
 	session->command.type = RTSP_UNKNOWN;
 	session->is_debug = false;
 	session->peer_addr = 0;
+	session->send_lock = NULL;
+	if (rtos_mutex_create(&session->send_lock) != 0) {
+		session->send_lock = NULL;
+	}
 }
 
 void rtsp_session_deinit(rtsp_session_t* session) {
 	rtsp_streamer_deinit_udp_transport(session->streamer);
 	if (session->streamer->audio_enabled) {
 		rtsp_streamer_deinit_audio_udp_transport(session->streamer);
+	}
+	if (session->send_lock != NULL) {
+		rtos_mutex_delete(session->send_lock);
+		session->send_lock = NULL;
 	}
 	close(session->client);
 }
@@ -373,9 +417,7 @@ rtsp_command rtsp_session_handle_request(rtsp_session_t* session, char* request,
 				rtsp_session_handle_command_play(session);
 				break;
 			case RTSP_TEARDOWN:
-				// TEARDOWN handled in rtsp_session_start by setting is_stopped
-				printf("+ TEARDOWN received, stopping session\n");
-				session->is_stopped = true;
+				rtsp_session_handle_command_teardown(session);
 				break;
 			default:
 				printf("handle_request: unknown command type: %d\n", session->command.type);
@@ -397,7 +439,7 @@ void rtsp_session_handle_command_option(rtsp_session_t* session) {
 		session->cseq
 	);
 
-	send(session->client, response, strlen(response), 0);
+	rtsp_session_send(session, response, strlen(response));
 }
 
 bool rtsp_session_validate_stream_id(rtsp_session_t* session) {
@@ -438,7 +480,7 @@ void rtsp_session_handle_command_describe(rtsp_session_t* session) {
 			rtsp_session_generate_date_header()
 		);
 
-		send(session->client, response, strlen(response), 0);
+		rtsp_session_send(session, response, strlen(response));
 		return;
 	}
 
@@ -486,12 +528,13 @@ void rtsp_session_handle_command_describe(rtsp_session_t* session) {
 		snprintf(sdp_buf + sdp_offset, sizeof(sdp_buf) - sdp_offset,
 		  "m=audio 0 RTP/AVP %u\r\n"
 		  "c=IN IP4 0.0.0.0\r\n"
-		  "a=rtpmap:%u %s/%u\r\n"
+		  "a=rtpmap:%u %s/%u/%u\r\n"
 		  "a=control:track2\r\n",
 		  session->streamer->audio_config.payload_type,
 		  session->streamer->audio_config.payload_type,
 		  session->streamer->audio_config.codec_name,
-		  session->streamer->audio_config.sample_rate
+		  session->streamer->audio_config.sample_rate,
+		  session->streamer->audio_config.channels
 		);
 	}
 
@@ -524,7 +567,8 @@ void rtsp_session_handle_command_describe(rtsp_session_t* session) {
 		printf("+ DESCRIBE response (%d bytes):\n%s\n", (int)strlen(response), response);
 	}
 
-	int sent = send(session->client, response, strlen(response), 0);
+	int sent = rtsp_session_send(session, response, strlen(response)) == 0 ?
+	           (int)strlen(response) : -1;
 
 	if (session->is_debug) {
 		printf("+ DESCRIBE sent: %d bytes (expected %d)\n", sent, (int)strlen(response));
@@ -627,7 +671,7 @@ void rtsp_session_handle_command_setup(rtsp_session_t* session) {
 		session->id
 	);
 
-	send(session->client, response, strlen(response), 0);
+	rtsp_session_send(session, response, strlen(response));
 }
 
 void rtsp_session_handle_command_play(rtsp_session_t* session) {
@@ -668,7 +712,24 @@ void rtsp_session_handle_command_play(rtsp_session_t* session) {
 		rtp_info
 	);
 
-	send(session->client, response, strlen(response), 0);
+	rtsp_session_send(session, response, strlen(response));
+}
+
+void rtsp_session_handle_command_teardown(rtsp_session_t* session) {
+	static char response[1024];
+
+	RTSP_WRITE_RESPONSE(
+		"RTSP/1.0 200 OK\r\nCSeq: %u\r\n"
+		"%s\r\n"
+		"Session: %i\r\n\r\n",
+		session->cseq,
+		rtsp_session_generate_date_header(),
+		session->id
+	);
+
+	rtsp_session_send(session, response, strlen(response));
+	printf("+ TEARDOWN received, stopping session\n");
+	session->is_stopped = true;
 }
 
 static inline int rtsp_client_read_tm(int client, char *buf, size_t size, uint32_t timeout_ms) {
@@ -748,7 +809,7 @@ bool rtsp_session_start(rtsp_session_t* session, uint32_t read_timeout_ms) {
 
 			if (state == HDR_STATE_INVALID) {
 				int len = snprintf(received, sizeof(received), "RTSP/1.0 400 Bad Request\r\nCSeq: %u\r\n\r\n", session->cseq);
-				send(session->client, received, len, 0);
+				rtsp_session_send(session, received, len);
 				buf_pos = 0;
 				return false;
 			}

@@ -1,0 +1,37 @@
+{
+    "base_dir": ".",
+    "output": "arcs-evb-all.bin",
+    "fill": "0xFF",
+    "partitions": [
+        {
+            "file": "boot.bin",
+            "address": "0x000000",
+            "desc": "BOOT固件"
+        },
+        {
+            "file": "ap.bin",
+            "address": "0x040000",
+            "desc": "AP固件"
+        },
+        {
+            "file": "tone.bin",
+            "address": "0x100000",
+            "desc": "本地提示音"
+        },
+        {
+            "file": "algo/model.bin",
+            "address": "0x200000",
+            "desc": "算法资源"
+        },
+        {
+            "file": "algo/wrap.json",
+            "address": "0x4d0000",
+            "desc": "算法资源配置"
+        },
+        {
+            "file": "cp.bin",
+            "address": "0x800000",
+            "desc": "CP固件"
+        }
+    ]
+}

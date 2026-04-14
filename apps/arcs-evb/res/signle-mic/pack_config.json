@@ -1,0 +1,27 @@
+{
+    "base_dir": ".",
+    "output": "arcs-evb-all.bin",
+    "fill": "0xFF",
+    "partitions": [
+        {
+            "file": "boot.bin",
+            "address": "0x000000",
+            "desc": "BOOT固件"
+        },
+        {
+            "file": "ap.bin",
+            "address": "0x040000",
+            "desc": "AP固件"
+        },
+        {
+            "file": "romfs.bin",
+            "address": "0x100000",
+            "desc": "ROMFS资源"
+        },
+        {
+            "file": "cp.bin",
+            "address": "0x800000",
+            "desc": "CP固件"
+        }
+    ]
+}

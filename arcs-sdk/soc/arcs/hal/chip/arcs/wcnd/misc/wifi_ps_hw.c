@@ -18,6 +18,8 @@
 #include "wifi_ps_hw.h"
 #include "rf_drv.h"
 
+extern void wifi_ps_hw_register(struct wifi_ps_hw_ops *ops);
+
 static int32_t wifi_ps_hw_suspend(uint32_t sleep_time, int32_t power_off)
 {
     ls_rf_suspend(RF_MODE_WIFI, 1);

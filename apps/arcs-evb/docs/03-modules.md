@@ -5,7 +5,7 @@
 ```
 apps/arcs-evb/
 ├── main.c                   # 应用入口
-├── voice_player.c           # 语音播放控制
+├── pdk_player.c           # 语音播放控制
 ├── prj.conf                 # Kconfig 配置
 ├── CMakeLists.txt           # 构建配置
 ├── services/                # 应用服务
@@ -95,7 +95,7 @@ struct app_datas {
     // 连接状态
     uint8_t wifi_connected;          // WiFi 连接状态
     uint8_t network_connected;       // 网络连接状态
-    uint8_t voice_cloud_connected;   // 云端连接状态
+    uint8_t pdk_cloud_connected;   // 云端连接状态
 
     // 功能配置
     uint8_t full_duplex;             // 全双工模式

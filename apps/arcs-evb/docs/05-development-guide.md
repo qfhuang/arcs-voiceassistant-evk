@@ -2,10 +2,10 @@
 
 ## 添加新消息类型
 
-1. **定义消息 ID** (`voice_msg.h`)：
+1. **定义消息 ID** (`pdk_msg.h`)：
 ```c
 // 在对应的 Domain 中添加
-#define VOICE_MSG_MY_CUSTOM_EVENT VOICE_MSG_ID(VOICE_DOMAIN_APPLICATION, 1)
+#define VOICE_MSG_MY_CUSTOM_EVENT PDK_MSG_ID(PDK_DOMAIN_APPLICATION, 1)
 ```
 
 2. **创建消息处理函数**：
@@ -21,7 +21,7 @@ static void my_custom_handler(void *unused, uint32_t msg_id,
 3. **订阅消息**：
 ```c
 int my_module_init(void) {
-    voice_msg_sub(VOICE_MSG_MY_CUSTOM_EVENT, my_custom_handler, NULL);
+    pdk_msg_sub(VOICE_MSG_MY_CUSTOM_EVENT, my_custom_handler, NULL);
     return 0;
 }
 SYS_INIT(my_module_init, SYS_INIT_LEVEL_PRE_APPLICATION, 50);
@@ -29,7 +29,7 @@ SYS_INIT(my_module_init, SYS_INIT_LEVEL_PRE_APPLICATION, 50);
 
 4. **发布消息**：
 ```c
-voice_msg_pub(VOICE_MSG_MY_CUSTOM_EVENT, data, len);
+pdk_msg_pub(VOICE_MSG_MY_CUSTOM_EVENT, data, len);
 ```
 
 ## 添加新服务模块
@@ -38,7 +38,7 @@ voice_msg_pub(VOICE_MSG_MY_CUSTOM_EVENT, data, len);
 ```c
 #define TAG "service.xxx"
 #include "lisa_log.h"
-#include "voice_msg.h"
+#include "pdk_msg.h"
 
 static void xxx_msg_handler(void *unused, uint32_t msg_id,
                             void *data, uint32_t len, void *user_data)
@@ -49,7 +49,7 @@ static void xxx_msg_handler(void *unused, uint32_t msg_id,
 int service_xxx_init(void)
 {
     LOGI("Service XXX init");
-    voice_msg_sub(VOICE_MSG_XXX, xxx_msg_handler, NULL);
+    pdk_msg_sub(VOICE_MSG_XXX, xxx_msg_handler, NULL);
     return 0;
 }
 ```

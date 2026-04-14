@@ -1,7 +1,7 @@
 #pragma once
 
 #include <stdint.h>
-#include "voice_msg_structure.h"
+#include "pdk_msg_structure.h"
 
 #ifdef __cplusplus
 extern "C" {

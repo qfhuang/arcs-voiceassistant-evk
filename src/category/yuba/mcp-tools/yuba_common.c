@@ -6,7 +6,7 @@
 #include "tone.h"
 #include "mcp.h"
 #include "cJSON.h"
-#include "voice_msg.h"
+#include "pdk_msg.h"
 #include "yuba_common.h"
 #include "yuba_mcp_tools.h"
 
@@ -299,23 +299,23 @@ static cJSON *yuba_online_mcp_tool_call(const char *id, const char *name, cJSON 
         const cJSON *target_time = mcp_tool_call_args_get(args, "target_time");
         if(target_time && target_time->valuestring){
             LOGI("Forward-acting control:online cmd: %s,  offline cmd: %s, time:%s", online_cmd, offline_cmd,target_time->valuestring);
-            voice_msg_cloud_recognition_cmd_timer_t msg_cmd;
+            pdk_msg_cloud_recognition_cmd_timer_t msg_cmd;
             memset(&msg_cmd, 0, sizeof(msg_cmd));
             snprintf(msg_cmd.context.name,sizeof(msg_cmd.context.name),"%s",name);
             snprintf(msg_cmd.context.id, sizeof(msg_cmd.context.id), "%s", id);
             snprintf(msg_cmd.cmd,sizeof(msg_cmd.cmd),"%s",offline_cmd);
             snprintf(msg_cmd.time,sizeof(msg_cmd.time),"%s",target_time->valuestring);
-            voice_msg_pub(VOICE_MSG_CLOUD_RECOGNIZED_COMMAND_WITH_TIMER, (void *)&msg_cmd, sizeof(voice_msg_cloud_recognition_cmd_timer_t));
+            pdk_msg_pub(PDK_MSG_CLOUD_RECOGNIZED_COMMAND_WITH_TIMER, (void *)&msg_cmd, sizeof(pdk_msg_cloud_recognition_cmd_timer_t));
 
         }
         else{
             LOGI("online cmd: %s,  offline cmd: %s", online_cmd, offline_cmd);
-            voice_msg_cloud_recognized_command_t msg_cmd;
+            pdk_msg_cloud_recognized_command_t msg_cmd;
             memset(&msg_cmd, 0, sizeof(msg_cmd));
             snprintf(msg_cmd.context.name,sizeof(msg_cmd.context.name),"%s",name);
             snprintf(msg_cmd.context.id, sizeof(msg_cmd.context.id), "%s", id);
             snprintf(msg_cmd.command, sizeof(msg_cmd.command), "%s", offline_cmd);
-            voice_msg_pub(VOICE_MSG_CLOUD_RECOGNIZED_COMMAND, (void *)&msg_cmd, sizeof(voice_msg_cloud_recognized_command_t));
+            pdk_msg_pub(PDK_MSG_CLOUD_RECOGNIZED_COMMAND, (void *)&msg_cmd, sizeof(pdk_msg_cloud_recognized_command_t));
         }
 
     }

@@ -30,6 +30,7 @@ if(CONFIG_ARCS_HAL_IPC)
     )
 
     listenai_include_directories(
+        ${ARCS_HAL_LIB_PATH}/chip/arcs/ipc
         ${ARCS_HAL_LIB_PATH}/chip/arcs/include/ipc/ipc_core
         ${ARCS_HAL_LIB_PATH}/chip/arcs/ipc/ipc_core
         ${ARCS_HAL_LIB_PATH}/chip/arcs/ipc/ipc_utils
@@ -130,6 +131,32 @@ if(CONFIG_ARCS_HAL_IPC)
         )
         listenai_library_sources(
             mrpc/wifi/mrpc_wifi_api_client.c
+        )
+    endif()
+
+    # BT MRPC Server (AP core, where BLE stack runs)
+    if(CONFIG_ARCS_HAL_IPC_MRPC_SERVER_BT)
+        listenai_compile_definitions(
+            CFG_AMP_IPC_MRPC_SERVER_BT=1
+        )
+        listenai_library_sources(
+            mrpc/bt/mrpc_bt_api_server.c
+        )
+        listenai_include_directories(
+            ../../../chip/${CHIP}/ipc/mrpc/bt
+        )
+    endif()
+
+    # BT MRPC Client (CP core, calls BLE remotely)
+    if(CONFIG_ARCS_HAL_IPC_MRPC_CLIENT_BT)
+        listenai_compile_definitions(
+            CFG_AMP_IPC_MRPC_CLIENT_BT=1
+        )
+        listenai_library_sources(
+            mrpc/bt/mrpc_bt_api_client.c
+        )
+        listenai_include_directories(
+            ../../../chip/${CHIP}/ipc/mrpc/bt
         )
     endif()
 

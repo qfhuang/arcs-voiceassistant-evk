@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include "lisa_log.h"
 #include "lisa_btn.h"
-#include "voice_msg.h"
+#include "pdk_msg.h"
 #include "service_button.h"
 #include "Driver_GPADC.h"
 #include "IOMuxManager.h"
@@ -26,53 +26,53 @@ static const lisa_btn_adc_range_t evb_adc_button_ranges[] = {
     },
 };
 
-static voice_msg_button_action_t map_lisa_btn_event(lisa_btn_event_t lisa_event)
+static pdk_msg_button_action_t map_lisa_btn_event(lisa_btn_event_t lisa_event)
 {
     switch (lisa_event) {
         case LISA_BTN_PRESS_DOWN:
-            return VOICE_MSG_BUTTON_ACTION_PRESS_DOWN;
+            return PDK_MSG_BUTTON_ACTION_PRESS_DOWN;
         case LISA_BTN_PRESS_CLICK:
-            return VOICE_MSG_BUTTON_ACTION_CLICK;
+            return PDK_MSG_BUTTON_ACTION_CLICK;
         case LISA_BTN_PRESS_DOUBLE_CLICK:
-            return VOICE_MSG_BUTTON_ACTION_DOUBLE_CLICK;
+            return PDK_MSG_BUTTON_ACTION_DOUBLE_CLICK;
         case LISA_BTN_PRESS_TRIPLE_CLICK:
-            return VOICE_MSG_BUTTON_ACTION_TRIPLE_CLICK;
+            return PDK_MSG_BUTTON_ACTION_TRIPLE_CLICK;
         case LISA_BTN_PRESS_QUADRUPLE_CLICK:
-            return VOICE_MSG_BUTTON_ACTION_QUADRUPLE_CLICK;
+            return PDK_MSG_BUTTON_ACTION_QUADRUPLE_CLICK;
         case LISA_BTN_PRESS_QUINTUPLE_CLICK:
-            return VOICE_MSG_BUTTON_ACTION_QUINTUPLE_CLICK;
+            return PDK_MSG_BUTTON_ACTION_QUINTUPLE_CLICK;
         case LISA_BTN_PRESS_SEXTUPLE_CLICK:
-            return VOICE_MSG_BUTTON_ACTION_SEXTUPLE_CLICK;
+            return PDK_MSG_BUTTON_ACTION_SEXTUPLE_CLICK;
         case LISA_BTN_PRESS_SEPTUPLE_CLICK:
-            return VOICE_MSG_BUTTON_ACTION_SEPTUPLE_CLICK;
+            return PDK_MSG_BUTTON_ACTION_SEPTUPLE_CLICK;
         case LISA_BTN_PRESS_REPEAT_CLICK:
-            return VOICE_MSG_BUTTON_ACTION_REPEAT_CLICK;
+            return PDK_MSG_BUTTON_ACTION_REPEAT_CLICK;
         case LISA_BTN_PRESS_SHORT_START:
-            return VOICE_MSG_BUTTON_ACTION_SHORT_START;
+            return PDK_MSG_BUTTON_ACTION_SHORT_START;
         case LISA_BTN_PRESS_SHORT_UP:
-            return VOICE_MSG_BUTTON_ACTION_SHORT_UP;
+            return PDK_MSG_BUTTON_ACTION_SHORT_UP;
         case LISA_BTN_PRESS_LONG_START:
-            return VOICE_MSG_BUTTON_ACTION_LONG_START;
+            return PDK_MSG_BUTTON_ACTION_LONG_START;
         case LISA_BTN_PRESS_LONG_UP:
-            return VOICE_MSG_BUTTON_ACTION_LONG_UP;
+            return PDK_MSG_BUTTON_ACTION_LONG_UP;
         case LISA_BTN_PRESS_LONG_HOLD:
-            return VOICE_MSG_BUTTON_ACTION_LONG_HOLD;
+            return PDK_MSG_BUTTON_ACTION_LONG_HOLD;
         case LISA_BTN_PRESS_LONG_HOLD_UP:
-            return VOICE_MSG_BUTTON_ACTION_LONG_HOLD_UP;
+            return PDK_MSG_BUTTON_ACTION_LONG_HOLD_UP;
         default:
-            return VOICE_MSG_BUTTON_ACTION_UNKNOWN;
+            return PDK_MSG_BUTTON_ACTION_UNKNOWN;
     }
 }
 
 static void publish_button_event(uint8_t btn_id, lisa_btn_event_t action)
 {
-    voice_msg_button_evt_t evt = {
+    pdk_msg_button_evt_t evt = {
         .button_id = btn_id,
         .action = map_lisa_btn_event(action),
     };
 
     LISA_LOGI(TAG, "[Button %d] action=%d", btn_id, action);
-    voice_msg_pub(VOICE_MSG_BUTTON_CHANGE, &evt, sizeof(evt));
+    pdk_msg_pub(PDK_MSG_BUTTON_CHANGE, &evt, sizeof(evt));
 }
 
 static void evb_button_event_callback(lisa_btn_event_t event, uint8_t btn_id, void *user)

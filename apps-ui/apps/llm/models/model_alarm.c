@@ -16,7 +16,7 @@
 #include "lisa_ui_nav_scr_ids.h"
 
 #ifdef LISA_UI_PLATFORM_ARCS
-#include "voice_msg.h"
+#include "pdk_msg.h"
 #include "service_alarm.h"
 #include "app_datas.h"
 #endif
@@ -34,16 +34,6 @@ typedef struct {
 } alarm_model_ctx_t;
 
 static alarm_model_ctx_t g_alarm_ctx = {0};
-
-bool model_alarm_is_ringing(void)
-{
-    return g_alarm_ctx.is_ringing;
-}
-
-void model_alarm_set_ringing(bool ringing)
-{
-    g_alarm_ctx.is_ringing = ringing;
-}
 
 #ifdef LISA_UI_PLATFORM_ARCS
 static void on_alarm_create_event(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
@@ -80,12 +70,12 @@ static void on_alarm_trigger_event(void *unused, uint32_t msg_id, void *data, ui
 #ifdef LISA_UI_PLATFORM_ARCS
     struct app_datas *app_datas = get_app_datas();
     if (app_datas) {
-        LISA_UI_LOGI("Model: Before setting - can_wakeup=%d, voice_work_mode=%d",
-                     app_datas->can_wakeup, app_datas->voice_work_mode);
+        LISA_UI_LOGI("Model: Before setting - can_wakeup=%d, pdk_work_mode=%d",
+                     app_datas->can_wakeup, app_datas->pdk_work_mode);
         app_datas->can_wakeup = true;
-        app_datas->voice_work_mode |= VOICE_WORK_MODE_VOICE_WAKEUP;
-        LISA_UI_LOGI("Model: After setting - can_wakeup=%d, voice_work_mode=%d",
-                     app_datas->can_wakeup, app_datas->voice_work_mode);
+        app_datas->pdk_work_mode |= PDK_WORK_MODE_VOICE_WAKEUP;
+        LISA_UI_LOGI("Model: After setting - can_wakeup=%d, pdk_work_mode=%d",
+                     app_datas->can_wakeup, app_datas->pdk_work_mode);
     } else {
         LISA_UI_LOGE("Model: Failed to get app_datas!");
     }
@@ -118,8 +108,8 @@ int model_alarm_init(void)
     LISA_UI_LOGI("Initializing alarm model");
 
 #ifdef LISA_UI_PLATFORM_ARCS
-    voice_msg_sub(VOICE_MSG_ALARM_CREATE, on_alarm_create_event, NULL);
-    voice_msg_sub(VOICE_MSG_ALARM_TRIGGER, on_alarm_trigger_event, NULL);
+    pdk_msg_sub(PDK_MSG_ALARM_CREATE, on_alarm_create_event, NULL);
+    pdk_msg_sub(PDK_MSG_ALARM_TRIGGER, on_alarm_trigger_event, NULL);
 #endif
 
     g_alarm_ctx.initialized = true;

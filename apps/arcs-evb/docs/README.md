@@ -71,7 +71,7 @@ arcs-evb/
 |------|------|
 | `apps/arcs-evb/main.c` | 应用入口 |
 | `apps/arcs-evb/prj.conf` | 应用配置 |
-| `src/framework/voice_msg.h` | 消息定义 |
+| `src/framework/pdk_msg.h` | 消息定义 |
 | `src/category/comm/app_datas.h` | 全局配置 |
 | `arcs-sdk/startup/arcs/sys_init.h` | SYS_INIT 框架 |
 | `build.sh` | 构建脚本 |

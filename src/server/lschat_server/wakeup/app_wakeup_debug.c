@@ -10,7 +10,9 @@
 
 static volatile bool wakeup_uac_record_flag = false;
 extern int app_usb_audio_write(void *data, uint32_t sample, uint32_t channel, uint8_t bit);
+#ifdef CONFIG_CHERRYUSB_DEVICE
 extern int app_usb_cdc_audio_write(uint8_t *data, uint32_t len);
+#endif
 
 // MD5 context for CDC stream
 static mbedtls_md5_context cdc_md5_ctx;
@@ -34,7 +36,9 @@ void wakeup_stream_debug_data_output(uint8_t *data, uint32_t len){
     }
 #endif
     // Send to USB CDC if CDC streaming is enabled
+#ifdef CONFIG_CHERRYUSB_DEVICE
     app_usb_cdc_audio_write(data, len);
+#endif
 }
 
 
