@@ -25,6 +25,14 @@
 #define SDMMC_DEVICE      "SD:"
 #define SDMMC_MOUNT_POINT "/"SDMMC_DEVICE
 
+/* 资源分区地址默认值，arcs-evb 通过 Kconfig 覆盖 */
+#ifndef CONFIG_APP_TONE_FLASH_ADDR
+#define CONFIG_APP_TONE_FLASH_ADDR 0x30100000
+#endif
+#ifndef CONFIG_ROMFS_FLASH_SIZE
+#define CONFIG_ROMFS_FLASH_SIZE 0x700000
+#endif
+
 #define TAG "platform"
 #include "lisa_log.h"
 
@@ -176,7 +184,7 @@ static int voice_platform_init(void)
 #endif
 
     struct romfs *romfs = NULL;
-    if (romfs_init(&romfs, 0x30100000, 0x700000) != 0) {
+    if (romfs_init(&romfs, CONFIG_APP_TONE_FLASH_ADDR, CONFIG_ROMFS_FLASH_SIZE) != 0) {
         LOGE("romfs init failed");
         romfs = NULL;
     }
@@ -249,7 +257,7 @@ static int voice_platform_init(void)
             }
         }
     } else {
-        app_tone_init((uint32_t)0x30100000);
+        app_tone_default_init();
     }
 
     LISA_LOGI(TAG, "tone init end");
