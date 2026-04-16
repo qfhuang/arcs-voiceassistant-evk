@@ -1,0 +1,57 @@
+{
+  "version": "1.0",
+  "apps": [
+    {
+      "app_name": "ARCS EVB Single Mic",
+      "description": "ARCS EVB single microphone package for ui_boot",
+      "images": [
+        {
+          "bin_path": "res/arcs-evb/ap.bin",
+          "flash_addr": "0x100000"
+        },
+        {
+          "bin_path": "res/arcs-evb/tone.bin",
+          "flash_addr": "0x200000"
+        },
+        {
+          "bin_path": "res/arcs-evb/algo/algo.bin",
+          "flash_addr": "0x300000"
+        },
+        {
+          "bin_path": "res/arcs-evb/algo/wrap.json",
+          "flash_addr": "0x5d0000"
+        },
+        {
+          "bin_path": "out/uiboot_evb_sdcard/assets/arcs-evb-single/cp.bin",
+          "flash_addr": "0x800000"
+        }
+      ]
+    },
+    {
+      "app_name": "ARCS EVB Dual Mic",
+      "description": "ARCS EVB dual microphone package for ui_boot",
+      "images": [
+        {
+          "bin_path": "res/arcs-evb_double_mic/ap.bin",
+          "flash_addr": "0x100000"
+        },
+        {
+          "bin_path": "res/arcs-evb_double_mic/tone.bin",
+          "flash_addr": "0x200000"
+        },
+        {
+          "bin_path": "out/uiboot_evb_sdcard/assets/arcs-evb-dual/algo.bin",
+          "flash_addr": "0x300000"
+        },
+        {
+          "bin_path": "res/arcs-evb_double_mic/algo/wrap.json",
+          "flash_addr": "0x5d0000"
+        },
+        {
+          "bin_path": "out/uiboot_evb_sdcard/assets/arcs-evb-dual/cp.bin",
+          "flash_addr": "0x800000"
+        }
+      ]
+    }
+  ]
+}
