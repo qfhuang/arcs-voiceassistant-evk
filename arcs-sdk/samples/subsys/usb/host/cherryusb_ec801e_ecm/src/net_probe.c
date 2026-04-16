@@ -18,6 +18,8 @@
 #include "lwip/netif.h"
 #include "lwip/sockets.h"
 
+#include "HTTPCUsr_api.h"
+
 #include "net_probe_checks.h"
 #include "net_probe.h"
 
@@ -25,6 +27,7 @@
 #define ECM_DNS_PORT                53
 #define ECM_NTP_PORT                123
 #define ECM_HTTP_PORT               80
+#define ECM_HTTPS_PORT              443
 #define ECM_PROBE_DOMAIN            "www.baidu.com"
 #define ECM_NTP_HOST                "ntp1.aliyun.com"
 #define ECM_HTTP_HOST               "www.baidu.com"
@@ -36,6 +39,7 @@ struct ec801e_probe_state {
     bool udp_ntp_passed;
     bool tcp_connect_passed;
     bool http_get_passed;
+    bool https_get_passed;
 };
 
 static bool g_probe_task_started;
@@ -80,11 +84,12 @@ static void reset_probe_state(struct ec801e_probe_state *state)
 
 static void log_probe_summary(const struct ec801e_probe_state *state)
 {
-    printf("[NET] Summary UDP_DNS=%s UDP_NTP=%s TCP_CONNECT=%s HTTP_GET=%s\r\n",
+    printf("[NET] Summary UDP_DNS=%s UDP_NTP=%s TCP_CONNECT=%s HTTP_GET=%s HTTPS_GET=%s\r\n",
            state->udp_dns_passed ? "PASS" : "PENDING",
            state->udp_ntp_passed ? "PASS" : "PENDING",
            state->tcp_connect_passed ? "PASS" : "PENDING",
-           state->http_get_passed ? "PASS" : "PENDING");
+           state->http_get_passed ? "PASS" : "PENDING",
+           state->https_get_passed ? "PASS" : "PENDING");
 }
 
 static void log_dns_servers(void)
@@ -378,6 +383,87 @@ static int run_http_get_probe(const char *host, const char *ip, uint16_t port)
     return -1;
 }
 
+static int run_https_get_probe(const char *host, const char *ip, uint16_t port)
+{
+    int ret;
+    int status = 0;
+    UINT32 received = 0;
+    unsigned char prev_verify_mode;
+    char response[256] = { 0 };
+    HTTPParameters http_params;
+    char request_uri[sizeof(http_params.Uri)];
+    HTTP_CLIENT http_client = { 0 };
+
+    if (host == NULL || ip == NULL) {
+        return -1;
+    }
+
+    memset(&http_params, 0, sizeof(http_params));
+    ret = snprintf(http_params.Uri, sizeof(http_params.Uri), "https://%s:%u/", host, port);
+    if (ret <= 0 || (size_t)ret >= sizeof(http_params.Uri)) {
+        return -1;
+    }
+    strncpy(request_uri, http_params.Uri, sizeof(request_uri) - 1);
+    request_uri[sizeof(request_uri) - 1] = '\0';
+    http_params.HttpVerb = VerbGet;
+    http_params.Verbose = FALSE;
+    http_params.nTimeout = 5;
+
+    printf("[NET] Sending HTTPS GET probe to %s (%s:%u) ...\r\n", host, ip, port);
+    printf("[NET] HTTPS initial URI: %s\r\n", request_uri);
+    prev_verify_mode = HTTPC_get_ssl_verify_mode();
+    HTTPC_set_ssl_verify_mode(0);
+
+    ret = HTTPC_open(&http_params);
+    if (ret != 0) {
+        printf("[NET] HTTPS open failed: %d\r\n", ret);
+        HTTPC_set_ssl_verify_mode(prev_verify_mode);
+        return -1;
+    }
+
+    ret = HTTPC_request(&http_params, NULL);
+    if (ret != 0) {
+        printf("[NET] HTTPS request failed: %d\r\n", ret);
+        goto cleanup;
+    }
+
+    ret = HTTPC_get_request_info(&http_params, &http_client);
+    if (ret != 0) {
+        printf("[NET] HTTPS get request info failed: %d\r\n", ret);
+        goto cleanup;
+    }
+
+    if (strcmp(request_uri, http_params.Uri) != 0) {
+        printf("[NET] HTTPS redirect followed: %s -> %s\r\n", request_uri, http_params.Uri);
+    } else {
+        printf("[NET] HTTPS final URI: %s\r\n", http_params.Uri);
+    }
+
+    status = (int)http_client.HTTPStatusCode;
+    if (status != 200 && status != 301 && status != 302) {
+        printf("[NET] HTTPS GET probe failed with status %d\r\n", status);
+        goto cleanup;
+    }
+
+    ret = HTTPC_read(&http_params, response, sizeof(response) - 1, &received);
+    if (ret != 0 && ret != HTTP_CLIENT_EOS) {
+        printf("[NET] HTTPS read failed: %d\r\n", ret);
+        goto cleanup;
+    }
+
+    printf("[NET] HTTPS GET probe succeeded with status %d%s\r\n",
+           status,
+           received > 0 ? "" : " (header only)");
+    ret = 0;
+
+cleanup:
+    if (http_params.pHTTP != 0) {
+        HTTPC_close(&http_params);
+    }
+    HTTPC_set_ssl_verify_mode(prev_verify_mode);
+    return ret == 0 ? 0 : -1;
+}
+
 static int run_udp_dns_stage(void)
 {
     bool have_dhcp_dns = false;
@@ -429,6 +515,16 @@ static int run_http_get_stage(void)
         return -1;
     }
     return run_http_get_probe(ECM_HTTP_HOST, http_ip, ECM_HTTP_PORT);
+}
+
+static int run_https_get_stage(void)
+{
+    char http_ip[16];
+
+    if (resolve_host_ipv4(ECM_HTTP_HOST, http_ip, sizeof(http_ip)) < 0) {
+        return -1;
+    }
+    return run_https_get_probe(ECM_HTTP_HOST, http_ip, ECM_HTTPS_PORT);
 }
 
 static void net_probe_task(void *arg)
@@ -504,6 +600,17 @@ static void net_probe_task(void *arg)
             state.http_get_passed = (run_http_get_stage() == 0);
             printf("[NET] HTTP_GET=%s\r\n", state.http_get_passed ? "PASS" : "FAIL");
             if (!state.http_get_passed) {
+                printf("[NET] Probe failed, retrying in 5 seconds\r\n");
+                vTaskDelay(pdMS_TO_TICKS(ECM_PROBE_RETRY_DELAY_MS));
+                continue;
+            }
+            log_probe_summary(&state);
+        }
+
+        if (!state.https_get_passed) {
+            state.https_get_passed = (run_https_get_stage() == 0);
+            printf("[NET] HTTPS_GET=%s\r\n", state.https_get_passed ? "PASS" : "FAIL");
+            if (!state.https_get_passed) {
                 printf("[NET] Probe failed, retrying in 5 seconds\r\n");
                 vTaskDelay(pdMS_TO_TICKS(ECM_PROBE_RETRY_DELAY_MS));
                 continue;

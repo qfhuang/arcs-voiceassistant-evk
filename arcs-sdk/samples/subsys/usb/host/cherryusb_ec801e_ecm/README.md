@@ -21,6 +21,7 @@
 8. 优先使用 DHCP 下发的 DNS 做 UDP DNS 探测，失败后回退到阿里公共 DNS `223.5.5.5`
 9. 对 `ntp1.aliyun.com:123` 做 UDP NTP 探测
 10. 对 `www.baidu.com:80` 做 TCP connect 和 HTTP GET 探测
+11. 对 `www.baidu.com:443` 做 TCP connect 和 HTTPS GET 探测
 
 本示例不接入 `components/lisa_modem`，目标只是先验证 EC801E 的 USB ECM 数据面是否可用。
 
@@ -61,7 +62,7 @@ AT+CGDCONT=1,"IP","<your_apn>"
 - 本示例会通过 USB AT 接口自动修复 `usbnet=1`、`nat=1` 并执行 `AT+QNETDEVCTL=3,1,1`
 - `AT+QCFG="usbnet"` 和 `AT+QCFG="nat"` 为重启生效，所以 sample 可能主动触发一次模块重启
 - ECM 枚举和 DHCP 成功只说明 USB 网卡链路正常，不等于公网数据一定可用
-- 示例默认使用中国区可达目标：AliDNS、阿里云 NTP、百度 HTTP
+- 示例默认使用中国区可达目标：AliDNS、阿里云 NTP、百度 HTTPS
 
 ## USB 描述符要点
 
