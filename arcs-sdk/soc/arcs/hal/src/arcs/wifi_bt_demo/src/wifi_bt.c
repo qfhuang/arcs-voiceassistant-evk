@@ -87,15 +87,11 @@ int wifi_event_cb(void *arg, event_module_t event_module,
     event_ap_sta_del_param_t *sta_del_param;
     event_connect_fail_param_t *conn_fail_evt;
     event_disconnect_param_t *disc_evt;
-    uint8_t auto_conn_en = 1;
 
     switch (event_id)
     {
         case EVENT_WIFI_INIT_DONE:
         CLOGI("event <%d %d>  wifi init done\n", event_module, event_id);
-        #if CFG_NVS
-        nvds_put(NVDS_TAG_WIFI_STA_AUTOCONN, NVDS_LEN_WIFI_STA_AUTOCONN, &auto_conn_en);
-        #endif
         //if sta_autoconn flag and ssid/pwd setted in flash, try to auto connect ap
         if (wifi_cli_exec_sta_auto_conn() == 0)
         {

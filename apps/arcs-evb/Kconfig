@@ -5,10 +5,9 @@ osource "$ARCS_BASE/Kconfig"
 
 menu "Voice Application"
 
-rsource "tone/Kconfig"
-
 rsource "../../modules/Kconfig"
 rsource "../../src/Kconfig"
 orsource "../../apps-ui/Kconfig"
+rsource "Kconfig.net"
 
 endmenu

@@ -8,8 +8,8 @@ ARCS-EVB 采用**发布-订阅 (Pub/Sub)** 的事件驱动架构，基于 **ebus
 - 多订阅者支持
 
 **核心文件**：
-- `src/framework/voice_msg.h` - 消息定义
-- `src/framework/voice_msg.c` - 消息实现
+- `src/framework/pdk_msg.h` - 消息定义
+- `src/framework/pdk_msg.c` - 消息实现
 - `modules/ebus/` - 底层事件总线
 
 ## 消息编码方案
@@ -17,9 +17,9 @@ ARCS-EVB 采用**发布-订阅 (Pub/Sub)** 的事件驱动架构，基于 **ebus
 消息 ID 为 32 位整数，采用分层设计：
 
 ```c
-#define VOICE_MSG_ID(domain, evt)  (((domain) << 16) | (evt))
-#define VOICE_MSG_DOMAIN(msg)      ((msg) >> 16)
-#define VOICE_MSG_EVT(msg)         ((msg) & 0xffff)
+#define PDK_MSG_ID(domain, evt)  (((domain) << 16) | (evt))
+#define PDK_MSG_DOMAIN(msg)      ((msg) >> 16)
+#define PDK_MSG_EVT(msg)         ((msg) & 0xffff)
 ```
 
 - **高 16 位**: Domain（消息域，0-14）
@@ -29,17 +29,17 @@ ARCS-EVB 采用**发布-订阅 (Pub/Sub)** 的事件驱动架构，基于 **ebus
 
 ```c
 enum {
-    VOICE_DOMAIN_APPLICATION = 0,   // 应用自定义
-    VOICE_DOMAIN_SYSTEM,            // 系统事件
+    PDK_DOMAIN_APPLICATION = 0,   // 应用自定义
+    PDK_DOMAIN_SYSTEM,            // 系统事件
     VOICE_DOMAIN_INVOKE,            // 异步调用
     VOICE_DOMAIN_POWER,             // 电源事件
     VOICE_DOMAIN_PLATFORM,          // 平台事件
-    VOICE_DOMAIN_WIFI,              // WiFi 事件
+    PDK_DOMAIN_WIFI,              // WiFi 事件
     VOICE_DOMAIN_BLE,               // 蓝牙事件
-    VOICE_DOMAIN_BUTTON,            // 按键事件
-    VOICE_DOMAIN_WAKEUP,            // 唤醒事件
-    VOICE_DOMAIN_CLOUD,             // 云端事件
-    VOICE_DOMAIN_PLAYER,            // 播放器事件
+    PDK_DOMAIN_BUTTON,            // 按键事件
+    PDK_DOMAIN_WAKEUP,            // 唤醒事件
+    PDK_DOMAIN_CLOUD,             // 云端事件
+    PDK_DOMAIN_PLAYER,            // 播放器事件
     VOICE_DOMAIN_RECORD,            // 录音事件
     VOICE_DOMAIN_ALARM,             // 闹钟事件
     VOICE_DOMAIN_RECOGNIZED,        // 识别事件
@@ -51,60 +51,60 @@ enum {
 
 ### 系统消息
 ```c
-VOICE_MSG_SYSTEM_NETWORK_PROBE_SUCCESS  // 网络探测成功
-VOICE_MSG_SYSTEM_NETWORK_PROBE_FAIL     // 网络探测失败
+PDK_MSG_SYSTEM_NETWORK_PROBE_SUCCESS  // 网络探测成功
+PDK_MSG_SYSTEM_NETWORK_PROBE_FAIL     // 网络探测失败
 ```
 
 ### 平台消息
 ```c
-VOICE_MSG_PLATFORM_READY                // 平台就绪
+PDK_MSG_PLATFORM_READY                // 平台就绪
 ```
 
 ### WiFi 消息
 ```c
-VOICE_MSG_WIFI_CONNECTED                // WiFi 已连接
-VOICE_MSG_WIFI_DISCONNECTED             // WiFi 断开
-VOICE_MSG_WIFI_IP_GOT                   // 获取到 IP
+PDK_MSG_WIFI_CONNECTED                // WiFi 已连接
+PDK_MSG_WIFI_DISCONNECTED             // WiFi 断开
+PDK_MSG_WIFI_IP_GOT                   // 获取到 IP
 ```
 
 ### 按键消息
 ```c
-VOICE_MSG_BUTTON_CHANGE                 // 按键状态变化
+PDK_MSG_BUTTON_CHANGE                 // 按键状态变化
 
 // 按键动作类型
 typedef enum {
-    VOICE_MSG_BUTTON_ACTION_PRESS_DOWN,
-    VOICE_MSG_BUTTON_ACTION_CLICK,
-    VOICE_MSG_BUTTON_ACTION_DOUBLE_CLICK,
-    VOICE_MSG_BUTTON_ACTION_LONG_START,
-    VOICE_MSG_BUTTON_ACTION_LONG_UP,
-    VOICE_MSG_BUTTON_ACTION_LONG_HOLD,
+    PDK_MSG_BUTTON_ACTION_PRESS_DOWN,
+    PDK_MSG_BUTTON_ACTION_CLICK,
+    PDK_MSG_BUTTON_ACTION_DOUBLE_CLICK,
+    PDK_MSG_BUTTON_ACTION_LONG_START,
+    PDK_MSG_BUTTON_ACTION_LONG_UP,
+    PDK_MSG_BUTTON_ACTION_LONG_HOLD,
     // ...
 } voice_msg_button_action_t;
 ```
 
 ### 唤醒消息
 ```c
-VOICE_MSG_WAKEUP_KEYWORD                // 唤醒词识别
-VOICE_MSG_WAKEUP_COMMAND                // 命令识别
-VOICE_MSG_WAKEUP_BUTTON_START           // 按键唤醒开始
-VOICE_MSG_WAKEUP_BUTTON_STOP            // 按键唤醒停止
+PDK_MSG_WAKEUP_KEYWORD                // 唤醒词识别
+PDK_MSG_WAKEUP_COMMAND                // 命令识别
+PDK_MSG_WAKEUP_BUTTON_START           // 按键唤醒开始
+PDK_MSG_WAKEUP_BUTTON_STOP            // 按键唤醒停止
 ```
 
 ### 云端消息
 ```c
-VOICE_MSG_CLOUD_CONNECTING              // 连接中
-VOICE_MSG_CLOUD_CONNECTED               // 已连接
-VOICE_MSG_CLOUD_DISCONNECTED            // 断开连接
-VOICE_MSG_CLOUD_SESSION_STARTED         // 会话开始
-VOICE_MSG_CLOUD_SESSION_FINISHED        // 会话结束
-VOICE_MSG_CLOUD_TTS_URL                 // TTS 音频 URL
-VOICE_MSG_CLOUD_TTS_TEXT_START          // TTS 文本开始
-VOICE_MSG_CLOUD_TTS_TEXT_UPDATE         // TTS 文本更新
-VOICE_MSG_CLOUD_TTS_TEXT_END            // TTS 文本结束
-VOICE_MSG_CLOUD_IAT_START               // 语音识别开始
-VOICE_MSG_CLOUD_IAT_UPDATE              // 语音识别更新
-VOICE_MSG_CLOUD_IAT_END                 // 语音识别结束
+PDK_MSG_CLOUD_CONNECTING              // 连接中
+PDK_MSG_CLOUD_CONNECTED               // 已连接
+PDK_MSG_CLOUD_DISCONNECTED            // 断开连接
+PDK_MSG_CLOUD_SESSION_STARTED         // 会话开始
+PDK_MSG_CLOUD_SESSION_FINISHED        // 会话结束
+PDK_MSG_CLOUD_TTS_URL                 // TTS 音频 URL
+PDK_MSG_CLOUD_TTS_TEXT_START          // TTS 文本开始
+PDK_MSG_CLOUD_TTS_TEXT_UPDATE         // TTS 文本更新
+PDK_MSG_CLOUD_TTS_TEXT_END            // TTS 文本结束
+PDK_MSG_CLOUD_IAT_START               // 语音识别开始
+PDK_MSG_CLOUD_IAT_UPDATE              // 语音识别更新
+PDK_MSG_CLOUD_IAT_END                 // 语音识别结束
 ```
 
 ## 消息 API
@@ -114,10 +114,10 @@ VOICE_MSG_CLOUD_IAT_END                 // 语音识别结束
 int voice_msg_init(void);
 
 // 发布消息
-int voice_msg_pub(uint32_t msg_id, void *data, uint32_t len);
+int pdk_msg_pub(uint32_t msg_id, void *data, uint32_t len);
 
 // 订阅消息
-int voice_msg_sub(uint32_t msg_id, voice_msg_cb_t cb, void *user_data);
+int pdk_msg_sub(uint32_t msg_id, voice_msg_cb_t cb, void *user_data);
 
 // 取消订阅
 int voice_msg_unsub(uint32_t msg_id, voice_msg_cb_t cb);
@@ -137,7 +137,7 @@ typedef void (*voice_msg_cb_t)(void *unused, uint32_t msg_id,
 AP 核算法检测到唤醒词
     │
     ▼ IPC
-CP 核发布 VOICE_MSG_WAKEUP_KEYWORD
+CP 核发布 PDK_MSG_WAKEUP_KEYWORD
     │
     ├─► voice_wakeup_keyword() 处理
     │       └── start_voice_cloud() 启动云端会话
@@ -151,7 +151,7 @@ CP 核发布 VOICE_MSG_WAKEUP_KEYWORD
 WiFi 驱动报告连接成功
     │
     ▼
-VOICE_MSG_WIFI_IP_GOT
+PDK_MSG_WIFI_IP_GOT
     │
     ▼
 voice_wifi_ip_got()
@@ -159,19 +159,19 @@ voice_wifi_ip_got()
     └── network_probe_start()
             │
             ▼
-        VOICE_MSG_SYSTEM_NETWORK_PROBE_SUCCESS
+        PDK_MSG_SYSTEM_NETWORK_PROBE_SUCCESS
             │
             ▼
-        voice_system_network_probe_success()
+        pdk_system_network_probe_success()
             ├── app_datas->network_connected = 1
-            └── voice_cloud_connect()
+            └── pdk_cloud_connect()
                     │
                     ▼
-                VOICE_MSG_CLOUD_CONNECTED
+                PDK_MSG_CLOUD_CONNECTED
                     │
                     ▼
-                voice_cloud_connected()
-                    ├── app_datas->voice_cloud_connected = 1
+                pdk_cloud_connected()
+                    ├── app_datas->pdk_cloud_connected = 1
                     └── lsc_music_active()
 ```
 
@@ -180,13 +180,13 @@ voice_wifi_ip_got()
 用户按下按键
     │
     ▼
-VOICE_MSG_BUTTON_CHANGE (action=PRESS_DOWN)
+PDK_MSG_BUTTON_CHANGE (action=PRESS_DOWN)
     │
     ▼
 voice_wakeup_button_event()
     │
     ▼
-VOICE_MSG_WAKEUP_BUTTON_START
+PDK_MSG_WAKEUP_BUTTON_START
     │
     ▼
 voice_msg_btn_wakeup_start()
@@ -195,13 +195,13 @@ voice_msg_btn_wakeup_start()
         用户松开按键
             │
             ▼
-        VOICE_MSG_BUTTON_CHANGE (action=SHORT_UP)
+        PDK_MSG_BUTTON_CHANGE (action=SHORT_UP)
             │
             ▼
         voice_wakeup_button_event()
             │
             ▼
-        VOICE_MSG_WAKEUP_BUTTON_STOP
+        PDK_MSG_WAKEUP_BUTTON_STOP
             │
             ▼
         voice_msg_btn_wakeup_stop()
@@ -238,17 +238,17 @@ chn = ebus_chn_create_attach(bus, "voice.ebus.default");
 
 | 域 | 值 | 用途 |
 |---|---|------|
-| VOICE_DOMAIN_APPLICATION | 0 | 应用自定义 |
-| VOICE_DOMAIN_SYSTEM | 1 | 系统事件 |
+| PDK_DOMAIN_APPLICATION | 0 | 应用自定义 |
+| PDK_DOMAIN_SYSTEM | 1 | 系统事件 |
 | VOICE_DOMAIN_INVOKE | 2 | 异步调用 |
 | VOICE_DOMAIN_POWER | 3 | 电源事件 |
 | VOICE_DOMAIN_PLATFORM | 4 | 平台事件 |
-| VOICE_DOMAIN_WIFI | 5 | WiFi 事件 |
+| PDK_DOMAIN_WIFI | 5 | WiFi 事件 |
 | VOICE_DOMAIN_BLE | 6 | 蓝牙事件 |
-| VOICE_DOMAIN_BUTTON | 7 | 按键事件 |
-| VOICE_DOMAIN_WAKEUP | 8 | 唤醒事件 |
-| VOICE_DOMAIN_CLOUD | 9 | 云端事件 |
-| VOICE_DOMAIN_PLAYER | 10 | 播放器事件 |
+| PDK_DOMAIN_BUTTON | 7 | 按键事件 |
+| PDK_DOMAIN_WAKEUP | 8 | 唤醒事件 |
+| PDK_DOMAIN_CLOUD | 9 | 云端事件 |
+| PDK_DOMAIN_PLAYER | 10 | 播放器事件 |
 | VOICE_DOMAIN_RECORD | 11 | 录音事件 |
 | VOICE_DOMAIN_ALARM | 12 | 闹钟事件 |
 | VOICE_DOMAIN_RECOGNIZED | 13 | 识别事件 |

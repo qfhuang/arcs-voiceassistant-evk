@@ -32,6 +32,7 @@
 #include "wlif.h"
 #include "ipc.h"
 #include "ipc_utils.h"
+#include "log_print.h"
 
 #define NX_NB_L2_FILTER 2
 
@@ -849,15 +850,6 @@ bool net_ip_task_avail(void)
     return false;
 }
 
-void net_dhcps_start(struct netif * netif)
-{
-
-}
-
-void net_dhcps_stop(void)
-{
-
-}
 
 void net_wifi_init_done(void)
 {

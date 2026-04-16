@@ -11,7 +11,7 @@
 #include "lisa_thread.h"
 #include "lisa_semaphore.h"
 
-#include "voice_msg.h"
+#include "pdk_msg.h"
 
 const char *sntp_servers[] = {
     "ntp.aliyun.com",
@@ -35,11 +35,11 @@ static void network_probe_task(void *pvParameters)
                 break;
             }
             LOGE("sntp query failed, r:%d", r);
-            voice_msg_pub(VOICE_MSG_SYSTEM_NETWORK_PROBE_FAIL, NULL, 0);
+            pdk_msg_pub(PDK_MSG_SYSTEM_NETWORK_PROBE_FAIL, NULL, 0);
             vTaskDelay(pdMS_TO_TICKS(5 * 1000));
         }
 
-        voice_msg_pub(VOICE_MSG_SYSTEM_NETWORK_PROBE_SUCCESS, NULL, 0);
+        pdk_msg_pub(PDK_MSG_SYSTEM_NETWORK_PROBE_SUCCESS, NULL, 0);
         struct timeval tv = {
             .tv_sec = time.sec,
             .tv_usec = time.nsec / 1000,
@@ -56,7 +56,7 @@ int network_probe_init(void)
 
     lisa_thread_attr_t att = {
         .name = "sys.net.probe",
-        .stack_size = 2048,
+        .stack_size = 4096,
         .priority = LISA_OS_PRIORITY_NORMAL,
     };
 

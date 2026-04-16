@@ -1,7 +1,7 @@
 #include <stdbool.h>
 
 #include "lisa_log.h"
-#include "voice_msg.h"
+#include "pdk_msg.h"
 
 #include "mcp.h"
 #include "cJSON.h"
@@ -25,7 +25,7 @@ static cJSON *exit_call(const char *id, const char *name, cJSON *args)
         return NULL;
     }
 
-    voice_msg_pub(VOICE_MSG_CLOUD_MCP_CHAT_EXIT, NULL, 0);
+    pdk_msg_pub(PDK_MSG_CLOUD_MCP_CHAT_EXIT, NULL, 0);
 
     cJSON *content_array = cJSON_CreateArray();
     cJSON *content_item = cJSON_CreateObject();

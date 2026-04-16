@@ -137,7 +137,7 @@ extern int acomp_fd_init(void);
 //  * @retval -GCL_ERR_COMM_FAIL(209) : 通讯失败
 //  *
 //  */
-// extern int acomp_fd_deinit(void);
+extern int acomp_fd_deinit(void);
 
 /**
  * @brief 就绪人脸识别组件（FD）

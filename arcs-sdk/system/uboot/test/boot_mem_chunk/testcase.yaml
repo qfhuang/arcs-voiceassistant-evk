@@ -1,0 +1,5 @@
+tests:
+  test.boot_mem_chunk_host:
+    runner: linux
+    builder: cmake
+    log_analyzer: "unity"

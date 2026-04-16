@@ -4,14 +4,28 @@
 #include "spiflash.h"
 #include "chip.h"
 #include "nvs.h"
-#include "voice_msg.h"
+#include "pdk_msg.h"
 #include "pa_manager.h"
 #include "evs_utils.h"
 #include "lite_dac.h"
 #include "remote_logger.h"
 #include "ipc_master.h"
-#include "app_wakeup.h"
-#include "voice_player_comm.h"
+#if CONFIG_ACOMP_WAKEUP
+#include "wakeup_service.h"
+#include "wakeup_pdk_adapter.h"
+#include "wakeup_debug.h"
+#if CONFIG_SERVER_VOICE_LSCHAT
+#include "lschat_wakeup_audio_bridge.h"
+#endif
+#endif
+#include "pdk_player_comm.h"
+#if CONFIG_MIDDLEWARE_TONE
+#include "app_tone.h"
+
+#if CONFIG_TONE_RUNTIME_UPDATE
+#include "tone_update.h"
+#endif
+#endif
 
 #if CONFIG_FILE_SYSTEM
 #include "lsfs.h"
@@ -22,30 +36,30 @@
 #include "romfs.h"
 #include <string.h>
 
+#if CONFIG_DISK_MEM_SERVER
+#include "disk_mem.h"
+#endif
+
 #define SDMMC_DEVICE      "SD:"
 #define SDMMC_MOUNT_POINT "/"SDMMC_DEVICE
-
-/* 资源分区地址默认值，arcs-evb 通过 Kconfig 覆盖 */
-#ifndef CONFIG_APP_TONE_FLASH_ADDR
-#define CONFIG_APP_TONE_FLASH_ADDR 0x30100000
-#endif
-#ifndef CONFIG_ROMFS_FLASH_SIZE
-#define CONFIG_ROMFS_FLASH_SIZE 0x700000
-#endif
 
 #define TAG "platform"
 #include "lisa_log.h"
 
-#if CONFIG_4G_MODULE
-#include "ml307_modem.h"
+#if CONFIG_LISA_MODEM
+#include "lisa_modem_module.h"
 #endif
 
-#define AT_4G_UART_DEVICE              "uart2"        /* UART device name */
+#define AT_4G_UART_DEVICE              "uart0"        /* UART device name */
 
 
 extern int lisa_shell_init(void);
+#ifdef CONFIG_CHERRYUSB_DEVICE
 extern int user_usb_start(void);
+#if CONFIG_DISK_DRIVER_SDMMC
 extern bool app_usb_msc_enabled(void);
+#endif
+#endif
 extern int boot_watchdog_feed(void);
 
 #if CONFIG_FILE_SYSTEM
@@ -95,18 +109,20 @@ int arcs_nvs_init(void)
 #endif
 
 
-static int voice_platform_init(void)
+static int pdk_platform_init(void)
 {
-    struct ipc_master_cb_tag ipc_cb = {
-        .wifi_tx_data_cfm   = NULL,
-        .wifi_rx_data       = NULL,
-        .indication_handler = NULL
-    };
+    int ret;
+    LISA_LOGI(TAG,"Solution build time: %s %s", __DATE__, __TIME__);
+    // struct ipc_master_cb_tag ipc_cb = {
+    //     .wifi_tx_data_cfm   = NULL,
+    //     .wifi_rx_data       = NULL,
+    //     .indication_handler = NULL
+    // };
     heap_caps_malloc_extmem_enable(16);
     cJSON_InitHooks(&cjson_hooks);
 
     ls_sys_init(8);
-
+    
     // uint32_t time = xTaskGetTickCount();
     // const Config *config = config_init((const char *)0x300f0000);
     // time = xTaskGetTickCount() - time;
@@ -117,8 +133,8 @@ static int voice_platform_init(void)
     // }
     // LISA_LOGI(TAG,"config parse elapsed time: %d ms\n", time);
 
-    ipc_mem_init(1);
-    ipc_master_init(&ipc_cb);
+    // ipc_mem_init(1);
+    // ipc_master_init(&ipc_cb);
 
 #if CONFIG_LISA_SHELL
     lisa_shell_init();
@@ -135,25 +151,36 @@ static int voice_platform_init(void)
 #ifdef CONFIG_FILE_SYSTEM
     lisa_sdmmc_probe(lisa_device_get("sdmmc0"));
     disk_init(NULL);
+#if CONFIG_LVFS
+    lvfs_init();
+#endif
     lsfs_init();
 
     if (lsfs_mount(&sdmmc_mnt) != 0) {
         LOGI("Mount failed, formatting...");
-        if (lsfs_mkfs(LSFS_FATFS, SDMMC_DEVICE, NULL, 0) == 0) {
+        ret = lsfs_mkfs(LSFS_FATFS, SDMMC_DEVICE, NULL, 0);
+        if (ret == 0) {
             if (lsfs_mount(&sdmmc_mnt) == 0) {
                 LOGI("Mounted %s successfully\n", SDMMC_MOUNT_POINT);
             }
         } else {
-            LOGE("Failed to mount filesystem: %d");
+            LOGE("Failed to mkfs filesystem: %d", ret);
         }
     } else {
         LOGI("Mounted %s successfully\n", SDMMC_MOUNT_POINT);
     }
+#if CONFIG_DISK_MEM_SERVER
+    disk_mem_urpc_init();
+    LISA_LOGI(TAG, "disk_mem_urpc_init done");
+#endif
 #endif
 
     // Check if KV storage is already initialized (e.g., from factory reset)
     lisa_kv_init();    
+    app_datas_init();
+#ifdef CONFIG_CHERRYUSB_DEVICE
     user_usb_start();
+#if CONFIG_DISK_DRIVER_SDMMC
     /* USB-MSC模式下, 不运行应用程序, 只支持USB文件传输 */
     if (app_usb_msc_enabled()) {
         LISA_LOGW(TAG," Enter USB MSC mode, application will not start.\n");
@@ -162,18 +189,51 @@ static int voice_platform_init(void)
             lisa_thread_delay(100);
         }
     }
+#endif
+#endif
     arcs_nvs_init();
+    #if CONFIG_SAL_USING_POSIX
+     /* Initialize network device subsystem */
+    netdev_init();
 
-    #if CONFIG_4G_MODULE
-    lisa_4g_module_init(AT_4G_UART_DEVICE);
+    /* Initialize Socket Abstraction Layer */
+    sal_init();
     #endif
+    
+#if CONFIG_LS_CHAT
+    mcp_init();
+    pdk_player_platform_init();
 
-    // Wifi预初始化
-    ls_wifi_init(NULL);
-    ls_wifi_pre_init(NULL);
+#endif   
+
+#if CONFIG_LISA_SNTP
+    network_probe_init();
+#endif
+
+    #if CONFIG_LISA_MODEM
+    #if CONFIG_CHERRYUSB_HOST
+    extern bool lisa_modem_usb_at_init(void);
+    if (lisa_modem_usb_at_init()) {
+        pdk_msg_pub(PDK_MSG_SYSTEM_NETWORK_IP_READY, NULL, 0);
+    }
+    #else
+    if (lisa_modem_module_init(AT_4G_UART_DEVICE)) {
+        pdk_msg_pub(PDK_MSG_SYSTEM_NETWORK_IP_READY, NULL, 0);
+    }
+    #endif
+    #endif
+ 
+    // // Wifi预初始化
+    // ls_wifi_init(NULL);
+    // ls_wifi_pre_init(NULL);
+#if CONFIG_WIFI
+    sys_wifi_init();
+#endif
+#if CONFIG_LISA_BLUETOOTH
     LISA_LOGI(TAG, "BLE init start\n");
-    lisa_bluetooth_init();
+    lisa_bluetooth_init(NULL);
     LISA_LOGI(TAG, "BLE init end\n");
+#endif
 
 #if CONFIG_ACOMP
     acomp_init();
@@ -184,7 +244,7 @@ static int voice_platform_init(void)
 #endif
 
     struct romfs *romfs = NULL;
-    if (romfs_init(&romfs, CONFIG_APP_TONE_FLASH_ADDR, CONFIG_ROMFS_FLASH_SIZE) != 0) {
+    if (romfs_init(&romfs, 0x30100000, 0x700000) != 0) {
         LOGE("romfs init failed");
         romfs = NULL;
     }
@@ -197,7 +257,10 @@ static int voice_platform_init(void)
     }
 
 #if CONFIG_ACOMP_WAKEUP
-    struct wakeup_algo_resources res;
+    wakeup_service_resources_t res = {0};
+    wakeup_service_config_t wakeup_config = {
+        .resources = &res,
+    };
 
     if (romfs != NULL) {
         const char *algo_mlp_path = "zh-CN/algo.bin";
@@ -229,11 +292,58 @@ static int voice_platform_init(void)
         res.wrap.addr = CONFIG_ACOMP_WAKEUP_RES_AI_WRAP_ADDRESS;
         res.wrap.size = CONFIG_ACOMP_WAKEUP_RES_AI_WRAP_LENGTH;
     }
-    app_wakeup_init(&res);
+
+    ret = wakeup_service_init(&wakeup_config);
+    if (ret != 0) {
+        LOGE("wakeup_service_init failed: %d", ret);
+        while (1) {
+            vTaskDelay(100);
+        }
+    }
+
+    ret = wakeup_pdk_adapter_init();
+    if (ret != 0) {
+        LOGE("wakeup_pdk_adapter_init failed: %d", ret);
+        while (1) {
+            vTaskDelay(100);
+        }
+    }
+
+    ret = wakeup_debug_init();
+    if (ret != 0) {
+        LOGE("wakeup_debug_init failed: %d", ret);
+        while (1) {
+            vTaskDelay(100);
+        }
+    }
+
+#if CONFIG_SERVER_VOICE_LSCHAT
+    ret = lschat_wakeup_audio_bridge_init();
+    if (ret != 0) {
+        LOGE("lschat_wakeup_audio_bridge_init failed: %d", ret);
+        while (1) {
+            vTaskDelay(100);
+        }
+    }
+#endif
+
+    ret = wakeup_service_start();
+    if (ret != 0) {
+        LOGE("wakeup_service_start failed: %d", ret);
+        while (1) {
+            vTaskDelay(100);
+        }
+    }
 #endif
 
 #endif
 	evs_utils_init();
+
+#if CONFIG_TONE_RUNTIME_UPDATE
+    if (tone_update_recover_if_needed() != 0) {
+        LOGW("tone update recovery failed");
+    }
+#endif
 
     if (romfs) {
         const char *tone_path = "zh-CN/tone.bin";
@@ -249,25 +359,24 @@ static int voice_platform_init(void)
                 vTaskDelay(100);
             }
         }
-
-        if (app_tone_init((uint32_t)tone_data) != 0) {
+#if CONFIG_MIDDLEWARE_TONE
+        if (app_tone_init_ex((uint32_t)tone_data, tone_size) != 0) {
             LOGE("tone init failed, addr: %p", tone_data);
             while (1) {
                 vTaskDelay(100);
             }
         }
-    } else {
+#endif
+    }
+#if CONFIG_MIDDLEWARE_TONE 
+    else {
         app_tone_default_init();
     }
 
     LISA_LOGI(TAG, "tone init end");
+#endif
 
-    voice_player_platform_init();
-    network_probe_init();
-
-    mcp_init();
-
-    voice_msg_pub(VOICE_MSG_PLATFORM_READY, NULL, 0);
+    pdk_msg_pub(PDK_MSG_PLATFORM_READY, NULL, 0);
 
     // app_ble_adv_start(0, BLE_ADV_GEN);
     LISA_LOGI(TAG, "==== Application Ready!!!=====\n");
@@ -279,9 +388,9 @@ static int voice_platform_init(void)
     return 0;
 }
 
-SYS_INIT(voice_platform_init, SYS_INIT_LEVEL_PRE_APPLICATION, 60);
+SYS_INIT(pdk_platform_init, SYS_INIT_LEVEL_PRE_APPLICATION, 60);
 
-#if CONFIG_LISA_FLASH_ARCS_HALT_REMOTE_CORE && CONFIG_WIFI_LWIP_SAME_CORE
+#if CONFIG_LISA_FLASH_ARCS_HALT_REMOTE_CORE
 static int app_ipc_init(void)
 {
     ic_lock_init();

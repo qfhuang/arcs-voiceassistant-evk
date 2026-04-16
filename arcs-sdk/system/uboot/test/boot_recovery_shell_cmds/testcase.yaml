@@ -1,0 +1,5 @@
+tests:
+  test.boot_recovery_shell_cmds:
+    runner: linux
+    builder: cmake
+    log_analyzer: "unity"

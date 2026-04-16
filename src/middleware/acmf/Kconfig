@@ -1,0 +1,73 @@
+menu "Audio Card Management Framework"
+
+config ACMF
+    bool "Enable Audio Card Management Framework"
+    default n
+
+if ACMF
+
+config ACMF_MAX_CARDS
+    int "Maximum registered audio cards"
+    default 8
+
+config ACMF_MAX_HANDLES
+    int "Maximum open handles"
+    default 16
+    help
+      Size of the handle pool. Each acmf_handle_open() allocates one slot.
+
+config ACMF_MAX_OUTPUTS
+    int "Maximum simultaneous output cards"
+    default 4
+
+config ACMF_LOOPBACK_STACK_SIZE
+    int "Loopback thread stack size"
+    default 2048
+
+config ACMF_LOOPBACK_BUF_SAMPLES
+    int "Loopback buffer size in samples"
+    default 512
+
+config ACMF_CAPTURE_BUF_SAMPLES
+    int "Capture callback buffer size in samples"
+    default 512
+
+config ACMF_CARD_ADC
+    bool "Enable built-in ADC card adapter"
+    default y
+    help
+      Built-in ADC card adapter. Captures mono channel-0 from ICStream
+      multi-channel 16 kHz input. Resampling handled by handle layer.
+
+config ACMF_CARD_DAC
+    bool "Enable built-in DAC card adapter"
+    default y
+    help
+      Built-in DAC card adapter. Wraps lisa_audio playback APIs.
+      Resampling handled by handle layer.
+
+config ACMF_CARD_I2S
+    bool "Enable built-in I2S card adapter"
+    default y
+    help
+      Built-in I2S Slave card adapter. Supports both input and output.
+      Resampling handled by handle layer.
+
+config ACMF_CARD_BT
+    bool "Enable built-in Bluetooth card adapter"
+    default y
+    help
+      Built-in Bluetooth card adapter. Provides A2DP output (48 kHz)
+      and HFP input when an HFP connection is active.
+
+config ACMF_BT_PROFILE
+    bool "Enable Bluetooth profile switching (A2DP/HFP)"
+    default y
+    depends on ACMF_CARD_BT
+    help
+      Bluetooth profile coordination layer. Allows upper layers
+      (e.g. bt_manager) to switch between A2DP and HFP profiles.
+      The BT card reads the active profile at open time.
+endif
+
+endmenu

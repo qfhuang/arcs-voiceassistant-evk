@@ -100,9 +100,9 @@ while (recording) {
 
 | 云端事件 | 消息 ID | 说明 |
 |---------|---------|------|
-| connected | VOICE_MSG_CLOUD_CONNECTED | 连接成功 |
-| auth_failed | VOICE_MSG_CLOUD_CLOUD_AUTH_FAILED | 认证失败 |
-| started | VOICE_MSG_CLOUD_SESSION_STARTED | 会话开始 |
-| finish | VOICE_MSG_CLOUD_SESSION_FINISHED | 会话结束 |
-| iat | VOICE_MSG_CLOUD_IAT_UPDATE | 识别结果 |
-| tts | VOICE_MSG_CLOUD_TTS_URL | TTS URL |
+| connected | PDK_MSG_CLOUD_CONNECTED | 连接成功 |
+| auth_failed | PDK_MSG_CLOUD_CLOUD_AUTH_FAILED | 认证失败 |
+| started | PDK_MSG_CLOUD_SESSION_STARTED | 会话开始 |
+| finish | PDK_MSG_CLOUD_SESSION_FINISHED | 会话结束 |
+| iat | PDK_MSG_CLOUD_IAT_UPDATE | 识别结果 |
+| tts | PDK_MSG_CLOUD_TTS_URL | TTS URL |

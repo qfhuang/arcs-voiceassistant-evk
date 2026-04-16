@@ -5,7 +5,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 
-#include "voice_msg.h"
+#include "pdk_msg.h"
 
 static lisa_ui_workq_t workq_ui = NULL;
 static lisa_ui_workq_t workq_bn = NULL;
@@ -28,5 +28,5 @@ int lisa_ui_invoke_ui_delayed(lisa_ui_workq_worker_t worker, void *arg, uint32_t
 
 int lisa_ui_invoke_bn_delayed(lisa_ui_workq_worker_t worker, void *arg, uint32_t len, uint32_t delay_ms)
 {
-    voice_invoke(worker, arg, len);
+    pdk_invoke(worker, arg, len);
 }

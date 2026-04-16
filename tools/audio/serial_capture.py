@@ -191,11 +191,12 @@ class CDCProtocol:
 class AudioRecorder:
     """音频录音器"""
 
-    def __init__(self, port, baudrate, output_file, timeout=1):
+    def __init__(self, port, baudrate, output_file, timeout=1, stop_timeout=20.0):
         self.port = port
         self.baudrate = baudrate
         self.output_file = output_file
         self.timeout = timeout
+        self.stop_timeout = stop_timeout
 
         self.serial = None
         self.protocol = CDCProtocol()
@@ -205,6 +206,7 @@ class AudioRecorder:
         self.byte_count = 0
         self.seq_num = 0
         self.device_md5 = None
+        self.stop_ack_received = False
         self.running = False
         self.recording = False
 
@@ -292,6 +294,10 @@ class AudioRecorder:
         }.get(status, f"0x{status:02X}")
 
         print(f"[响应] {cmd_name}: {status_name}")
+
+        if cmd_id == CommandID.STOP_RECORD:
+            self.stop_ack_received = True
+            print(f"[STOP] 收到停止响应，状态={status_name}")
 
         # 如果是状态查询响应，解析详细信息
         if cmd_id == CommandID.QUERY_STATUS and status == StatusCode.OK and len(response_data) >= 9:
@@ -392,6 +398,7 @@ class AudioRecorder:
         self.seq_num = 0
         self.md5_ctx = hashlib.md5()
         self.device_md5 = None
+        self.stop_ack_received = False
 
         # 启动接收线程
         self.running = True
@@ -426,9 +433,20 @@ class AudioRecorder:
         # 发送停止录音命令
         self.send_command(CommandID.STOP_RECORD)
 
-        # 等待剩余数据和MD5
-        print("等待设备发送MD5...")
-        time.sleep(2)
+        # 等待设备完成STOP闭环：先收到MD5，再收到STOP-OK响应
+        print(f"等待设备发送MD5和STOP响应 (超时 {self.stop_timeout:.1f}s)...")
+        deadline = time.time() + self.stop_timeout
+        while time.time() < deadline:
+            with self.lock:
+                got_md5 = self.device_md5 is not None
+                got_stop_ack = self.stop_ack_received
+            if got_md5 and got_stop_ack:
+                break
+            time.sleep(0.02)
+        with self.lock:
+            got_md5 = self.device_md5 is not None
+            got_stop_ack = self.stop_ack_received
+        print(f"[STOP] 等待结束: MD5={'Y' if got_md5 else 'N'}, STOP_ACK={'Y' if got_stop_ack else 'N'}")
 
         # 停止接收线程
         self.recording = False
@@ -459,6 +477,8 @@ class AudioRecorder:
                 print("[警告] 数据可能在传输过程中损坏!")
         else:
             print("设备端MD5: 未收到")
+        if not self.stop_ack_received:
+            print("STOP响应: 未收到")
 
         print("-" * 50)
 
@@ -539,6 +559,13 @@ def main():
         help='串口读取超时时间(秒), 默认: 1'
     )
 
+    parser.add_argument(
+        '--stop-timeout',
+        type=float,
+        default=20.0,
+        help='停止录音后等待MD5和STOP响应的超时(秒), 默认: 20'
+    )
+
     args = parser.parse_args()
 
     # 检查输出目录是否存在
@@ -548,7 +575,7 @@ def main():
         os.makedirs(output_dir, exist_ok=True)
 
     # 创建录音器并运行
-    recorder = AudioRecorder(args.port, args.baudrate, args.output, args.timeout)
+    recorder = AudioRecorder(args.port, args.baudrate, args.output, args.timeout, args.stop_timeout)
     success = recorder.run()
 
     sys.exit(0 if success else 1)

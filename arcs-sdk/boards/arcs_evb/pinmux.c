@@ -31,18 +31,18 @@ __attribute__((weak)) void lisa_capture_pinmux()
 
 __attribute__((weak)) void lisa_dvp_pinmux()
 {
-    // IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 10, 16);
-    // IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 11, 16);
-    // IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 12, 16);
-    // IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 13, 16);
-    // IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 14, 16);
-    // IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 15, 16);
-    // IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 16, 16);
-    // IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 17, 16);
-    // IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 18, 16);
-    // IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 19, 16);
-    // IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 20, 16);
-    // IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 26, 16);
+    IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 10, 16);
+    IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 11, 16);
+    IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 12, 16);
+    IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 13, 16);
+    IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 14, 16);
+    IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 15, 16);
+    IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 16, 16);
+    IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 17, 16);
+    IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 18, 16);
+    IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 19, 16);
+    IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 20, 16);
+    IOMuxManager_PinConfigure(CSK_IOMUX_PAD_A, 26, 16);
 }
 
 __attribute__((weak)) void lisa_gpioa_pinmux()

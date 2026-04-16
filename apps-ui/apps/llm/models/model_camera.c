@@ -10,7 +10,7 @@
 
 #ifdef LISA_UI_PLATFORM_ARCS
 #include "service_camera.h"
-#include "voice_msg.h"
+#include "pdk_msg.h"
 #endif
 
 struct model_camera_context {
@@ -24,7 +24,7 @@ static struct model_camera_context model_camera_ctx = {
 };
 
 #ifdef LISA_UI_PLATFORM_ARCS
-static void bn_camera_hw_init(void *data, uint32_t len, struct voice_invoke_rsp *rsp)
+static void bn_camera_hw_init(void *data, uint32_t len, struct pdk_invoke_rsp *rsp)
 {
     int r = service_camera_init();
     rsp->err = r;
@@ -39,11 +39,11 @@ int model_camera_init(void)
     }
 
 #ifdef LISA_UI_PLATFORM_ARCS
-    struct voice_invoke_rsp rsp = {
+    struct pdk_invoke_rsp rsp = {
         .err = -1,
     };
 
-    int r = voice_invoke_sync(bn_camera_hw_init, NULL, 0, &rsp, 1000);
+    int r = pdk_invoke_sync(bn_camera_hw_init, NULL, 0, &rsp, 1000);
     if (r) {
         LISA_UI_LOGE("bn_camera_hw_init sync invoke failed, r:%d", r);
     } else {
@@ -63,12 +63,12 @@ int model_camera_init(void)
 
 #ifdef LISA_UI_PLATFORM_ARCS
 struct service_camera_rsp {
-    struct voice_invoke_rsp base;
+    struct pdk_invoke_rsp base;
     uint8_t *cap_buf;
     uint32_t buf_len;
 };
 
-static void bn_camera_capture(void *data, uint32_t data_len, struct voice_invoke_rsp *rsp)
+static void bn_camera_capture(void *data, uint32_t data_len, struct pdk_invoke_rsp *rsp)
 {
     struct service_camera_rsp *camera_rsp = (struct service_camera_rsp *)rsp;
 
@@ -99,7 +99,7 @@ int model_camera_capture(uint8_t *in, uint32_t len)
         .buf_len = len,
     };
 
-    int r = voice_invoke_sync(bn_camera_capture, NULL, 0, (struct voice_invoke_rsp *)&rsp, 1000);
+    int r = pdk_invoke_sync(bn_camera_capture, NULL, 0, (struct pdk_invoke_rsp *)&rsp, 1000);
     if (r) {
         LISA_UI_LOGE("camera cap invoke sync failed, r: %d", r);
         return r;

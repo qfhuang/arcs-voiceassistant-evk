@@ -7,6 +7,6 @@ if BOARD_DUAL_MIC
 # Memory Configuration
 config PSRAM_HEAP_SIZE
     hex
-    default 0x600000
+    default 0x700000
 
 endif # BOARD_DUAL_MIC

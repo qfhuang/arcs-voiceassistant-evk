@@ -11,8 +11,17 @@
 #include "model_wifi.h"
 
 #ifdef LISA_UI_PLATFORM_ARCS
+#ifdef CONFIG_WIFI_MANAGER
 #include "wifi_manager/wifi_manager.h"
-#include "voice_msg.h"
+#endif
+#include "pdk_msg.h"
+#include "sysutils.h"
+#endif
+
+#ifdef LISA_UI_PLATFORM_ARCS
+#define MODEL_WIFI_CTX_SECTION __psram_data__
+#else
+#define MODEL_WIFI_CTX_SECTION
 #endif
 
 struct model_wifi_context {
@@ -27,7 +36,7 @@ struct model_wifi_context {
     int scan_count;
 };
 
-static struct model_wifi_context model_wifi_ctx = {
+MODEL_WIFI_CTX_SECTION static struct model_wifi_context model_wifi_ctx = {
     .inited = 0,
     .scanning = 0,
     .status = MODEL_WIFI_STATUS_DISCONNECTED,
@@ -238,8 +247,8 @@ int model_wifi_init(void)
 
     LISA_UI_LOGD("WiFi model initialized, status: %d", model_wifi_ctx.status);
 
-    voice_msg_sub(VOICE_MSG_WIFI_DISCONNECTED, wifi_disconnected_msg_handle, NULL);
-    voice_msg_sub(VOICE_MSG_WIFI_IP_GOT, wifi_ip_got_msg_handle, NULL);
+    pdk_msg_sub(PDK_MSG_WIFI_DISCONNECTED, wifi_disconnected_msg_handle, NULL);
+    pdk_msg_sub(PDK_MSG_WIFI_IP_GOT, wifi_ip_got_msg_handle, NULL);
 #endif
 
     model_wifi_ctx.inited = 1;
@@ -256,7 +265,7 @@ int model_wifi_deinit(void)
 #ifdef LISA_UI_PLATFORM_ARCS
     wifi_mgr_sta_remove_connection_cb(wifi_connection_event_handler);
     wifi_mgr_remove_scan_done_cb(wifi_scan_done_handler);
-    voice_msg_unsub(VOICE_MSG_WIFI_DISCONNECTED, wifi_disconnected_msg_handle);
+    pdk_msg_unsub(PDK_MSG_WIFI_DISCONNECTED, wifi_disconnected_msg_handle);
 #endif
 
     model_wifi_ctx.inited = 0;

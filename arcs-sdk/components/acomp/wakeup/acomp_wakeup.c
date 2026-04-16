@@ -22,8 +22,9 @@ typedef struct {
 acomp_wakeup_handle_t *wakeup_handle = NULL;
 
 static int acomp_wakeup_control_subcmd(wakeup_ipc_control_subcmd_e subcmd, void *data, uint32_t data_len);
+int acomp_wakeup_stream_ch_disable(int chn);
 
-void event_callback(acomp_ipc_message_t *message, void *priv)
+static void wakeup_event_callback(acomp_ipc_message_t *message, void *priv)
 {
 
     acomp_wakeup_handle_t *handle = (acomp_wakeup_handle_t *)priv;
@@ -151,7 +152,7 @@ int acomp_wakeup_init(void)
     }
     LISA_LOGI(TAG, "acomp wakeup dev index %d,name:%s", wakeup_handle->dev_index, ACOMP_WAKEUP_DEV_NAME);
 
-    ret = acomp_ipc_add_callback(wakeup_handle->dev_index, (ipc_event_cb_t)event_callback, wakeup_handle);
+    ret = acomp_ipc_add_callback(wakeup_handle->dev_index, (ipc_event_cb_t)wakeup_event_callback, wakeup_handle);
     if (ret != ACOMP_ERR_OK) {
         return ret;
     }
@@ -177,8 +178,31 @@ int acomp_wakeup_init(void)
 
 int acomp_wakeup_deinit(void)
 {
-    /*TODO*/
-    return ACOMP_ERR_NOT_SUPPORTED;
+    int ret = ACOMP_ERR_OK;
+
+    if (wakeup_handle == NULL) {
+        return ACOMP_ERR_OK;
+    }
+
+    for (int chn = 0; chn < ACOMP_STREAM_MAX_CHANNEL; chn++) {
+        if (wakeup_handle->stream != NULL && wakeup_handle->stream->ch[chn] != NULL) {
+            (void)acomp_wakeup_stream_ch_disable(chn);
+        }
+    }
+
+    acomp_ipc_remove_callback(wakeup_handle->dev_index, (ipc_event_cb_t)wakeup_event_callback);
+    if (wakeup_handle->stream != NULL) {
+        acomp_stream_destroy(wakeup_handle->stream);
+        wakeup_handle->stream = NULL;
+    }
+    if (wakeup_handle->event_callbacks != NULL) {
+        gcl_cb_list_delete(wakeup_handle->event_callbacks);
+        wakeup_handle->event_callbacks = NULL;
+    }
+    psram_free(wakeup_handle);
+    wakeup_handle = NULL;
+
+    return ret;
 }
 
 int acomp_wakeup_prepare(void)
@@ -400,7 +424,7 @@ int acomp_wakeup_remove_callback(wakeup_event_cb_t cb)
         return ACOMP_ERR_INVALID_STATE;
     }
 
-    ret = gcl_cb_list_remove(wakeup_handle->event_callbacks, cb);
+    ret = gcl_cb_list_remove_callback(wakeup_handle->event_callbacks, cb);
     return ret;
 }
 
@@ -426,8 +450,11 @@ int acomp_wakeup_stream_ch_enable(int chn,acomp_stream_chn_create_desc_t *desc){
 }
 
 int acomp_wakeup_stream_ch_disable(int chn){
+    acomp_ipc_stream_destroy_desc_t ipc_desc;
+    acomp_stream_channel_t *channel;
     int ret;
-    if (wakeup_handle == NULL) {
+
+    if (wakeup_handle == NULL || wakeup_handle->stream == NULL) {
         return ACOMP_ERR_INVALID_STATE;
     }
 
@@ -435,10 +462,32 @@ int acomp_wakeup_stream_ch_disable(int chn){
         return ACOMP_ERR_INVALID_ARG;
     }
 
-    ret = acomp_stream_ipc_channel_destroy(chn);
+    channel = wakeup_handle->stream->ch[chn];
+    if (channel == NULL) {
+        return ACOMP_ERR_OK;
+    }
+
+    memset(&ipc_desc, 0, sizeof(ipc_desc));
+    ipc_desc.index = (uint32_t)chn;
+    ret = acomp_ipc_build_frame_send_sync(wakeup_handle->dev_index,
+                                          ACOMP_CONTEXT_IPC_GLB_CONTROL | IPC_HEADER_REQ_REPALY,
+                                          ACOMP_IPC_CMD_STREAM_DESTROY,
+                                          0,
+                                          &ipc_desc,
+                                          sizeof(ipc_desc));
+    if (ret != ACOMP_ERR_OK) {
+        LISA_LOGE(TAG, "destroy remote wakeup stream chn(%d) failed: %d", chn, ret);
+        return ret;
+    }
+
+    ret = wakeup_handle->stream->ops.channel_destroy(channel);
+    if (ret != ACOMP_STREAM_SUCCESS) {
+        LISA_LOGE(TAG, "destroy local wakeup stream chn(%d) failed: %d", chn, ret);
+        return ACOMP_ERR_INVALID_STATE;
+    }
     LISA_LOGI(TAG,"acomp_wakeup_stream_ch_disable chn index(%d),ret(%d)",chn,ret);
     wakeup_handle->stream->ch[chn] = NULL;
-    return ret;
+    return ACOMP_ERR_OK;
 }
 
 void* acomp_wakeup_stream_rx_buffer_get(int chn, uint32_t* len, uint16_t* desc_idx){

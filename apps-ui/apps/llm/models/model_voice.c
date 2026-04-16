@@ -10,8 +10,8 @@
 
 #ifdef LISA_UI_PLATFORM_ARCS
 #include "app_datas.h"
-#include "voice_msg.h"
-#include "voice_cloud.h"
+#include "pdk_msg.h"
+#include "pdk_cloud.h"
 #include "lisa_kv.h"
 #include "kv.h"
 #include "img_helper.h"
@@ -19,7 +19,13 @@
 #include "cJSON.h"
 #include "lisa_ui_nav_scr_ids.h"
 #include "model_alarm.h"
+#include "sysutils.h"
+#endif
 
+#ifdef LISA_UI_PLATFORM_ARCS
+#define MODEL_VOICE_CTX_SECTION __psram_data__
+#else
+#define MODEL_VOICE_CTX_SECTION
 #endif
 
 #define IMG_REC_MODE_LSCHAT 0
@@ -52,7 +58,7 @@ struct model_voice_context {
     bool standby_enabled;
 };
 
-static struct model_voice_context model_voice_ctx = {
+MODEL_VOICE_CTX_SECTION static struct model_voice_context model_voice_ctx = {
     .voice_en = true,
     .inited = 0,
     .cloud_connected = 0,
@@ -62,7 +68,7 @@ static struct model_voice_context model_voice_ctx = {
 static void notify_standby_texts_changed(void);
 
 #ifdef LISA_UI_PLATFORM_ARCS
-static void voice_cloud_show_qrcode_received(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data);
+static void pdk_cloud_show_qrcode_received(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data);
 #endif
 
 const char *model_voice_role_name_get(void)
@@ -97,29 +103,29 @@ int model_voice_wakeup_mode_set(model_voice_wakeup_mode_t mode)
             return;
         }
 
-        app_datas->voice_work_mode = 0;
+        app_datas->pdk_work_mode = 0;
 
         if (_invoke_mode == MODEL_VOICE_WAKEUP_MODE_BUTTON) {
             app_datas->full_duplex = false;
-            app_datas->voice_work_mode &= ~VOICE_WORK_MODE_VOICE_WAKEUP;
-            app_datas->voice_work_mode |= VOICE_WORK_MODE_BUTTON_WAKEUP;
+            app_datas->pdk_work_mode &= ~PDK_WORK_MODE_VOICE_WAKEUP;
+            app_datas->pdk_work_mode |= PDK_WORK_MODE_BUTTON_WAKEUP;
         } else if (_invoke_mode == MODEL_VOICE_WAKEUP_MODE_VOICE_MULTI) {
             app_datas->full_duplex = true;
-            app_datas->voice_work_mode &= ~VOICE_WORK_MODE_BUTTON_WAKEUP;
-            app_datas->voice_work_mode |= VOICE_WORK_MODE_VOICE_WAKEUP;
+            app_datas->pdk_work_mode &= ~PDK_WORK_MODE_BUTTON_WAKEUP;
+            app_datas->pdk_work_mode |= PDK_WORK_MODE_VOICE_WAKEUP;
         } else if (_invoke_mode == MODEL_VOICE_WAKEUP_MODE_VOICE_SINGLE) {
             app_datas->full_duplex = false;
-            app_datas->voice_work_mode &= ~VOICE_WORK_MODE_BUTTON_WAKEUP;
-            app_datas->voice_work_mode |= VOICE_WORK_MODE_VOICE_WAKEUP;
+            app_datas->pdk_work_mode &= ~PDK_WORK_MODE_BUTTON_WAKEUP;
+            app_datas->pdk_work_mode |= PDK_WORK_MODE_VOICE_WAKEUP;
         } else {
             LISA_UI_LOGW("invalid mode to save, mode: %d", _invoke_mode);
         }
 
-        voice_cloud_chat_stop();
+        pdk_cloud_chat_stop();
 
         lisa_kv_set_bool(KV_KEY_FULL_DUPLEX, app_datas->full_duplex);
-        LISA_UI_LOGI("save voice work mode: %d", (int)app_datas->voice_work_mode);
-        lisa_kv_set_int(KV_KEY_WAKEUP_MODE, (int)app_datas->voice_work_mode);
+        LISA_UI_LOGI("save voice work mode: %d", (int)app_datas->pdk_work_mode);
+        lisa_kv_set_int(KV_KEY_WAKEUP_MODE, (int)app_datas->pdk_work_mode);
     });
 #endif
 
@@ -142,22 +148,22 @@ const char *model_voice_wakeup_mode_name_get(model_voice_wakeup_mode_t mode)
 
 #ifdef LISA_UI_PLATFORM_ARCS
 
-static void voice_cloud_tts_txt(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
+static void pdk_cloud_tts_txt(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
-    if (msg_id == VOICE_MSG_CLOUD_TTS_TEXT_START) {
+    if (msg_id == PDK_MSG_CLOUD_TTS_TEXT_START) {
         LISA_UI_INVOKE_UI_ARG_NONE({
             if (model_voice_ctx.cbs && model_voice_ctx.cbs->on_tts_text_start) {
                 model_voice_ctx.cbs->on_tts_text_start(model_voice_ctx.arg);
             }
         });
-    } else if (msg_id == VOICE_MSG_CLOUD_TTS_TEXT_UPDATE) {
+    } else if (msg_id == PDK_MSG_CLOUD_TTS_TEXT_UPDATE) {
         char *text = (char *)data;
         LISA_UI_INVOKE_UI_ARG_PTR(text, len, {
             if (model_voice_ctx.cbs && model_voice_ctx.cbs->on_tts_text_update) {
                 model_voice_ctx.cbs->on_tts_text_update(_invoke_text, model_voice_ctx.arg);
             }
         });
-    } else if (msg_id == VOICE_MSG_CLOUD_TTS_TEXT_END) {
+    } else if (msg_id == PDK_MSG_CLOUD_TTS_TEXT_END) {
         LISA_UI_INVOKE_UI_ARG_NONE({
             if (model_voice_ctx.cbs && model_voice_ctx.cbs->on_tts_text_end) {
                 model_voice_ctx.cbs->on_tts_text_end(model_voice_ctx.arg);
@@ -166,22 +172,22 @@ static void voice_cloud_tts_txt(void *unused, uint32_t msg_id, void *data, uint3
     }
 }
 
-static void voice_cloud_iat_txt(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
+static void pdk_cloud_iat_txt(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
-    if (msg_id == VOICE_MSG_CLOUD_IAT_START) {
+    if (msg_id == PDK_MSG_CLOUD_IAT_START) {
         LISA_UI_INVOKE_UI_ARG_NONE({
             if (model_voice_ctx.cbs && model_voice_ctx.cbs->on_iat_text_start) {
                 model_voice_ctx.cbs->on_iat_text_start(model_voice_ctx.arg);
             }
         });
-    } else if (msg_id == VOICE_MSG_CLOUD_IAT_UPDATE) {
+    } else if (msg_id == PDK_MSG_CLOUD_IAT_UPDATE) {
         char *p = (char *)data;
         LISA_UI_INVOKE_UI_ARG_PTR(p, len, {
             if (model_voice_ctx.cbs && model_voice_ctx.cbs->on_iat_text_update) {
                 model_voice_ctx.cbs->on_iat_text_update(_invoke_p, model_voice_ctx.arg);
             }
         });
-    } else if (msg_id == VOICE_MSG_CLOUD_IAT_END) {
+    } else if (msg_id == PDK_MSG_CLOUD_IAT_END) {
         LISA_UI_INVOKE_UI_ARG_NONE({
             if (model_voice_ctx.cbs && model_voice_ctx.cbs->on_iat_text_end) {
                 model_voice_ctx.cbs->on_iat_text_end(model_voice_ctx.arg);
@@ -191,12 +197,13 @@ static void voice_cloud_iat_txt(void *unused, uint32_t msg_id, void *data, uint3
 }
 
 
-static void voice_cloud_session_starting(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
+static void pdk_cloud_session_starting(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
     LISA_UI_INVOKE_UI_ARG_NONE({
 #ifdef LISA_UI_PLATFORM_ARCS
         if (lisa_ui_nav_scr_get_top_id() == LISA_UI_NAV_SCR_ID_ALARM_RING) {
-            if (model_alarm_is_ringing()) {
+            alarm_data_t alarm_data;
+            if (model_alarm_get_data(&alarm_data) == 0 && alarm_data.timestamp > 0) {
                 LISA_UI_LOGI("Voice session starting on alarm page, navigating to home");
                 lisa_ui_nav_scr_nav_to(LISA_UI_NAV_SCR_ID_HOME);
             }
@@ -210,7 +217,7 @@ static void voice_cloud_session_starting(void *unused, uint32_t msg_id, void *da
     });
 }
 
-static void voice_cloud_session_finished(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
+static void pdk_cloud_session_finished(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
     LISA_UI_INVOKE_UI_ARG_NONE({
         model_voice_ctx.running = 0;
@@ -227,14 +234,14 @@ static void voice_cloud_session_finished(void *unused, uint32_t msg_id, void *da
     });
 }
 
-static void voice_cloud_tts_url_received(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
+static void pdk_cloud_tts_url_received(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
 #ifdef LISA_UI_PLATFORM_ARCS
     LISA_UI_LOGI("Audio recognition stopped on TTS URL received");
 #endif
 }
 
-static void voice_cloud_connected(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
+static void pdk_cloud_connected(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
     LISA_UI_INVOKE_UI_ARG_NONE({
         model_voice_ctx.cloud_connected = 1;
@@ -244,7 +251,7 @@ static void voice_cloud_connected(void *unused, uint32_t msg_id, void *data, uin
     });
 }
 
-static void voice_cloud_disconnected(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
+static void pdk_cloud_disconnected(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
     LISA_UI_INVOKE_UI_ARG_NONE({
         model_voice_ctx.cloud_connected = 0;
@@ -256,7 +263,7 @@ static void voice_cloud_disconnected(void *unused, uint32_t msg_id, void *data, 
     });
 }
 
-static void voice_cloud_emoji_received(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
+static void pdk_cloud_emoji_received(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
     char *emoji = (char *)data;
     LISA_UI_INVOKE_UI_ARG_PTR(emoji, len, {
@@ -266,7 +273,7 @@ static void voice_cloud_emoji_received(void *unused, uint32_t msg_id, void *data
     });
 }
 
-static void voice_cloud_mcp_emoji_received(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
+static void pdk_cloud_mcp_emoji_received(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
     char *emoji = (char *)data;
     LISA_UI_INVOKE_UI_ARG_PTR(emoji, len, {
@@ -276,7 +283,7 @@ static void voice_cloud_mcp_emoji_received(void *unused, uint32_t msg_id, void *
     });
 }
 
-static void voice_cloud_tts_player_playing(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
+static void pdk_cloud_tts_player_playing(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
     LISA_UI_INVOKE_UI_ARG_NONE({
         model_voice_ctx.tts_playing = 1;
@@ -287,7 +294,7 @@ static void voice_cloud_tts_player_playing(void *unused, uint32_t msg_id, void *
     });
 }
 
-static void voice_cloud_tts_player_stoped(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
+static void pdk_cloud_tts_player_stoped(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
     LISA_UI_INVOKE_UI_ARG_NONE({
         model_voice_ctx.tts_playing = 0;
@@ -298,21 +305,21 @@ static void voice_cloud_tts_player_stoped(void *unused, uint32_t msg_id, void *d
     });
 }
 
-static void voice_button_changed(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
+static void pdk_button_changed(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
-    voice_msg_button_evt_t *evt = (voice_msg_button_evt_t *)data;
+    pdk_msg_button_evt_t *evt = (pdk_msg_button_evt_t *)data;
 
     if (evt->button_id == 1) {
-        if (evt->action == VOICE_MSG_BUTTON_ACTION_PRESS_DOWN) {
+        if (evt->action == PDK_MSG_BUTTON_ACTION_PRESS_DOWN) {
             LISA_UI_INVOKE_UI_ARG_NONE({
                 model_voice_ctx.img_rec_mode = IMG_REC_MODE_LSCHAT;
                 if (model_voice_ctx.cbs && model_voice_ctx.cbs->on_image_preview) {
                     model_voice_ctx.cbs->on_image_preview(model_voice_ctx.arg);
                 }
             });
-        } else if (evt->action == VOICE_MSG_BUTTON_ACTION_SHORT_UP
-                     || evt->action == VOICE_MSG_BUTTON_ACTION_LONG_UP
-                    || evt->action == VOICE_MSG_BUTTON_ACTION_LONG_HOLD_UP) {
+        } else if (evt->action == PDK_MSG_BUTTON_ACTION_SHORT_UP
+                     || evt->action == PDK_MSG_BUTTON_ACTION_LONG_UP
+                    || evt->action == PDK_MSG_BUTTON_ACTION_LONG_HOLD_UP) {
             LISA_UI_INVOKE_UI_ARG_NONE({
                 model_voice_ctx.img_rec_mode = IMG_REC_MODE_LSCHAT;
                 if (model_voice_ctx.cbs && model_voice_ctx.cbs->on_image_rec) {
@@ -320,7 +327,7 @@ static void voice_button_changed(void *unused, uint32_t msg_id, void *data, uint
                 }
             });
         }
-    } else if (evt->button_id == 2 && evt->action == VOICE_MSG_BUTTON_ACTION_CLICK) {
+    } else if (evt->button_id == 2 && evt->action == PDK_MSG_BUTTON_ACTION_CLICK) {
         LISA_UI_INVOKE_UI_ARG_NONE({
             if (model_voice_ctx.cbs && model_voice_ctx.cbs->on_info_show) {
                 model_voice_ctx.cbs->on_info_show(model_voice_ctx.arg);
@@ -329,7 +336,7 @@ static void voice_button_changed(void *unused, uint32_t msg_id, void *data, uint
     }
 }
 
-static void voice_mcp_image_recognition_stop_worker(void *arg, uint32_t len)
+static void pdk_mcp_image_recognition_stop_worker(void *arg, uint32_t len)
 {
     uint32_t task_id = 0;
 
@@ -351,7 +358,7 @@ static void voice_mcp_image_recognition_stop_worker(void *arg, uint32_t len)
     LISA_UI_LOGI("Image recognition task %u completed, flag cleared", model_voice_ctx.img_rec_task_id);
 }
 
-static void voice_mcp_image_recognition(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
+static void pdk_mcp_image_recognition(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
     char *mcp_id = data;
 
@@ -378,7 +385,7 @@ static void voice_mcp_image_recognition(void *unused, uint32_t msg_id, void *dat
         /* 启动预览后200ms停止预览并进行图像识别，传递当前任务ID */
         static uint32_t current_task_id;
         current_task_id = model_voice_ctx.img_rec_task_id;
-        lisa_ui_invoke_ui_delayed(voice_mcp_image_recognition_stop_worker, &current_task_id, sizeof(current_task_id), 200);
+        lisa_ui_invoke_ui_delayed(pdk_mcp_image_recognition_stop_worker, &current_task_id, sizeof(current_task_id), 200);
     });
 }
 
@@ -389,7 +396,7 @@ static void notify_standby_texts_changed(void)
     }
 }
 
-static void voice_cloud_show_qrcode_received(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
+static void pdk_cloud_show_qrcode_received(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
     LISA_UI_LOGI("Show qrcode message received in model_voice");
     LISA_UI_INVOKE_UI_ARG_NONE({
@@ -402,7 +409,7 @@ static void voice_cloud_show_qrcode_received(void *unused, uint32_t msg_id, void
     });
 }
 
-static void voice_cloud_open_info_received(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
+static void pdk_cloud_open_info_received(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
     (void)unused;
     (void)msg_id;
@@ -421,7 +428,7 @@ static void voice_cloud_open_info_received(void *unused, uint32_t msg_id, void *
     });
 }
 
-static void voice_cloud_standby_texts_received(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
+static void pdk_cloud_standby_texts_received(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
     char *banner_json = (char *)data;
     if (!banner_json || len == 0) {
@@ -510,8 +517,9 @@ int model_voice_off(void)
             return;
         }
         
-        bool alarm_is_ringing = model_alarm_is_ringing();
-
+        alarm_data_t alarm_data;
+        bool alarm_is_ringing = (model_alarm_get_data(&alarm_data) == 0 && alarm_data.timestamp > 0);
+        
         if (!alarm_is_ringing) {
             app_datas->can_wakeup = false;
             LISA_UI_LOGI("Voice off: can_wakeup set to false");
@@ -519,7 +527,7 @@ int model_voice_off(void)
             LISA_UI_LOGI("Voice off: alarm is ringing, keeping can_wakeup=%d", app_datas->can_wakeup);
         }
         
-        voice_cloud_chat_stop();
+        pdk_cloud_chat_stop();
     });
 #endif
 
@@ -551,7 +559,7 @@ int model_voice_init(void)
 
 #ifdef LISA_UI_PLATFORM_ARCS
     struct app_datas *app_datas = get_app_datas();
-    if (app_datas->voice_work_mode & VOICE_WORK_MODE_BUTTON_WAKEUP) {
+    if (app_datas->pdk_work_mode & PDK_WORK_MODE_BUTTON_WAKEUP) {
         model_voice_ctx.wakeup_mode = MODEL_VOICE_WAKEUP_MODE_BUTTON;
     } else {
         if (app_datas->full_duplex) {
@@ -563,32 +571,32 @@ int model_voice_init(void)
     strncpy(model_voice_ctx.prompt, app_datas->wakeup_prompt, sizeof(model_voice_ctx.prompt) - 1);
     model_voice_ctx.prompt[sizeof(model_voice_ctx.prompt) - 1] = 0;
 
-    voice_msg_sub(VOICE_MSG_CLOUD_SESSION_STARTING, voice_cloud_session_starting, NULL);
-    voice_msg_sub(VOICE_MSG_CLOUD_SESSION_FINISHED, voice_cloud_session_finished, NULL);
-    voice_msg_sub(VOICE_MSG_CLOUD_TTS_URL, voice_cloud_tts_url_received, NULL);
+    pdk_msg_sub(PDK_MSG_CLOUD_SESSION_STARTING, pdk_cloud_session_starting, NULL);
+    pdk_msg_sub(PDK_MSG_CLOUD_SESSION_FINISHED, pdk_cloud_session_finished, NULL);
+    pdk_msg_sub(PDK_MSG_CLOUD_TTS_URL, pdk_cloud_tts_url_received, NULL);
 
-    voice_msg_sub(VOICE_MSG_CLOUD_TTS_TEXT_START, voice_cloud_tts_txt, NULL);
-    voice_msg_sub(VOICE_MSG_CLOUD_TTS_TEXT_UPDATE, voice_cloud_tts_txt, NULL);
-    voice_msg_sub(VOICE_MSG_CLOUD_TTS_TEXT_END, voice_cloud_tts_txt, NULL);
+    pdk_msg_sub(PDK_MSG_CLOUD_TTS_TEXT_START, pdk_cloud_tts_txt, NULL);
+    pdk_msg_sub(PDK_MSG_CLOUD_TTS_TEXT_UPDATE, pdk_cloud_tts_txt, NULL);
+    pdk_msg_sub(PDK_MSG_CLOUD_TTS_TEXT_END, pdk_cloud_tts_txt, NULL);
 
-    voice_msg_sub(VOICE_MSG_CLOUD_IAT_START, voice_cloud_iat_txt, NULL);
-    voice_msg_sub(VOICE_MSG_CLOUD_IAT_UPDATE, voice_cloud_iat_txt, NULL);
-    voice_msg_sub(VOICE_MSG_CLOUD_IAT_END, voice_cloud_iat_txt, NULL);
+    pdk_msg_sub(PDK_MSG_CLOUD_IAT_START, pdk_cloud_iat_txt, NULL);
+    pdk_msg_sub(PDK_MSG_CLOUD_IAT_UPDATE, pdk_cloud_iat_txt, NULL);
+    pdk_msg_sub(PDK_MSG_CLOUD_IAT_END, pdk_cloud_iat_txt, NULL);
 
-    voice_msg_sub(VOICE_MSG_CLOUD_CONNECTED, voice_cloud_connected, NULL);
-    voice_msg_sub(VOICE_MSG_CLOUD_DISCONNECTED, voice_cloud_disconnected, NULL);
-    voice_msg_sub(VOICE_MSG_CLOUD_EMOJI, voice_cloud_emoji_received, NULL);
-    voice_msg_sub(VOICE_MSG_CLOUD_MCP_EMOJI, voice_cloud_mcp_emoji_received, NULL);
+    pdk_msg_sub(PDK_MSG_CLOUD_CONNECTED, pdk_cloud_connected, NULL);
+    pdk_msg_sub(PDK_MSG_CLOUD_DISCONNECTED, pdk_cloud_disconnected, NULL);
+    pdk_msg_sub(PDK_MSG_CLOUD_EMOJI, pdk_cloud_emoji_received, NULL);
+    pdk_msg_sub(PDK_MSG_CLOUD_MCP_EMOJI, pdk_cloud_mcp_emoji_received, NULL);
 
-    voice_msg_sub(VOICE_MSG_PLAYER_TTS_PLAYING, voice_cloud_tts_player_playing, NULL);
-    voice_msg_sub(VOICE_MSG_PLAYER_TTS_STOPED, voice_cloud_tts_player_stoped, NULL);
-    voice_msg_sub(VOICE_MSG_BUTTON_CHANGE, voice_button_changed, NULL);
-    voice_msg_sub(VOICE_MSG_CLOUD_MCP_IMAGE_RECOGNITION, voice_mcp_image_recognition, NULL);
-    voice_msg_sub(VOICE_MSG_CLOUD_STANDBY_TEXTS, voice_cloud_standby_texts_received, NULL);
-    voice_msg_sub(VOICE_MSG_CLOUD_SHOW_QRCODE, voice_cloud_show_qrcode_received, NULL);
-    voice_msg_sub(VOICE_MSG_CLOUD_OPEN_INFO, voice_cloud_open_info_received, NULL);
+    pdk_msg_sub(PDK_MSG_PLAYER_TTS_PLAYING, pdk_cloud_tts_player_playing, NULL);
+    pdk_msg_sub(PDK_MSG_PLAYER_TTS_STOPED, pdk_cloud_tts_player_stoped, NULL);
+    pdk_msg_sub(PDK_MSG_BUTTON_CHANGE, pdk_button_changed, NULL);
+    pdk_msg_sub(PDK_MSG_CLOUD_MCP_IMAGE_RECOGNITION, pdk_mcp_image_recognition, NULL);
+    pdk_msg_sub(PDK_MSG_CLOUD_STANDBY_TEXTS, pdk_cloud_standby_texts_received, NULL);
+    pdk_msg_sub(PDK_MSG_CLOUD_SHOW_QRCODE, pdk_cloud_show_qrcode_received, NULL);
+    pdk_msg_sub(PDK_MSG_CLOUD_OPEN_INFO, pdk_cloud_open_info_received, NULL);
     
-    model_voice_ctx.cloud_connected = (uint32_t)(voice_cloud_is_connected() ? 1 : 0);
+    model_voice_ctx.cloud_connected = (uint32_t)(pdk_cloud_is_connected() ? 1 : 0);
     LISA_UI_LOGI("Sync cloud state on init: connected=%d", (int)model_voice_ctx.cloud_connected);
 #endif
 
@@ -671,10 +679,10 @@ struct voice_img_cloud_sync_msg {
     uint32_t len;
 };
 
-static void voice_img_rec(void *data, uint32_t len, struct voice_invoke_rsp *rsp)
+static void pdk_img_rec(void *data, uint32_t len, struct pdk_invoke_rsp *rsp)
 {
     struct voice_img_cloud_sync_msg *msg = (struct voice_img_cloud_sync_msg *)data;
-    int r = voice_cloud_image_recognition(msg->jpg_img, msg->len);
+    int r = pdk_cloud_image_recognition(msg->jpg_img, msg->len);
     rsp->err = r;
 }
 
@@ -734,18 +742,18 @@ static void async_task_img_upload(void *p, bool *should_stop)
     }
 
     if (msg->mode == IMG_REC_MODE_LSCHAT) {
-        struct voice_invoke_rsp rsp = {
+        struct pdk_invoke_rsp rsp = {
             .err = -1,
         };
         struct voice_img_cloud_sync_msg sync_msg = {
             .jpg_img = jpeg_data,
             .len = jpeg_len,
         };
-        int r = voice_invoke_sync(voice_img_rec, &sync_msg, sizeof(struct voice_img_cloud_sync_msg),
-                                  (struct voice_invoke_rsp *)&rsp, 1000);
+        int r = pdk_invoke_sync(pdk_img_rec, &sync_msg, sizeof(struct voice_img_cloud_sync_msg),
+                                  (struct pdk_invoke_rsp *)&rsp, 1000);
     } else if (msg->mode == IMG_REC_MODE_MCP) {
         char *url = NULL;
-        int upload_ret = voice_cloud_upload_jpeg_img(jpeg_data, jpeg_len, &url);
+        int upload_ret = pdk_cloud_upload_jpeg_img(jpeg_data, jpeg_len, &url);
         cJSON *result = mcp_image_result_create(url);
         if (result) {
             if (url && upload_ret == 0) {
@@ -758,7 +766,7 @@ static void async_task_img_upload(void *p, bool *should_stop)
         }
 
         if (url) {
-            voice_cloud_jpeg_img_url_free(url);
+            pdk_cloud_jpeg_img_url_free(url);
         }
     }
 

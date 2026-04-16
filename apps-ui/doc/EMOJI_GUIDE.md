@@ -164,7 +164,7 @@ MCP 工具表情列表位置：
 
 2. 工具调用最终会发送：
 
-- `voice_msg_pub(VOICE_MSG_CLOUD_MCP_EMOJI, emotion->valuestring, ...)`
+- `pdk_msg_pub(PDK_MSG_CLOUD_MCP_EMOJI, emotion->valuestring, ...)`
 
 随后由业务侧接收并触发 UI 更新。
 

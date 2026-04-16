@@ -25,7 +25,9 @@ typedef struct {
 
 acomp_fd_handle_t *fd_handle = NULL;
 
-void event_callback(acomp_ipc_message_t *message, void *priv)
+int acomp_fd_stream_ch_disable(int chn);
+
+static void fd_event_callback(acomp_ipc_message_t *message, void *priv)
 {
 
     acomp_fd_handle_t *handle = (acomp_fd_handle_t *)priv;
@@ -80,7 +82,7 @@ int acomp_fd_init(void)
     }
     LISA_LOGI(TAG, "acomp fd dev index %d,name:%s", fd_handle->dev_index, ACOMP_FD_DEV_NAME);
 
-    ret = acomp_ipc_add_callback(fd_handle->dev_index, (ipc_event_cb_t)event_callback, fd_handle);
+    ret = acomp_ipc_add_callback(fd_handle->dev_index, (ipc_event_cb_t)fd_event_callback, fd_handle);
     if (ret != ACOMP_ERR_OK) {
         return ret;
     }
@@ -105,8 +107,29 @@ int acomp_fd_init(void)
 
 int acomp_fd_deinit(void)
 {
-    /*TODO*/
-    return ACOMP_ERR_NOT_SUPPORTED;
+    if (fd_handle == NULL) {
+        return ACOMP_ERR_OK;
+    }
+
+    for (int chn = 0; chn < ACOMP_STREAM_MAX_CHANNEL; chn++) {
+        if (fd_handle->stream != NULL && fd_handle->stream->ch[chn] != NULL) {
+            (void)acomp_fd_stream_ch_disable(chn);
+        }
+    }
+
+    acomp_ipc_remove_callback(fd_handle->dev_index, (ipc_event_cb_t)fd_event_callback);
+    if (fd_handle->stream != NULL) {
+        acomp_stream_destroy(fd_handle->stream);
+        fd_handle->stream = NULL;
+    }
+    if (fd_handle->event_callbacks != NULL) {
+        gcl_cb_list_delete(fd_handle->event_callbacks);
+        fd_handle->event_callbacks = NULL;
+    }
+    psram_free(fd_handle);
+    fd_handle = NULL;
+
+    return ACOMP_ERR_OK;
 }
 
 int acomp_fd_prepare(void)
@@ -335,7 +358,7 @@ int acomp_fd_remove_callback(fd_event_cb_t cb)
         return ACOMP_ERR_INVALID_STATE;
     }
 
-    ret = gcl_cb_list_remove(fd_handle->event_callbacks, cb);
+    ret = gcl_cb_list_remove_callback(fd_handle->event_callbacks, cb);
     LISA_LOGI(TAG, "acomp fd remove callback exit");
     return ret;
 }
@@ -363,8 +386,11 @@ int acomp_fd_stream_ch_enable(int chn,acomp_stream_chn_create_desc_t *desc){
 }
 
 int acomp_fd_stream_ch_disable(int chn){
+    acomp_ipc_stream_destroy_desc_t ipc_desc;
+    acomp_stream_channel_t *channel;
     int ret;
-    if (fd_handle == NULL) {
+
+    if (fd_handle == NULL || fd_handle->stream == NULL) {
         return ACOMP_ERR_INVALID_STATE;
     }
 
@@ -372,10 +398,32 @@ int acomp_fd_stream_ch_disable(int chn){
         return ACOMP_ERR_INVALID_ARG;
     }
 
-    ret = acomp_stream_ipc_channel_destroy(chn);
+    channel = fd_handle->stream->ch[chn];
+    if (channel == NULL) {
+        return ACOMP_ERR_OK;
+    }
+
+    memset(&ipc_desc, 0, sizeof(ipc_desc));
+    ipc_desc.index = (uint32_t)chn;
+    ret = acomp_ipc_build_frame_send_sync(fd_handle->dev_index,
+                                          ACOMP_CONTEXT_IPC_GLB_CONTROL | IPC_HEADER_REQ_REPALY,
+                                          ACOMP_IPC_CMD_STREAM_DESTROY,
+                                          0,
+                                          &ipc_desc,
+                                          sizeof(ipc_desc));
+    if (ret != ACOMP_ERR_OK) {
+        LISA_LOGE(TAG, "destroy remote fd stream chn(%d) failed: %d", chn, ret);
+        return ret;
+    }
+
+    ret = fd_handle->stream->ops.channel_destroy(channel);
+    if (ret != ACOMP_STREAM_SUCCESS) {
+        LISA_LOGE(TAG, "destroy local fd stream chn(%d) failed: %d", chn, ret);
+        return ACOMP_ERR_INVALID_STATE;
+    }
     LISA_LOGI(TAG,"acomp_fd_stream_ch_disable chn index(%d),ret(%d)",chn,ret);
     fd_handle->stream->ch[chn] = NULL;
-    return ret;
+    return ACOMP_ERR_OK;
 }
 
 void* acomp_fd_stream_rx_buffer_get(int chn, uint32_t* len, uint16_t* desc_idx){

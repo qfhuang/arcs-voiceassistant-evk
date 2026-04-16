@@ -111,7 +111,7 @@ ffplay -rtsp_transport udp rtsp://192.168.137.166:8554/mjpeg/1 -fflags nobuffer 
 ```
 
 使用 ffplay 播放（TCP 模式）：
-```
+```bash
 ffplay -rtsp_transport tcp rtsp://192.168.137.166:8554/mjpeg/1 -fflags nobuffer -flags low_delayffplay
 ```
 

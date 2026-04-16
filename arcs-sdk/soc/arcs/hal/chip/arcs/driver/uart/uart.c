@@ -22,7 +22,7 @@
 #include "uart.h"
 #include "PowerManager.h"
 #include "ClockManager.h"
-#if CONFIG_PM && PM_UART_WAKEUP
+#if CONFIG_PM && CONFIG_PM_UART_WAKEUP
 #include "pm_impl.h"
 #endif
 
@@ -40,7 +40,7 @@ static const CSK_DRIVER_VERSION DriverVersion = {
         }\
 }while(0)
 
-#if CONFIG_PM && PM_UART_WAKEUP
+#if CONFIG_PM && CONFIG_PM_UART_WAKEUP
 #define UART_PM_STATE_IDLE         0
 #define UART_PM_STATE_BUSY         1
 
@@ -49,13 +49,6 @@ extern void vPortExitCritical(void);
 
 static int32_t UART_check_idle(pm_mode_t mode);
 
-static pm_peripheral_dev_t uart_pm_dev =
-{
-    .name = "uart",
-    .pm_suspend = NULL,
-    .pm_resume  = NULL,
-    .pm_check_idle = UART_check_idle
-};
 struct uart_pm_info_t
 {
     int32_t state;
@@ -305,7 +298,14 @@ CSK_DRIVER_VERSION UART_GetVersion(void)
 
 int32_t UART_Initialize(void *res, CSK_UART_SignalEvent_t cb_event, void* workspace)
 {
-
+#if CONFIG_PM && CONFIG_PM_UART_WAKEUP
+    pm_handler_ops_t uart_pm_dev = {
+                .check_idle = UART_check_idle,
+                .on_enter = NULL,
+                .on_exit  = NULL,
+                .on_wake  = NULL,
+    };
+#endif
     CHECK_RESOURCES(res);
 
     UART_RESOURCES* uart = (UART_RESOURCES*)res;
@@ -344,8 +344,8 @@ int32_t UART_Initialize(void *res, CSK_UART_SignalEvent_t cb_event, void* worksp
     uart->info->inter_en = 0U;
 
     uart->info->flags = UART_FLAG_INITIALIZED;
-#if CONFIG_PM && PM_UART_WAKEUP
-    pm_peripheral_register(&uart_pm_dev);
+#if CONFIG_PM && CONFIG_PM_UART_WAKEUP
+    pm_device_register(PM_DEV_ID_UART, &uart_pm_dev);
 #endif
 
     return CSK_DRIVER_OK;
@@ -1194,7 +1194,7 @@ static void UART_IRQ_Handler(UART_RESOURCES *uart)
 	if ((uart->info->cb_event) && (event != 0U)) {
 		uart->info->cb_event(event, uart->info->workspace);
 	}
-#if CONFIG_PM && PM_UART_WAKEUP
+#if CONFIG_PM && CONFIG_PM_UART_WAKEUP
 	uart_pm_info.state = UART_PM_STATE_BUSY;
 	uart_pm_info.active_time = SysTimer_GetLoadValue();
 #endif
@@ -1277,7 +1277,7 @@ static void UART2_IRQ_Handler(void)
     UART_IRQ_Handler(&uart2_resources);
 }
 
-#if CONFIG_PM && PM_UART_WAKEUP
+#if CONFIG_PM && CONFIG_PM_UART_WAKEUP
 _PM_RAM_TEXT static int32_t UART_check_idle(pm_mode_t mode)
 {
     int32_t idle = 1;

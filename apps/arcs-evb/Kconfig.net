@@ -1,0 +1,79 @@
+# Network type selection
+
+choice APP_NET_TYPE
+    prompt "Network Type"
+    default APP_NET_TYPE_WIFI
+    help
+      Select the network connection type. WiFi and 4G are mutually exclusive.
+
+config APP_NET_TYPE_WIFI
+    bool "WiFi"
+    select ARCS_HAL_WLIF
+    select WIFI_MANAGER
+    select LISA_WIFI
+    select MODULE_ZE_TLS
+    select CHERRYUSB
+    select CHERRYUSB_APP_CLASS
+    select CHERRYUSB_DEVICE
+    select CHERRYUSB_DEVICE_CDC_ACM
+    select CHERRYUSB_DEVICE_MSC
+    help
+      Use WiFi for network connectivity.
+      USB remains in Device mode (CDC ACM + MSC).
+
+config APP_NET_TYPE_4G
+    bool "4G Modem (EC801E USB AT)"
+    select LISA_MODEM
+    select LISA_MODEM_DRIVER_EC801E
+    select CHERRYUSB
+    select CHERRYUSB_HOST
+    select CHERRYUSB_HOST_MUSB_LISA
+    select CHERRYUSB_HOST_CDC_ECM
+    select CHERRYUSB_HOST_GSM
+    help
+      Use EC801E 4G module via USB CDC virtual serial (AT commands).
+      USB switches to Host mode; Device functions (ACM/MSC) are unavailable.
+
+endchoice
+
+# WiFi mode: override SDK choice to WIFI_LWIP_SAME_CORE (which auto-selects WIFI + LWIP)
+if APP_NET_TYPE_WIFI
+
+choice WIFI_LWIP_CORE_MODE
+    default WIFI_LWIP_SAME_CORE
+endchoice
+
+config WIFI_TX_BUF_COPY
+    default y
+
+endif
+
+# 4G mode: no WiFi needed, USB Host for modem
+if APP_NET_TYPE_4G
+
+choice WIFI_LWIP_CORE_MODE
+    default WIFI_LWIP_NONE
+endchoice
+
+config CHERRYUSB_HOST_CDC_ECM_NETIF
+    default n
+
+config CHERRYUSB_DEVICE
+    default n
+
+config CHERRYUSB_DEVICE_MUSB_LISA
+    default n
+
+config CHERRYUSB_DEVICE_CDC_ACM
+    default n
+
+config CHERRYUSB_DEVICE_MSC
+    default n
+
+config SAL_USING_POSIX
+    default y
+
+config LISA_NET
+    default y
+
+endif

@@ -14,5 +14,6 @@ config BOARD_NAME
 config BOARD_ARCS_AOPU_YUBA
     bool
     default y
+    select SOC_LS2684
     help
         Board is aopu-yuba

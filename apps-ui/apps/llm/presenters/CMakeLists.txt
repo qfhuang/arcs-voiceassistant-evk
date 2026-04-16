@@ -5,7 +5,6 @@ target_sources(
     info_presenter.c
     setting_presenter.c
     setting_common_presenter.c
-    setting_wifi_presenter.c
     setting_wakeup_presenter.c
     setting_clock_presenter.c
     emoji_anim.c
@@ -13,6 +12,14 @@ target_sources(
     alarm_ring_presenter.c
     quota_qrcode_presenter.c
 )
+
+if (CONFIG_WIFI_MANAGER)
+    target_sources(
+        ${LISA_UI_LIB_NAME}
+        PRIVATE
+        setting_wifi_presenter.c
+    )
+endif()
 
 target_include_directories(
     ${LISA_UI_LIB_NAME}

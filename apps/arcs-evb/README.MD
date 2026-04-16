@@ -2,7 +2,7 @@
 
 ## 项目概述
 
-ARCS-EVB 是基于 ARCS SDK 开发的语音交互应用，运行在 CP 核心上，支持语音唤醒、语音识别、TTS 播放等功能。项目支持**单麦**和**双麦**两种麦克风配置模式。
+ARCS-EVB 是基于 ARCS SDK 开发的语音交互应用，运行在 CP 核心上，支持语音唤醒、语音识别、TTS 播放等功能。
 
 ## 目录结构
 
@@ -37,247 +37,136 @@ apps/arcs-evb/
 
 ### 1. 编译应用
 
-EVB 工程支持**单麦**和**双麦**两种模式，编译命令不同：
-
-#### UI Boot + TF 卡双应用流程
-
-如果当前 EVB 使用 `ui_boot` 作为 `boot.bin`，并希望把**单麦**和**双麦**两套固件同时放入 TF 卡，由 `ui_boot` 选择加载，可直接执行：
-
-```bash
-bash ./tools/build_evb_uiboot_multiapps.sh
-```
-
-执行前请确认主机已安装 `uv`。
-
-`uvx multiapp-packager` 只负责**打包**，不会自动编译产物，但它会按照工程根目录的 [multiapp_config.json](/home/yjh/code/arcs/arcs_sw_ui/voiceassistant/multiapp_config.json) 一次性把**单麦**和**双麦**两套应用同时打包完成。
-
-如果你已经有以下前置产物：
-
-- `../ui_boot/build/boot.bin`
-- `./build_single/arcs-evb.bin`
-- `./build_dual/arcs-evb.bin`
-
-那么可以直接执行下面两条命令完成资源准备和双应用打包：
-
-```bash
-cd /home/yjh/code/arcs/arcs_sw_ui/voiceassistant
-python3 ./tools/prepare_uiboot_multiapps_assets.py \
-  --ui-boot-bin ../ui_boot/build/boot.bin \
-  --single-cp-bin ./build_single/arcs-evb.bin \
-  --dual-cp-bin ./build_dual/arcs-evb.bin \
-  --dual-algo-bin ./res/arcs-evb_double_mic/algo/aopu.arcs.v1.0.0.bin \
-  --resource-root ./res \
-  --assets-root ./out/uiboot_evb_sdcard/assets
-uvx multiapp-packager -c multiapp_config.json -o out/uiboot_evb_sdcard/multiapps
-```
-
-如果你希望**从零开始**一键完成 `ui_boot` 编译、单麦编译、双麦编译和最终打包，使用：
-
-```bash
-cd /home/yjh/code/arcs/arcs_sw_ui/voiceassistant
-bash ./tools/build_evb_uiboot_multiapps.sh
-```
-
-该脚本会完成 4 件事：
-
-1. 编译 `ui_boot` 并生成新的 `ui_boot/build/boot.bin`
-2. 编译 `apps/arcs-evb` 单麦产物到 `build_single/`
-3. 编译 `apps/arcs-evb` 双麦产物到 `build_dual/`
-4. 预处理 `out/uiboot_evb_sdcard/assets/` 下的稳定文件名，再通过工程根目录的 `multiapp_config.json` 调用 `uvx multiapp-packager` 输出 `out/uiboot_evb_sdcard/multiapps/`
-
-生成后：
-
-- 将 [voiceassistant/out/uiboot_evb_sdcard/multiapps](/home/yjh/code/arcs/arcs_sw_ui/voiceassistant/out/uiboot_evb_sdcard/multiapps) 复制到 TF 卡根目录
-- 将 [ui_boot/build/boot.bin](/home/yjh/code/arcs/arcs_sw_ui/ui_boot/build/boot.bin) 烧录到 `0x0`
-- `ui_boot` 会显示两个应用：
-  - `ARCS EVB Single Mic`
-  - `ARCS EVB Dual Mic`
-
-> 该流程下，TF 卡包采用**资源分散加载**方式，单麦/双麦包都会包含 `ap.bin`、`tone.bin`、算法文件、`wrap.json` 和对应的 `cp.bin`。
-
-#### 单麦模式（默认）
+#### 基本编译
 
 ```bash
 # 进入项目根目录
 cd /path/to/arcs-evb
 
-# 编译单麦模式（默认配置）
+# 编译 CP 核应用（默认板型：arcs_evb）
 ./build.sh -S ./apps/arcs-evb
 
-# 清理并重新编译
-./build.sh -S ./apps/arcs-evb -C
-
 # 编译成功后，固件位于：
 # build/arcs-evb.bin
 ```
 
-#### 双麦模式
+#### 清理并重新编译
 
 ```bash
-# 编译双麦模式（指定 arcs_evb.conf 配置文件）
-./build.sh -S ./apps/arcs-evb -DCONFIG_FILES=arcs_evb.conf
-
-# 清理并重新编译
-./build.sh -S ./apps/arcs-evb -C -DCONFIG_FILES=arcs_evb.conf
-
-# 编译成功后，固件位于：
-# build/arcs-evb.bin
+# 清理构建目录并重新编译
+./build.sh -S ./apps/arcs-evb -C
 ```
 
+#### 一键编译 AP / CP 并打包单麦资源
+
+```bash
+./build.sh -S ./apps/arcs-evb -DBUILD_REMOTE=y -DCONFIG_APLICATION_PACK_IMAGES=y
+```
+
+编译完成后会得到以下产物：
+
+- `build/arcs-evb.bin`：CP 固件
+- `build/remote-ap/arcs.bin`：AP 固件
+- `build/romfs.bin`：ROMFS 镜像
+- `apps/arcs-evb/res/single-mic/`：最终交付目录，仅保留 `boot.bin`、`ap.bin`、`romfs.bin`、`cp.bin` 和 `arcs-evb-all.bin`
+
+#### 一键编译双麦 AP / CP
+
+```bash
+./build.sh -S ./apps/arcs-evb -DCONFIG_BOARD_DUAL_MIC=y -DBUILD_REMOTE=y
+```
+
+如需同步刷新双麦交付目录中的 `ap.bin` 和 `cp.bin`：
+
+```bash
+./build.sh -S ./apps/arcs-evb -DCONFIG_BOARD_DUAL_MIC=y -DBUILD_REMOTE=y -DCONFIG_APLICATION_PACK_IMAGES=y -t pack_images
+```
+
+双麦也会生成合并固件 `arcs-evb-all.bin`，资源目录为 `apps/arcs-evb/res/dual-mic/`。
 
 ---
 
 ### 2. 烧录固件
 
-项目支持两种资源打包方式，**二选一**即可：
+当前单麦版本统一使用 ROMFS 方式交付资源，`apps/arcs-evb/res/single-mic/` 不再重复保存 `tone.bin` 和 `algo/*` 分散资源。
 
-- **方式一：资源分散方式** — 将资源文件分别烧录到各自的 FLASH 分区
-- **方式二：ROMFS 打包方式（推荐）** — 将所有资源打包成一个 `romfs.bin` 镜像，简化烧录流程
+项目支持两种资源打包方式：**资源分散方式** 和 **ROMFS 打包方式**，烧录分区有所不同。
 
-> **注意：** 两种方式互斥，选择其中一种即可，不要混用。
+#### 方式一：资源分散方式（历史流程）
 
-**资源目录说明：**
+将资源文件（`algo.bin`、`wrap.json`、`tone.bin`）分别烧录到不同的 FLASH 分区。
 
-| 麦克风模式 | 资源目录 | boot.bin |
-|:---------|:-------|:---------|
-| 单麦（默认） | `res/arcs-evb/` | `res/arcs-evb/boot.bin`（通用） |
-| 双麦       | `res/arcs-evb_double_mic/` | `res/arcs-evb/boot.bin`（通用） |
-
-> **说明：** `boot.bin` 单麦双麦通用，均使用 `res/arcs-evb/boot.bin`；其他资源文件（ap.bin、算法、提示音等）根据麦克风模式从对应目录获取。
-
-#### 单麦烧录（默认）
-
-以下两种烧录方式**二选一**。
-
-##### 方式一：资源分散烧录
+##### 分区表
 
 | 文件名           | 烧录地址   | 说明                                      |
 |:---------------|:---------|:----------------------------------------|
 | boot.bin       | 0x000000 | BOOT 固件（基于 0x30000000 的偏移地址）         |
-| ap.bin         | 0x100000 | AP 核固件                                 |
-| tone.bin       | 0x200000 | 本地提示音文件                               |
-| algo/algo.bin  | 0x300000 | 算法资源文件                                |
-| algo/wrap.json | 0x5D0000 | 算法配置文件                                |
+| ap.bin         | 0x40000  | AP 核固件                                 |
+| tone.bin       | 0x100000 | 本地提示音文件                               |
+| algo/algo.bin  | 0x200000 | 算法资源文件                                |
+| algo/wrap.json | 0x4d0000 | 算法配置文件                                |
 | cp.bin         | 0x800000 | CP 核应用固件（本应用编译产物：arcs-evb.bin）       |
 
-ADB 方式：
+##### 烧录命令（ADB 方式）
 
 ```bash
+# 进入 recovery 模式
 adb shell recovery
-adb push res/arcs-evb/boot.bin /RAW/NAND/0
-adb push res/arcs-evb/ap.bin /RAW/NAND/100000
-adb push res/arcs-evb/tone.bin /RAW/NAND/200000
-adb push res/arcs-evb/algo/algo.bin /RAW/NAND/300000
-adb push res/arcs-evb/algo/wrap.json /RAW/NAND/5d0000
+
+# 烧录各分区
+adb push res/arcs-evb/ap.bin /RAW/NAND/40000
+adb push res/arcs-evb/tone.bin /RAW/NAND/100000
+adb push res/arcs-evb/algo/algo.bin /RAW/NAND/200000
+adb push res/arcs-evb/algo/wrap.json /RAW/NAND/4d0000
 adb push build/arcs-evb.bin /RAW/NAND/800000
+
+# 重启设备
 adb reboot
 ```
 
-cskburn 方式：
+##### 烧录命令（cskburn 工具）
 
 ```bash
-cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x0 ./res/arcs-evb/boot.bin
-cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x100000 ./res/arcs-evb/ap.bin
-cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x200000 ./res/arcs-evb/tone.bin
-cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x300000 ./res/arcs-evb/algo/algo.bin
-cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x5d0000 ./res/arcs-evb/algo/wrap.json
+cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x40000 ./res/arcs-evb/ap.bin
+cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x100000 ./res/arcs-evb/tone.bin
+cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x200000 ./res/arcs-evb/algo/algo.bin
+cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x4d0000 ./res/arcs-evb/algo/wrap.json
 cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x800000 ./build/arcs-evb.bin
 ```
 
-##### 方式二：ROMFS 打包烧录（推荐）
+#### 方式二：ROMFS 打包方式（推荐）
+
+将所有资源文件打包成一个 ROMFS 镜像文件，简化烧录流程。
+
+##### 分区表
 
 | 文件名      | 烧录地址   | 说明                                |
 |:----------|:---------|:----------------------------------|
 | boot.bin  | 0x000000 | BOOT 固件（基于 0x30000000 的偏移地址）   |
-| ap.bin    | 0x100000 | AP 核固件                           |
-| romfs.bin | 0x200000 | ROMFS 镜像（包含 algo.bin、wrap.json、tone.bin、config.ini） |
+| ap.bin    | 0x40000  | AP 核固件                           |
+| romfs.bin | 0x100000 | ROMFS 镜像（包含 algo.bin、wrap.json、tone.bin、config.ini） |
 | cp.bin    | 0x800000 | CP 核应用固件（本应用编译产物：arcs-evb.bin） |
 
-ADB 方式：
+##### 烧录命令（ADB 方式）
 
 ```bash
+# 进入 recovery 模式
 adb shell recovery
-adb push res/arcs-evb/boot.bin /RAW/NAND/0
-adb push res/arcs-evb/ap.bin /RAW/NAND/100000
-adb push res/arcs-evb/romfs.bin /RAW/NAND/200000
+
+# 烧录各分区
+adb push res/arcs-evb/ap.bin /RAW/NAND/40000
+adb push res/arcs-evb/romfs.bin /RAW/NAND/100000
 adb push build/arcs-evb.bin /RAW/NAND/800000
+
+# 重启设备
 adb reboot
 ```
 
-cskburn 方式：
+##### 烧录命令（cskburn 工具）
 
 ```bash
-cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x0 ./res/arcs-evb/boot.bin
-cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x100000 ./res/arcs-evb/ap.bin
-cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x200000 ./res/arcs-evb/romfs.bin
-cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x800000 ./build/arcs-evb.bin
-```
-
-#### 双麦烧录
-
-以下两种烧录方式**二选一**。
-
-##### 方式一：资源分散烧录
-
-| 文件名            | 烧录地址   | 说明                                      |
-|:----------------|:---------|:----------------------------------------|
-| boot.bin        | 0x000000 | BOOT 固件（单麦双麦通用）                      |
-| ap.bin          | 0x100000 | AP 核固件                                 |
-| tone.bin        | 0x200000 | 本地提示音文件                               |
-| algo/model.bin  | 0x300000 | 双麦算法资源文件                              |
-| algo/wrap.json  | 0x5D0000 | 算法配置文件                                |
-| cp.bin          | 0x800000 | CP 核应用固件（本应用编译产物：arcs-evb.bin）       |
-
-ADB 方式：
-
-```bash
-adb shell recovery
-adb push res/arcs-evb/boot.bin /RAW/NAND/0
-adb push res/arcs-evb_double_mic/ap.bin /RAW/NAND/100000
-adb push res/arcs-evb_double_mic/tone.bin /RAW/NAND/200000
-adb push res/arcs-evb_double_mic/algo/model.bin /RAW/NAND/300000
-adb push res/arcs-evb_double_mic/algo/wrap.json /RAW/NAND/5d0000
-adb push build/arcs-evb.bin /RAW/NAND/800000
-adb reboot
-```
-
-cskburn 方式：
-
-```bash
-cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x0 ./res/arcs-evb/boot.bin
-cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x100000 ./res/arcs-evb_double_mic/ap.bin
-cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x200000 ./res/arcs-evb_double_mic/tone.bin
-cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x300000 ./res/arcs-evb_double_mic/algo/model.bin
-cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x5d0000 ./res/arcs-evb_double_mic/algo/wrap.json
-cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x800000 ./build/arcs-evb.bin
-```
-
-##### 方式二：ROMFS 打包烧录（推荐）
-
-| 文件名      | 烧录地址   | 说明                                |
-|:----------|:---------|:----------------------------------|
-| boot.bin  | 0x000000 | BOOT 固件（单麦双麦通用）               |
-| ap.bin    | 0x100000 | AP 核固件                           |
-| romfs.bin | 0x200000 | ROMFS 镜像（包含 model.bin、wrap.json、tone.bin、config.ini） |
-| cp.bin    | 0x800000 | CP 核应用固件（本应用编译产物：arcs-evb.bin） |
-
-ADB 方式：
-
-```bash
-adb shell recovery
-adb push res/arcs-evb/boot.bin /RAW/NAND/0
-adb push res/arcs-evb_double_mic/ap.bin /RAW/NAND/100000
-adb push res/arcs-evb_double_mic/romfs.bin /RAW/NAND/200000
-adb push build/arcs-evb.bin /RAW/NAND/800000
-adb reboot
-```
-
-cskburn 方式：
-
-```bash
-cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x0 ./res/arcs-evb/boot.bin
-cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x100000 ./res/arcs-evb_double_mic/ap.bin
-cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x200000 ./res/arcs-evb_double_mic/romfs.bin
+cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x40000 ./res/arcs-evb/ap.bin
+cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x100000 ./res/arcs-evb/romfs.bin
 cskburn -C arcs -s /dev/ttyACM0 -b 3000000 0x800000 ./build/arcs-evb.bin
 ```
 
@@ -295,7 +184,7 @@ ROMFS（Read-Only Memory File System）是一种只读文件系统，用于将�
 
 ### ROMFS 镜像生成流程
 
-编译时，CMake 会自动调用 `genromfs` 工具，将 `apps/arcs-evb/romfs/image/` 目录下的所有文件打包成 `romfs.image`。
+编译时，CMake 会自动调用 `genromfs` 工具，将 `apps/arcs-evb/romfs/image/` 目录下的所有文件打包成 `romfs.bin`。
 
 #### 自动生成配置
 
@@ -307,7 +196,7 @@ set(ROMFS_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/image")
 
 # ROMFS 输出目录
 set(ROMFS_OUTPUT_DIR "${CMAKE_BINARY_DIR}")
-set(ROMFS_IMAGE_FILE "${ROMFS_OUTPUT_DIR}/romfs.image")
+set(ROMFS_IMAGE_FILE "${ROMFS_OUTPUT_DIR}/romfs.bin")
 
 # 检查 genromfs 工具是否可用
 find_program(GENROMFS_EXECUTABLE genromfs)
@@ -320,7 +209,7 @@ add_custom_target(generate_romfs_image ALL
 )
 ```
 
-编译完成后，ROMFS 镜像文件将生成到 `build/romfs.image`。
+编译完成后，ROMFS 镜像文件将生成到 `build/romfs.bin`。
 
 #### 手动生成 ROMFS 镜像
 
@@ -331,16 +220,16 @@ add_custom_target(generate_romfs_image ALL
 sudo apt-get install genromfs
 
 # 生成 ROMFS 镜像
-genromfs -f romfs.image -d apps/arcs-evb/romfs/image -V arcs-evb
+genromfs -f romfs.bin -d apps/arcs-evb/romfs/image -V arcs-evb
 
 # 查看镜像信息
-file romfs.image
-# 输出：romfs.image: romfs filesystem, version 1 2956368 bytes, named arcs-evb.
+file romfs.bin
+# 输出：romfs.bin: romfs filesystem, version 1 2956368 bytes, named arcs-evb.
 ```
 
 **genromfs 参数说明：**
 
-- `-f romfs.image`：指定输出的镜像文件名
+- `-f romfs.bin`：指定输出的镜像文件名
 - `-d apps/arcs-evb/romfs/image`：指定源文件目录
 - `-V arcs-evb`：指定卷标名称（volume label）
 
@@ -399,18 +288,6 @@ JSON 格式的算法参数配置文件，包含音频前端处理、语音识别
 
 二进制格式的音频文件，用于播放本地提示音（如"我在"、"好的"等）。
 
-提示音默认播放地址现在通过 Kconfig 配置，不再在代码中写死：
-
-- 配置定义在 [apps/arcs-evb/tone/Kconfig](/home/yjh/code/arcs/arcs_sw_ui/voiceassistant/apps/arcs-evb/tone/Kconfig)
-- 默认值配置在 [apps/arcs-evb/prj.conf](/home/yjh/code/arcs/arcs_sw_ui/voiceassistant/apps/arcs-evb/prj.conf) 的 `CONFIG_APP_TONE_FLASH_ADDR`
-- 代码读取位置在 [apps/arcs-evb/tone/app_tone.c](/home/yjh/code/arcs/arcs_sw_ui/voiceassistant/apps/arcs-evb/tone/app_tone.c)
-
-当前默认值为：
-
-```conf
-CONFIG_APP_TONE_FLASH_ADDR=0x30200000
-```
-
 #### 4. config.ini - 唤醒词配置（可选）
 
 INI 格式的唤醒词配置文件，用于自定义唤醒关键词和提示语。
@@ -446,7 +323,7 @@ prompt=请通过"小聆小聆"唤醒我   # 提示语（播报文本）
 ### 如何修改 ROMFS 内容？
 
 1. 修改源文件目录 `apps/arcs-evb/romfs/image/` 下的文件
-2. 重新编译项目，CMake 会自动重新生成 `romfs.image`
+2. 重新编译项目，CMake 会自动重新生成 `romfs.bin`
 3. 烧录新的 `romfs.bin` 到设备
 
 **示例：修改唤醒词**
@@ -462,7 +339,7 @@ keyword=xiao du xiao du
 ./build.sh -S ./apps/arcs-evb -C
 
 # 烧录新的 ROMFS 镜像
-adb push build/romfs.image /RAW/NAND/100000
+adb push build/romfs.bin /RAW/NAND/100000
 ```
 
 ---
@@ -607,7 +484,7 @@ export NUCLEI_TOOLCHAIN_PATH=/path/to/listenai-dev-tools/gcc
 
 **错误信息：**
 ```
-genromfs not found in PATH, romfs.image will not be generated automatically
+genromfs not found in PATH, romfs.bin will not be generated automatically
 ```
 
 **解决方法：**

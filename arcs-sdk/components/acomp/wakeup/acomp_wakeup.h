@@ -95,7 +95,7 @@ extern int acomp_wakeup_init(void);
 //  * @return GCL_OK : 成功
 //  *
 //  */
-// extern int acomp_wakeup_deinit(void);
+extern int acomp_wakeup_deinit(void);
 
 /**
  * @brief 就绪语音唤醒组件（WAKEUP）
