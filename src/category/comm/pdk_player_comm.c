@@ -63,6 +63,23 @@ static int g_system_volume = 50;
 static QueueHandle_t s_player_queue = NULL;
 static TaskHandle_t  s_player_task  = NULL;
 
+static const char *player_url_scheme_get(const char *url)
+{
+    if (url == NULL) {
+        return "null";
+    }
+
+    if (strncmp(url, "https://", 8U) == 0) {
+        return "https";
+    }
+
+    if (strncmp(url, "http://", 7U) == 0) {
+        return "http";
+    }
+
+    return "other";
+}
+
 void pdk_player_system_volume_init(void);
 
 #define PA_PIN_NUM PA_EN_PIN
@@ -136,10 +153,15 @@ static int playlist_play_index(int index)
 
         LOGI("Playing playlist item [%d/%d]: %s - %s",
              current_idx + 1, g_playlist.count, item->name, play_source);
-        LOGI("URL: %s", play_url);
+        LOGI("Playback URL selected: source_type=%s, scheme=%s, url=%s",
+             playlist_item_is_url(item) ? "direct_url" : "resolved_from_id",
+             player_url_scheme_get(play_url),
+             play_url);
 
         g_playlist.current_index = current_idx;
         ret = app_player_play(music_player, play_url);
+        LOGI("app_player_play returned %d for scheme=%s, url=%s",
+             ret, player_url_scheme_get(play_url), play_url);
 
         if (ret != APP_PLAYER_OK) {
             LOGE("Failed to play item: %s, skipping to next", play_source);
@@ -286,6 +308,8 @@ static void player_task_func(void *arg)
             continue;
         }
 
+        LOGI("player_task received cmd=%d", cmd.cmd);
+
         switch (cmd.cmd) {
 #if CONFIG_MIDDLEWARE_TONE 
         case PLAYER_CMD_PLAY_TONE: {
@@ -300,8 +324,13 @@ static void player_task_func(void *arg)
             break;
 
         case PLAYER_CMD_PLAY_ARRAY:
-            if (cmd.playlist.items && cmd.playlist.count > 0)
+            LOGI("player_task play array: items=%p, count=%d",
+                 cmd.playlist.items, cmd.playlist.count);
+            if (cmd.playlist.items && cmd.playlist.count > 0) {
                 pdk_player_play_array(cmd.playlist.items, cmd.playlist.count);
+            } else {
+                LOGE("player_task got invalid playlist payload");
+            }
             lisa_mem_free(cmd.playlist.items);
             break;
 
@@ -517,6 +546,7 @@ int pdk_player_platform_init(void)
 int pdk_player_play_array(const struct pdk_msg_audio_item *items, int count)
 {
     playlist_item_t *playlist_items = NULL;
+    int ret;
 
     if (items == NULL || count <= 0) {
         LOGE("Invalid parameters");
@@ -560,7 +590,9 @@ int pdk_player_play_array(const struct pdk_msg_audio_item *items, int count)
     g_playlist.current_index = -1;
 
     // 播放第一首
-    return playlist_play_index(0);
+    ret = playlist_play_index(0);
+    LOGI("pdk_player_play_array result=%d, count=%d", ret, count);
+    return ret;
 }
 
 int pdk_player_play_next(void)

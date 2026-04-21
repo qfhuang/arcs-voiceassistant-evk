@@ -40,12 +40,57 @@
 #define EC801E_USB_HOST_BASE        0x41000000UL
 
 static bool s_usb_host_initialized;
+static volatile uint8_t s_modem_usb_speed;
+static volatile uint8_t s_modem_usb_busid;
+static volatile uint8_t s_modem_usb_hub_index;
+static volatile uint8_t s_modem_usb_hub_port;
+
+static const char *usb_speed_name(uint8_t speed)
+{
+    switch (speed) {
+    case USB_SPEED_HIGH:
+        return "HS";
+    case USB_SPEED_FULL:
+        return "FS";
+    case USB_SPEED_LOW:
+        return "LS";
+    default:
+        return "UNKNOWN";
+    }
+}
+
+static const char *usb_event_name(uint8_t event)
+{
+    switch (event) {
+    case 1:
+        return "CONNECTED";
+    case 2:
+        return "DISCONNECTED";
+    case 3:
+        return "REMOVED";
+    case 4:
+        return "ENUM_DONE";
+    default:
+        return "OTHER";
+    }
+}
 
 static void usbh_event_handler(uint8_t busid, uint8_t hub_index, uint8_t hub_port,
                                uint8_t intf, uint8_t event)
 {
-    LISA_LOGI(LOG_TAG, "USB bus=%u hub=%u port=%u intf=%u event=%u",
-              busid, hub_index, hub_port, intf, event);
+    struct usbh_hubport *hport = usbh_find_hubport(busid, hub_index, hub_port);
+    uint8_t speed = hport ? hport->speed : USB_SPEED_UNKNOWN;
+
+    if (busid == s_modem_usb_busid &&
+        hub_index == s_modem_usb_hub_index &&
+        hub_port == s_modem_usb_hub_port &&
+        (event == 2U || event == 3U)) {
+        s_modem_usb_speed = USB_SPEED_UNKNOWN;
+    }
+
+    LISA_LOGI(LOG_TAG, "USB bus=%u hub=%u port=%u intf=%u event=%u (%s), speed=%s",
+              busid, hub_index, hub_port, intf, event, usb_event_name(event),
+              usb_speed_name(speed));
 }
 
 static void usb_host_ensure_initialized(void)
@@ -98,7 +143,16 @@ static lisa_modem_t *try_open_usb_modem(void)
             continue;
         }
 
-        LISA_LOGI(LOG_TAG, "Found EC801E AT interface %u via %s", serial->intf, devname);
+        s_modem_usb_speed = serial->hport->speed;
+        s_modem_usb_busid = serial->hport->bus ? serial->hport->bus->busid : 0U;
+        s_modem_usb_hub_index = serial->hport->parent ? serial->hport->parent->index : 0U;
+        s_modem_usb_hub_port = serial->hport->port;
+
+        LISA_LOGI(LOG_TAG,
+                  "Found EC801E AT interface %u via %s (bus=%u hub=%u port=%u speed=%s)",
+                  serial->intf, devname,
+                  s_modem_usb_busid, s_modem_usb_hub_index, s_modem_usb_hub_port,
+                  usb_speed_name(s_modem_usb_speed));
         modem = lisa_modem_create_with_transport(transport, true);
         if (modem) {
             return modem;
@@ -132,6 +186,11 @@ bool lisa_modem_usb_at_init(void)
         }
         vTaskDelay(pdMS_TO_TICKS(EC801E_USB_AT_SCAN_DELAY_MS));
     }
+}
+
+const char *lisa_modem_usb_speed_name_get(void)
+{
+    return usb_speed_name(s_modem_usb_speed);
 }
 
 static int usb_host_hw_init(void)
