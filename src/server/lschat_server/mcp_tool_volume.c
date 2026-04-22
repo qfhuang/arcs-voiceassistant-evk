@@ -6,7 +6,8 @@
 #include "cJSON.h"
 #include "lisa_log.h"
 #include "mcp.h"
-#include "voice_player_comm.h"
+#include "player_mgr.h"
+
 #define TAG "mcp_tool_volume"
 
 static cJSON *volume_control_list(const char *name)
@@ -24,8 +25,6 @@ static cJSON *volume_control_list(const char *name)
     cJSON_AddStringToObject(intent_property, "description",
         "调节类型：set（设定到具体值或极值，如：调到10档、最大声、最小声）；adjustUp（调大声、加两档）；adjustDown（调小声、小一点）");
     cJSON *intent_enum = cJSON_CreateArray();
-    cJSON_AddItemToArray(intent_enum, cJSON_CreateString("mute"));
-    cJSON_AddItemToArray(intent_enum, cJSON_CreateString("unmute"));
     cJSON_AddItemToArray(intent_enum, cJSON_CreateString("set"));
     cJSON_AddItemToArray(intent_enum, cJSON_CreateString("adjustUp"));
     cJSON_AddItemToArray(intent_enum, cJSON_CreateString("adjustDown"));
@@ -51,7 +50,7 @@ static cJSON *volume_control_list(const char *name)
 }
 static int volume_adjust(int delta)
 {
-    int current_volume = voice_player_get_system_volume();
+    int current_volume = player_mgr_get_volume();
     int new_volume = current_volume + delta;
 
     if (new_volume > 100) {
@@ -60,8 +59,34 @@ static int volume_adjust(int delta)
         new_volume = 0;
     }
 
+    return player_mgr_set_volume(new_volume);
+}
 
-    return voice_player_set_system_volume(new_volume);
+static cJSON *create_result_with_message(const char *name, const char *message, bool is_error)
+{
+    cJSON *result = mcp_tool_call_result_create(name);
+    if (!result) {
+        return NULL;
+    }
+
+    cJSON *content_array = cJSON_CreateArray();
+    cJSON *content_item = cJSON_CreateObject();
+    cJSON_AddStringToObject(content_item, "type", "text");
+    cJSON_AddStringToObject(content_item, "text", message);
+    cJSON_AddItemToArray(content_array, content_item);
+    cJSON_AddItemToObject(result, "content", content_array);
+    cJSON_AddBoolToObject(result, "isError", is_error);
+
+    return result;
+}
+
+static int get_adjust_step(const char *value)
+{
+    if (!value) {
+        return 10;
+    }
+    int step = atoi(value);
+    return (step > 0) ? step : 10;
 }
 
 static cJSON *volume_control_call(const char *id, const char *name, cJSON *args)
@@ -84,62 +109,41 @@ static cJSON *volume_control_call(const char *id, const char *name, cJSON *args)
     const char *text = text_json->valuestring;
     const char *intent = intent_json->valuestring;
     const char *value = value_json && cJSON_IsString(value_json) ? value_json->valuestring : NULL;
-    const char *unit = unit_json && cJSON_IsString(unit_json) ? unit_json->valuestring : "";
 
-    LOGI("Volume control - text: %s, intent: %s, value: %s, unit: %s",
-         text, intent, value ? value : "null", unit);
+    LOGI("Volume control - text: %s, intent: %s, value: %s", text, intent, value ? value : "null");
 
-    if (strcmp(intent, "mute") == 0) {
-        voice_player_set_system_volume(0);
-    } else if (strcmp(intent, "unmute") == 0) {
+    if (strcmp(intent, "set") == 0) {
         if (value) {
-            voice_player_set_system_volume(atoi(value));
-        } else {
-            voice_player_set_system_volume(50);
-        }
-    } else if (strcmp(intent, "set") == 0) {
-        if (value) {
+            int target_vol;
             if (strcmp(value, "max") == 0) {
-                voice_player_set_system_volume(100);
+                player_mgr_set_volume(100);
             } else if (strcmp(value, "min") == 0) {
-                voice_player_set_system_volume(0);
+                player_mgr_set_volume(20);
             } else if (strcmp(value, "mid") == 0) {
-                voice_player_set_system_volume(50);
+                player_mgr_set_volume(50);
             } else {
-                int target_vol = atoi(value);
-                voice_player_set_system_volume(target_vol);
+                target_vol = atoi(value);
+                if (target_vol < 20) {
+                    player_mgr_set_volume(20);
+                    return create_result_with_message(name, "音量过小，可能听不见小奥声音，建议设置大于20%", false);
+                } else {
+                    player_mgr_set_volume(target_vol);
+                }
             }
         }
     } else if (strcmp(intent, "adjustUp") == 0) {
-        int adjust_step = 10;
-        if (value) {
-            adjust_step = atoi(value);
-            if (adjust_step <= 0) adjust_step = 10;
-        }
-        volume_adjust(adjust_step);
+        volume_adjust(get_adjust_step(value));
     } else if (strcmp(intent, "adjustDown") == 0) {
-        int adjust_step = 10;
-        if (value) {
-            adjust_step = atoi(value);
-            if (adjust_step <= 0) adjust_step = 10;
+        int adjust_step = get_adjust_step(value);
+#if CONFIG_CATEGORY_YUBA
+        if (player_mgr_get_volume() <= 20) {
+            return create_result_with_message(name, "音量过小，可能听不见小奥声音，建议设置大于20%", false);
         }
+#endif
         volume_adjust(-adjust_step);
     }
 
-    cJSON *result = mcp_tool_call_result_create(name);
-    if (!result) {
-        return NULL;
-    }
-
-    cJSON *content_array = cJSON_CreateArray();
-    cJSON *content_item = cJSON_CreateObject();
-    cJSON_AddStringToObject(content_item, "type", "text");
-    cJSON_AddStringToObject(content_item, "text", "已完成操作");
-    cJSON_AddItemToArray(content_array, content_item);
-    cJSON_AddItemToObject(result, "content", content_array);
-    cJSON_AddBoolToObject(result, "isError", false);
-
-    return result;
+    return create_result_with_message(name, "已完成操作", false);
 }
 
 static cJSON *volume_get_list(const char *name)
@@ -154,27 +158,13 @@ static cJSON *volume_get_list(const char *name)
 
 static cJSON *volume_get_call(const char *id, const char *name, cJSON *args)
 {
-    int current_vol = voice_player_get_system_volume();
-
+    int current_vol = player_mgr_get_volume();
     LOGI("Get volume: %d", current_vol);
-
-    cJSON *result = mcp_tool_call_result_create(name);
-    if (!result) {
-        return NULL;
-    }
 
     char volume_text[64];
     snprintf(volume_text, sizeof(volume_text), "当前音量为 %d", current_vol);
 
-    cJSON *content_array = cJSON_CreateArray();
-    cJSON *content_item = cJSON_CreateObject();
-    cJSON_AddStringToObject(content_item, "type", "text");
-    cJSON_AddStringToObject(content_item, "text", volume_text);
-    cJSON_AddItemToArray(content_array, content_item);
-    cJSON_AddItemToObject(result, "content", content_array);
-    cJSON_AddBoolToObject(result, "isError", false);
-
-    return result;
+    return create_result_with_message(name, volume_text, false);
 }
 
 MCP_TOOL_DEFINE(ls.set_volume, volume_control_list, volume_control_call);

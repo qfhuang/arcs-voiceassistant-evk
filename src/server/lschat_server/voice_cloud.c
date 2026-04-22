@@ -33,6 +33,7 @@ static TaskHandle_t g_audio_send_task = NULL;
 static lsc_conn_t *g_lsc_conn_obj = NULL;
 static TimerHandle_t g_pcm_send_en_timer = NULL;
 static volatile uint8_t g_cloud_connected = 0;
+static volatile uint8_t g_cloud_chatting = 0; /* 在线交互中标志: chat_start置1, session_finish清0 */
 
 static volatile uint8_t pcm_send_en = 0;
 static volatile uint8_t cloud_init_done = 0;
@@ -53,6 +54,11 @@ static inline uint8_t voice_is_full_duplex(void)
 int voice_cloud_is_connected(void)
 {
     return g_cloud_connected ? 1 : 0;
+}
+
+int voice_cloud_is_chatting(void)
+{
+    return g_cloud_chatting ? 1 : 0;
 }
 
 static void voice_pcm_send_enable(void)
@@ -128,13 +134,45 @@ static void lsc_mcp_msg_process(cJSON *data)
     cJSON_free(data_str);
 }
 
+static int voice_cloud_pushup_parse_speaker_profile(cJSON *data,
+                                                    voice_msg_cloud_speaker_profile_t *out_profile)
+{
+    cJSON *tts_properties;
+    cJSON *vcn;
+
+    if (data == NULL || out_profile == NULL) {
+        return -1;
+    }
+
+    tts_properties = cJSON_GetObjectItem(data, "ttsProperties");
+    if (!cJSON_IsObject(tts_properties)) {
+        return -1;
+    }
+
+    vcn = cJSON_GetObjectItem(tts_properties, "vcn");
+    if (!cJSON_IsString(vcn) || vcn->valuestring == NULL || vcn->valuestring[0] == '\0') {
+        return -1;
+    }
+
+    memset(out_profile, 0, sizeof(*out_profile));
+    strncpy(out_profile->speaker_id, vcn->valuestring, sizeof(out_profile->speaker_id) - 1U);
+    return 0;
+}
+
 static void lsc_pushup_msg_process(cJSON *data)
 {
+    voice_msg_cloud_speaker_profile_t profile;
+
     LOGI("push msg process");
     cJSON *sub = cJSON_GetObjectItem(data, "sub");
     if (sub == NULL) {
         LOGE("sub is null");
         return;
+    }
+
+    if (voice_cloud_pushup_parse_speaker_profile(data, &profile) == 0) {
+        LOGI("cloud pushup speaker profile, speaker_id=%s", profile.speaker_id);
+        voice_msg_pub(VOICE_MSG_CLOUD_SPEAKER_PROFILE, &profile, sizeof(profile));
     }
 
     cJSON *mp_guide = cJSON_GetObjectItem(data, "mp_guide");
@@ -224,6 +262,10 @@ static void lsc_event_cb(lsc_event_e evt, void *data, uint32_t size, void *usr)
         voice_msg_pub(VOICE_MSG_CLOUD_CONNECTED, NULL, 0);
     } break;
     case LSC_DISCONNECTED:
+        if (g_cloud_chatting) {
+            g_cloud_chatting = 0;
+            voice_msg_pub(VOICE_MSG_CLOUD_CHAT_INTERRUPTED, NULL, 0);
+        }
         g_cloud_connected = 0;
         voice_pcm_send_disable();
         xStreamBufferReset(g_record_stream_buffer);
@@ -260,6 +302,7 @@ static void voice_event_cb(session_voice_event_e evt, void *data, uint32_t size,
 
     switch (evt) {
     case SESSION_VOICE_FINISH:
+        g_cloud_chatting = 0;
         voice_pcm_send_disable();
         voice_msg_pub(VOICE_MSG_CLOUD_SESSION_FINISHED, NULL, 0);
         break;
@@ -270,9 +313,7 @@ static void voice_event_cb(session_voice_event_e evt, void *data, uint32_t size,
         lsc_stream_text_request_thread_async((char *)data, stream_text_cb_handle, NULL, true);
         break;
     case SESSION_VOICE_IAT:
-        if (data != NULL && size > 0 && ((char *)data)[0] != '\0') {
-            voice_msg_pub(VOICE_MSG_CLOUD_IAT_UPDATE, (char *)data, size);
-        }
+        voice_msg_pub(VOICE_MSG_CLOUD_IAT_UPDATE, (char *)data, size);
         break;
     case SESSION_VOICE_IAT_START:
         voice_msg_pub(VOICE_MSG_CLOUD_IAT_START, NULL, 0);
@@ -607,6 +648,8 @@ int voice_cloud_chat_start(struct voice_cloud_chat_config *config)
         return ret;
     }
 
+    g_cloud_chatting = 1;
+
     #if PCM_SEND_AFTER_CLOUD_CHAT_START_MS > 0
     if (xTimerStart(g_pcm_send_en_timer, pdMS_TO_TICKS(20)) != pdPASS) {
         LOGE("pcm send en timer start failed");
@@ -630,6 +673,7 @@ int voice_cloud_chat_stop(void)
         LOGE("session_voice_cancel failed");
         return ret;
     }
+    g_cloud_chatting = 0;
     voice_pcm_send_disable();
 
     return ret;
@@ -737,6 +781,8 @@ int voice_cloud_audio_recognition_start(void)
         return ret;
     }
 
+    g_cloud_chatting = 1;
+
     voice_msg_pub(VOICE_MSG_CLOUD_SESSION_STARTING, NULL, 0);
 
     return ret;
@@ -748,6 +794,7 @@ int voice_cloud_audio_recognition_stop(void)
         return -1;
     }
 
+    g_cloud_chatting = 0;
     voice_pcm_send_disable();
 
     return session_voice_end_audio();

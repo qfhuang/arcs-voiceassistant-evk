@@ -23,6 +23,11 @@ typedef struct{
     char time[32];
 }voice_msg_cloud_recognition_cmd_timer_t;
 
+typedef struct {
+    char speaker_id[32];
+    char speaker_name[32];
+} voice_msg_cloud_speaker_profile_t;
+
 
 #ifdef __cplusplus
 }

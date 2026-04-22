@@ -19,12 +19,10 @@
 #include "wifi_manager/wifi_manager.h"
 #include "app_datas.h"
 #include "tone.h"
-#include "voice_player_comm.h"
-#include "app_player.h"
+#include "player_mgr.h"
 
 extern void listen_set_volume(int volume);
 extern uint8_t app_ble_adv_start(uint8_t adv_id, uint8_t adv_type);
-
 
 void factory_reset(void)
 {
@@ -32,8 +30,7 @@ void factory_reset(void)
     lisa_kv_clear();
     LOGI("factory reset done.");
     LOGI("The system will restart after 300ms.");
-    extern app_player_t *tone_player;
-    app_player_play(tone_player, app_tone_get_url(TONE_ID_11));
+    player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_11), 0);
     vTaskDelay(2000);
     extern void sys_platform_sw_full_reset(void);
     sys_platform_sw_full_reset();
@@ -56,8 +53,7 @@ static void button_changed(void *unused, uint32_t msg_id, void *data, uint32_t l
         struct app_datas *app_datas = get_app_datas();
         if (app_datas && app_datas->wifi_connected == 0) {
             LOGI("K3 clicked in offline mode, entering BLE config mode");
-            extern app_player_t *tone_player;
-            app_player_play(tone_player, app_tone_get_url(TONE_ID_8));
+            player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_8), 0);
             app_ble_adv_start(0, 1);
         }
     }
@@ -76,7 +72,7 @@ int main(int argc, char **argv)
     service_volume_init();
     service_brightness_init();
     service_button_init();
-    #if !CONFIG_4G_MODULE
+    #if !CONFIG_LISA_MODEM
     service_camera_init();
     #endif
 

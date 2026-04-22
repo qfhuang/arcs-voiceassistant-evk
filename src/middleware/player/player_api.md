@@ -15,6 +15,7 @@ typedef enum {
     ALERT = 2,    // 提示音/闹钟
     CONTENT = 3,  // 内容播放（音乐等，支持完整控制）
     LOCAL = 4,    // 本地音效
+    PCM_STREAM = 5, // PCM 流式播放
 } DEFAULT_PLAY_ID;
 ```
 
@@ -23,7 +24,7 @@ typedef enum {
 ```c
 typedef enum PLAY_ACTION {
     PLAY_ACTION_PLAY = 0,          // 播放
-    PLAY_ACTION_PAUSE,             // 暂停（仅 CONTENT 支持）
+    PLAY_ACTION_PAUSE,             // 暂停（CONTENT / PCM_STREAM 支持焦点暂停）
     PLAY_ACTION_STOP,              // 停止
     PLAY_ACTION_RECOGNIZE,         // 识别开始（AIP专用）
     PLAY_ACTION_RECOGNIZE_END,     // 识别结束（AIP专用）
@@ -46,7 +47,7 @@ typedef struct player_config_s {
 ```
 
 **配置说明：**
-- `bg_action = PLAY_ACTION_PAUSE`：支持暂停/恢复/上下首，仅支持一个
+- `bg_action = PLAY_ACTION_PAUSE`：支持焦点暂停/恢复
 - `fg_action = PLAY_ACTION_RECOGNIZE`：AIP识别通道，仅支持一个
 
 ### 回调类型
@@ -127,8 +128,8 @@ static player_config_t s_player_configs[] = {
 		.id = CONTENT,
 		.name = "CONTENT",
 		.priority = 50,
-		.capture_ids = {AIP, TTS, ALERT, LOCAL},
-		.capture_count = 4,
+		.capture_ids = {AIP, ALERT, LOCAL},
+		.capture_count = 3,
 		.fg_action = PLAY_ACTION_PLAY,
 		.bg_action = PLAY_ACTION_PAUSE,
 		.none_action = PLAY_ACTION_STOP,
@@ -142,7 +143,17 @@ static player_config_t s_player_configs[] = {
 		.fg_action = PLAY_ACTION_PLAY,
 		.bg_action = PLAY_ACTION_STOP,
 		.none_action = PLAY_ACTION_STOP,
-	},	
+	},
+	{
+		.id = PCM_STREAM,
+		.name = "PCM_STREAM",
+		.priority = 50,
+		.capture_ids = {AIP, ALERT, LOCAL},
+		.capture_count = 3,
+		.fg_action = PLAY_ACTION_PLAY,
+		.bg_action = PLAY_ACTION_PAUSE,
+		.none_action = PLAY_ACTION_STOP,
+	},
 };
 
 player_mgr_init(s_player_configs, sizeof(s_player_configs) / sizeof(s_player_configs[0]));
@@ -202,6 +213,11 @@ player_mgr_play(TTS, "/res/hello.mp3", 300);
 
 // 播放音乐，
 player_mgr_play(CONTENT, "http://xxx/music.mp3", 0);
+
+// 播放 PCM 流
+player_mgr_stream_start(PCM_STREAM, 16000);
+player_mgr_stream_write(PCM_STREAM, pcm_data, pcm_size, 100);
+player_mgr_stream_finish(PCM_STREAM);
 ```
 
 #### player_mgr_play_item
@@ -228,6 +244,48 @@ int player_mgr_play_array(int player_id, const audio_out_t *items, int count);
 | player_id | 播放器ID |
 | items | 音频项数组 |
 | count | 数组长度 |
+| 返回值 | 0 成功，其他失败 |
+
+#### player_mgr_stream_start
+```c
+int player_mgr_stream_start(int player_id, uint32_t sample_rate);
+```
+开始 PCM 流式播放，当前固定为单声道、16-bit。
+
+| 参数 | 说明 |
+|------|------|
+| player_id | 播放器ID，使用 `PCM_STREAM` |
+| sample_rate | 采样率，例如 `16000` |
+| 返回值 | 0 成功，其他失败 |
+
+#### player_mgr_stream_write
+```c
+int player_mgr_stream_write(int player_id, const uint8_t *data, uint32_t size, uint32_t timeout_ms);
+```
+向 PCM 流播放器写入数据。
+
+| 参数 | 说明 |
+|------|------|
+| player_id | 播放器ID，使用 `PCM_STREAM` |
+| data | PCM 数据指针 |
+| size | 数据长度（字节） |
+| timeout_ms | 写入超时（毫秒） |
+| 返回值 | `>=0` 实际写入字节数，`<0` 失败 |
+
+**说明：**
+- 流式播放顺序为 `player_mgr_stream_start -> player_mgr_stream_write -> player_mgr_stream_finish`
+- 当 `PCM_STREAM` 因焦点抢占进入暂停态时，`player_mgr_stream_write` 会立即返回错误
+- 焦点变化可通过 `player_mgr_register_focus_cb()` 监听，`by_which` 表示抢占来源
+
+#### player_mgr_stream_finish
+```c
+int player_mgr_stream_finish(int player_id);
+```
+通知 PCM 流播放器输入结束，等待剩余缓存播放完成。
+
+| 参数 | 说明 |
+|------|------|
+| player_id | 播放器ID，使用 `PCM_STREAM` |
 | 返回值 | 0 成功，其他失败 |
 
 #### player_mgr_stop
@@ -331,10 +389,8 @@ player_config_t *player_mgr_get_config(int player_id);
 播放器通过焦点管理实现互斥和抢占：
 
 1. **抢占规则**：播放器抢占 `capture_ids` 中的播放器，直接使其进入无焦点状态
-2. **优先级**：`priority` 值越大优先级越高
+2. **优先级**：`priority` 值越小优先级越高
 3. **前景/背景**：
    - 前景：当前正在播放
    - 背景：被其他播放器抢占，执行 `bg_action`
    - 失焦：完全释放，执行 `none_action`
-
-

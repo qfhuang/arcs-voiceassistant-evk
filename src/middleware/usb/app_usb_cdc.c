@@ -32,7 +32,7 @@ typedef struct {
 #define CDC_AUDIO_ITF           0  // CDC instance index for audio streaming (not interface number!)
 #define CDC_TASK_STACK_SIZE     (4 * configMINIMAL_STACK_SIZE)
 #define CDC_RX_TASK_STACK_SIZE  (4096)
-#define CDC_AUDIO_QUEUE_LENGTH  50
+#define CDC_AUDIO_QUEUE_LENGTH  300
 #define CDC_PROTO_BUF_SIZE      4096
 #define CDC_RX_BUF_SIZE         256
 
@@ -47,6 +47,7 @@ typedef struct {
     bool recording;             // 是否正在录音
     uint32_t seq_num;           // 当前序列号
     uint32_t total_bytes;       // 已发送的总字节数
+    uint32_t dropped_frames;    // 丢帧计数
     md5_ctx_t md5_ctx;          // MD5上下文
     bool md5_initialized;       // MD5是否已初始化
 } cdc_internal_state_t;
@@ -396,12 +397,12 @@ int app_usb_cdc_init(void)
         return -1;
     }
 
-    // 创建CDC发送任务
+    // 创建CDC发送任务，优先级低于音频播放任务，避免抢占业务
     BaseType_t ret = xTaskCreate(cdc_send_task,
                                  "cdc_send",
                                  CDC_TASK_STACK_SIZE,
                                  NULL,
-                                 configMAX_PRIORITIES - 2,
+                                 tskIDLE_PRIORITY + 2,
                                  &cdc_send_task_handle);
     if (ret != pdPASS) {
         LISA_LOGE(TAG, "Failed to create CDC send task");
@@ -415,7 +416,7 @@ int app_usb_cdc_init(void)
                      "cdc_rx",
                      CDC_RX_TASK_STACK_SIZE,
                      NULL,
-                     configMAX_PRIORITIES - 1,  // 更高优先级处理命令
+                     tskIDLE_PRIORITY + 3,
                      &cdc_rx_task_handle);
     if (ret != pdPASS) {
         LISA_LOGE(TAG, "Failed to create CDC RX task");
@@ -460,11 +461,13 @@ int app_usb_cdc_audio_write(uint8_t *data, uint32_t datalen)
     // 复制音频数据
     memcpy(audio_data.data, data, datalen);
 
-    // 发送到队列
-    BaseType_t ret = xQueueSend(cdc_audio_queue, &audio_data, portMAX_DELAY);
+    // 发送到队列，不阻塞调用方，队列满时丢帧并打印日志
+    BaseType_t ret = xQueueSend(cdc_audio_queue, &audio_data, 0);
     if (ret != pdPASS) {
         psram_free(audio_data.data);
-        LISA_LOGW(TAG, "CDC audio queue full, dropping frame");
+        LOGE("CDC audio queue full (%d/%d), dropping frame, total_dropped=%lu",
+             uxQueueMessagesWaiting(cdc_audio_queue), CDC_AUDIO_QUEUE_LENGTH,
+             ++cdc_state.dropped_frames);
         return -1;
     }
     return 0;

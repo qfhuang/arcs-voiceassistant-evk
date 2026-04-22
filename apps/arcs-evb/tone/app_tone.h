@@ -4,7 +4,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#define MAX_URL_LEN (64)
+#define MAX_URL_LEN (32)
+#define APP_TONE_DEFAULT_ADDR       (0x30100000U)
+#define APP_TONE_DEFAULT_IMAGE_SIZE (0x00100000U)
 
 #define TONE_MAGIC_NONE         (0x0)
 #define TONE_MAGIC_DEF          (0x30100000)
@@ -36,6 +38,15 @@ int app_tone_default_init();
  * @return  -1: 加载失败
  */
 int app_tone_init(uint32_t flash_offser);
+
+/**
+ * @brief  音频初始化（兼容新版接口）
+ * @param  flash_addr   Flash起始地址
+ * @param  image_size   镜像总大小
+ * @return 0: 加载成功
+ * @return -1: 加载失败
+ */
+int app_tone_init_ex(uint32_t flash_addr, uint32_t image_size);
 
 /**
  * @brief 	根据离线音频 ID 获取离线音频 URL

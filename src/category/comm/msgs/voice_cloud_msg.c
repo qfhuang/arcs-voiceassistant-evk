@@ -1,11 +1,15 @@
 #include "stdint.h"
 #include "stddef.h"
+#include "string.h"
 
 #include "lisa_log.h"
 #include "voice_msg.h"
 #include "app_datas.h"
 #include "sys_init.h"
-#include "voice_player_comm.h"
+
+#if CONFIG_TONE_RUNTIME_UPDATE
+#include "tone_update.h"
+#endif
 
 #define TAG "voice.app.cloud"
 
@@ -53,25 +57,11 @@ static void voice_cloud_iat_txt(void *unused, uint32_t msg_id, void *data, uint3
     }
 }
 
-static void voice_cloud_session_starting(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
-{
-    LOGI("voice_cloud_session_starting");
-
-    voice_player_set_tts_expected(true);
-}
-
 static void voice_cloud_session_finished(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
     LOGI("voice_cloud_session_finished");
 
-    voice_player_set_tts_expected(false);
-}
-
-static void voice_cloud_tts_player_stoped(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
-{
-    LOGI("voice_cloud_tts_player_stoped, clear tts_expected");
-
-    voice_player_set_tts_expected(false);
+    // player_mgr_focus_release(AIP);
 }
 
 static void voice_cloud_mcp_chat_exit(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
@@ -82,11 +72,41 @@ static void voice_cloud_mcp_chat_exit(void *unused, uint32_t msg_id, void *data,
     voice_msg_pub(VOICE_MSG_CLOUD_SESSION_FINISHED, NULL, 0);
 }
 
+#if CONFIG_TONE_RUNTIME_UPDATE
+static void voice_cloud_speaker_profile(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
+{
+    const voice_msg_cloud_speaker_profile_t *profile = (const voice_msg_cloud_speaker_profile_t *)data;
+    tone_cloud_desc_t cloud_desc;
+    bool need_update = false;
+
+    if (data == NULL || len < sizeof(*profile)) {
+        return;
+    }
+
+    if (profile->speaker_id[0] == '\0') {
+        LOGW("voice_cloud_speaker_profile missing speaker_id");
+        return;
+    }
+
+    memset(&cloud_desc, 0, sizeof(cloud_desc));
+    strncpy(cloud_desc.speaker_id, profile->speaker_id, sizeof(cloud_desc.speaker_id) - 1U);
+    strncpy(cloud_desc.speaker_name, profile->speaker_name, sizeof(cloud_desc.speaker_name) - 1U);
+
+    if (tone_update_should_start_by_cloud(&cloud_desc, &need_update) == 0) {
+        LOGI("tone speaker sync, speaker_id=%s, need_update=%d", cloud_desc.speaker_id, need_update);
+        if (need_update && tone_update_start_async(&cloud_desc) != 0) {
+            LOGW("start tone update failed");
+        }
+    } else {
+        LOGW("tone speaker sync decision failed");
+    }
+}
+#endif
+
 int voice_cloud_evt_init(void)
 {
     voice_msg_sub(VOICE_MSG_CLOUD_CONNECTED, voice_cloud_connected, NULL);
     voice_msg_sub(VOICE_MSG_CLOUD_DISCONNECTED, voice_cloud_disconnected, NULL);
-    voice_msg_sub(VOICE_MSG_CLOUD_SESSION_STARTING, voice_cloud_session_starting, NULL);
     voice_msg_sub(VOICE_MSG_CLOUD_SESSION_FINISHED, voice_cloud_session_finished, NULL);
 
     voice_msg_sub(VOICE_MSG_CLOUD_TTS_TEXT_START, voice_cloud_tts_txt, NULL);
@@ -98,8 +118,9 @@ int voice_cloud_evt_init(void)
     voice_msg_sub(VOICE_MSG_CLOUD_IAT_END, voice_cloud_iat_txt, NULL);
 
     voice_msg_sub(VOICE_MSG_CLOUD_MCP_CHAT_EXIT, voice_cloud_mcp_chat_exit, NULL);
-
-    voice_msg_sub(VOICE_MSG_PLAYER_TTS_STOPED, voice_cloud_tts_player_stoped, NULL);
+#if CONFIG_TONE_RUNTIME_UPDATE
+    voice_msg_sub(VOICE_MSG_CLOUD_SPEAKER_PROFILE, voice_cloud_speaker_profile, NULL);
+#endif
 
     return 0;
 }

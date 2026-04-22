@@ -19,6 +19,9 @@
 
 #include "lisa_audio.h"
 #include "lisa_device.h"
+#include "mock_lisa_gpio.h"
+
+DEFINE_FFF_GLOBALS;
 
 #define AUDIO_DEVICE_NAME        "audio0"
 
@@ -151,6 +154,10 @@ void setUp(void)
     g_record_only_events = 0;
     g_echo_only_events = 0;
     memset(g_play_buffer, 0, sizeof(g_play_buffer));
+
+#if defined(CONFIG_LISA_AUDIO_PLAY_PA_ENABLE)
+    mock_lisa_gpio_reset();
+#endif
 }
 
 void tearDown(void)
@@ -165,6 +172,9 @@ void tearDown(void)
     g_record_only_events = 0;
     g_echo_only_events = 0;
     g_paired_events = 0;
+
+#if defined(CONFIG_LISA_AUDIO_PLAY_PA_ENABLE)
+#endif
 }
 
 void test_audio_get_device(void)
@@ -204,6 +214,28 @@ void test_audio_play_config_start_stop(void)
     TEST_ASSERT_EQUAL_INT(LISA_DEVICE_OK, lisa_audio_play_flush(g_audio_dev));
     TEST_ASSERT_EQUAL_INT(LISA_DEVICE_OK, lisa_audio_play_stop(g_audio_dev));
 }
+
+#if defined(CONFIG_LISA_AUDIO_PLAY_PA_ENABLE)
+void test_audio_play_pa_uses_lisa_gpio_api(void)
+{
+    TEST_ASSERT_NOT_NULL(g_audio_dev);
+
+    TEST_ASSERT_EQUAL_INT(LISA_DEVICE_OK, audio_configure_play());
+
+    TEST_ASSERT_GREATER_THAN_INT(0, mock_lisa_gpio_configure_fake.call_count);
+    TEST_ASSERT_GREATER_THAN_INT(0, mock_lisa_gpio_write_pin_fake.call_count);
+    TEST_ASSERT_EQUAL_UINT32(CONFIG_LISA_AUDIO_PLAY_PA_PIN, mock_lisa_gpio_configure_fake.arg1_val);
+    TEST_ASSERT_EQUAL_UINT32(LISA_GPIO_OUTPUT | LISA_GPIO_OUTPUT_INIT_LOW,
+                             mock_lisa_gpio_configure_fake.arg2_val);
+    TEST_ASSERT_EQUAL_UINT32(LISA_GPIO_LOW, mock_lisa_gpio_write_pin_fake.arg2_val);
+    TEST_ASSERT_NOT_NULL(mock_lisa_gpio_configure_fake.arg0_val);
+#if CONFIG_LISA_AUDIO_PLAY_PA_PAD == 0
+    TEST_ASSERT_EQUAL_STRING("gpioa", mock_lisa_gpio_configure_fake.arg0_val->name);
+#else
+    TEST_ASSERT_EQUAL_STRING("gpiob", mock_lisa_gpio_configure_fake.arg0_val->name);
+#endif
+}
+#endif
 
 void test_audio_record_reconfig(void)
 {
@@ -480,6 +512,9 @@ int main(void)
     RUN_TEST(test_audio_register_callback, __LINE__);
     RUN_TEST(test_audio_record_config_start_stop, __LINE__);
     RUN_TEST(test_audio_record_reconfig, __LINE__);
+#if defined(CONFIG_LISA_AUDIO_PLAY_PA_ENABLE)
+    RUN_TEST(test_audio_play_pa_uses_lisa_gpio_api, __LINE__);
+#endif
     RUN_TEST(test_audio_play_config_start_stop, __LINE__);
     RUN_TEST(test_audio_play_reconfig, __LINE__);
     RUN_TEST(test_audio_phase_compensation, __LINE__);

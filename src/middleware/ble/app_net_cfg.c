@@ -52,7 +52,7 @@
 #include "lisa_thread.h"
 #include "lisa_mem.h"
 #include "tone.h"
-#include "voice_msg.h"
+#include "player_mgr.h"
 static char *TAG = "netcfg_ble";
 
 extern void HAL_PMU_Chip_Software_Reset_Enable(void);
@@ -81,7 +81,7 @@ static void ble_notify_thread(void *param)
         
         if (status == NETCFG_BLE_SUCCESS) {
             LOGI("BLE config success, playing tone 10");
-            voice_msg_pub(VOICE_MSG_BLE_CONNECT_DONE, NULL, 0);
+            player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_10), 0);
         }
         
         lisa_mem_free(notify_param);

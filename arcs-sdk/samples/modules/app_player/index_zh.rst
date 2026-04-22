@@ -11,3 +11,4 @@
     stream_playback/README.md
     local_fs/README.md
     audio_focus/README.md
+    mem_audio/README.md

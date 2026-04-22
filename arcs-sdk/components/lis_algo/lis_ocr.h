@@ -11,8 +11,8 @@ extern "C"
 #define OCR_PIC_ONE_SHOT (0)
 #define OCR_PIC_CONTINUE_SHOT (1)
 
-#define OCR_MODE_RIGHT_HAND (0)
-#define OCR_MODE_LEFT_HAND (1)
+// #define OCR_MODE_RIGHT_HAND (0)
+// #define OCR_MODE_LEFT_HAND (1)
 
 #define OCR_SCAN_MODE_SINGLE_LINE (0)
 #define OCR_SCAN_MODE_MULTI_LINE (1)

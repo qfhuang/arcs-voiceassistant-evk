@@ -38,9 +38,7 @@ struct home_nav_scr_data {
     uint8_t mcp_emoji_running;
     uint8_t finished;
     uint8_t speaking;
-    uint8_t has_asr;
     uint8_t work_type;
-    lv_timer_t *finished_timer;  // 追踪finished定时器，新session开始时取消
 };
 
 static void img_hide_timer_cb(lv_timer_t *timer);
@@ -194,18 +192,11 @@ static void camera_capture_timer_callback(lv_timer_t *timer)
     d->img.header.always_zero = 0;
     d->img.header.reserved = 0;
 
-    if (model_camera_get_framesize(&width, &height) != 0 || width == 0 || height == 0) {
-        lv_timer_pause(timer);
-        return;
-    }
+    model_camera_get_framesize(&width, &height);
 
     if (d->cap_buf == NULL) {
         d->cap_buf = lisa_ui_malloc(width * height * 2);
-        if (!d->cap_buf) {
-            LISA_UI_LOGE("Failed to alloc cap_buf (%dx%d)", width, height);
-            lv_timer_pause(timer);
-            return;
-        }
+        assert(d->cap_buf);
     }
 
     int r = model_camera_capture(d->cap_buf, width * height * 2);
@@ -393,11 +384,7 @@ static void model_voice_on_image_rec(void *arg)
         return;
     }
 
-    if (model_camera_get_framesize(&width, &height) != 0 || width == 0 || height == 0) {
-        LISA_UI_LOGE("Failed to get framesize for recognition");
-        scr_data->img_rec_triggered = false;
-        return;
-    }
+    model_camera_get_framesize(&width, &height);
     
     /* Ensure the captured image is displayed before recognition */
     scr_data->img.header.cf = LV_IMG_CF_TRUE_COLOR;
@@ -492,7 +479,7 @@ static void model_voice_on_tts_player_stoped(void *arg)
             model_voice_cloud_is_connected() ? _("service connected") : _("service disconnected");
         lisa_ui_llm_primary_set_status_text(scr_data->view, init_status);
     } else {
-        if (model_voice_cloud_is_running() && !scr_data->finished) {
+        if (model_voice_cloud_is_running()) {
             lisa_ui_llm_primary_set_status_text(scr_data->view, _("listening"));
         } else {
             if (!scr_data->finished) {
@@ -573,21 +560,6 @@ static void model_voice_on_start(void *arg)
 {
     struct home_nav_scr_data *scr_data = arg;
 
-    /* 取消上一次session遗留的finished定时器，防止旧timer误将设备切入待机 */
-    if (scr_data->finished_timer) {
-        LISA_UI_LOGI("on start, cancelling previous finished timer");
-        lv_timer_del(scr_data->finished_timer);
-        scr_data->finished_timer = NULL;
-    }
-
-    /* 清理摄像头采集状态，防止残留的采集定时器继续运行 */
-    if (scr_data->camera_capture_timer) {
-        lv_timer_pause(scr_data->camera_capture_timer);
-    }
-    scr_data->img_rec_running = false;
-    scr_data->img_rec_in_progress = false;
-    scr_data->img_rec_triggered = false;
-
     lisa_ui_llm_primary_img_hide(scr_data->view);
     show_emoji_anim(scr_data, "wakeup", 1);
 
@@ -596,8 +568,6 @@ static void model_voice_on_start(void *arg)
     lisa_ui_llm_primary_set_content_text(scr_data->view, _("Please speak"));
 
     scr_data->finished = 0;
-    scr_data->speaking = 0;
-    scr_data->has_asr = 0;
     scr_data->work_type = WORK_TYPE_VOICE;
 
     standby_text_timer_update(scr_data);
@@ -610,30 +580,20 @@ static void enter_standby(struct home_nav_scr_data *scr_data)
 
     scr_data->finished = 1;
 
-    /* 始终清理摄像头采集状态，防止on_start重置work_type后残留标志 */
-    if (scr_data->camera_capture_timer) {
-        lv_timer_pause(scr_data->camera_capture_timer);
-    }
+    /* For image recognition, don't process finish event immediately */
+    /* Wait for TTS to complete, then handle in on_tts_player_stoped */
     if (scr_data->work_type == WORK_TYPE_IMG_REC) {
         lisa_ui_llm_primary_img_hide(scr_data->view);
         scr_data->work_type = WORK_TYPE_VOICE;
+        scr_data->img_rec_running = false;
+        scr_data->img_rec_in_progress = false;
+        scr_data->img_rec_triggered = false;
     }
-    scr_data->img_rec_running = false;
-    scr_data->img_rec_in_progress = false;
-    scr_data->img_rec_triggered = false;
 
-    const char *text = model_voice_standby_text_get(0);
-    if (text) {
-        scr_data->standby_text_index = 0;
-        lisa_ui_llm_primary_set_content_text(scr_data->view, text);
-    } else {
-        lisa_ui_llm_primary_set_content_text(scr_data->view, model_voice_role_propmt_get());
-    }
+    lisa_ui_llm_primary_set_content_text(scr_data->view, model_voice_role_propmt_get());
     lv_timer_pause(scr_data->anim_timer);
     show_emoji_anim(scr_data, "blink", 0);
-    const char *init_status =
-        model_voice_cloud_is_connected() ? _("service connected") : _("service disconnected");
-    lisa_ui_llm_primary_set_status_text(scr_data->view, init_status);
+    lisa_ui_llm_primary_set_status_text(scr_data->view, _("service connected"));
     standby_text_timer_update(scr_data);
 }
 
@@ -641,25 +601,13 @@ static void finished_tiemr_callback(lv_timer_t *timer)
 {
     struct home_nav_scr_data *scr_data = timer->user_data;
 
-    LISA_UI_LOGI("finished_tiemr_callback, speaking: %d, finished: %d", scr_data->speaking, scr_data->finished);
-
-    // 如果新session已经开始（finished被清除），则不再进入待机
-    if (!scr_data->finished) {
-        LISA_UI_LOGI("finished_tiemr_callback, new session started, skip standby");
-        scr_data->finished_timer = NULL;
-        lv_timer_del(timer);
-        return;
-    }
+    LISA_UI_LOGI("finished_tiemr_callback, speaking: %d", scr_data->speaking);
 
     if (!scr_data->speaking) {
-        scr_data->finished_timer = NULL;
-        lv_timer_del(timer);
         enter_standby(scr_data);
-    } else {
-        LISA_UI_LOGI("finished_tiemr_callback, still speaking, check again after 1000ms");
-        scr_data->finished_timer = lv_timer_create(finished_tiemr_callback, 1000, scr_data);
-        lv_timer_del(timer);
     }
+
+    lv_timer_del(timer);
 }
 
 static void model_voice_on_finished(void *arg)
@@ -669,25 +617,22 @@ static void model_voice_on_finished(void *arg)
 
     LISA_UI_LOGI("on finished, speaking: %d, wakeup mode: %d", scr_data->speaking, mode);
 
-    if (mode == MODEL_VOICE_WAKEUP_MODE_BUTTON) {
-        if (scr_data->speaking || scr_data->has_asr ||
-            scr_data->img_rec_running || scr_data->img_rec_in_progress) {
-            LISA_UI_LOGI("on finished, button mode, active flow "
-                         "(speaking=%d, has_asr=%d, img_rec=%d/%d), skip standby",
-                         scr_data->speaking, scr_data->has_asr,
-                         scr_data->img_rec_running, scr_data->img_rec_in_progress);
-            return;
-        }
-        LISA_UI_LOGI("on finished, button mode, enter standby now");
-        enter_standby(scr_data);
+    if (mode) {
+        lv_timer_pause(scr_data->anim_timer);
+        show_emoji_anim(scr_data, "blink", 0);
+    }
+
+    if (scr_data->speaking) {
+        return;
     } else {
         if (mode) {
-            lv_timer_pause(scr_data->anim_timer);
-            show_emoji_anim(scr_data, "blink", 0);
+            LISA_UI_LOGI("on finished, single mode, check speaking status after 1000ms");
+            lv_timer_create(finished_tiemr_callback, 1000, scr_data);
+            return;
         }
-        LISA_UI_LOGI("on finished, check speaking status after 1000ms");
-        scr_data->finished_timer = lv_timer_create(finished_tiemr_callback, 1000, scr_data);
     }
+
+    enter_standby(scr_data);
 }
 
 static void model_voice_on_tts_text_start(void *arg)
@@ -732,10 +677,6 @@ static void model_voice_on_iat_text_end(void *arg)
 static void model_voice_on_iat_text_update(const char *text, void *arg)
 {
     struct home_nav_scr_data *scr_data = arg;
-
-    if (text && text[0] != '\0') {
-        scr_data->has_asr = 1;
-    }
 
     if (scr_data->finished) {
         return;
@@ -787,7 +728,6 @@ static void show_emoji_anim(struct home_nav_scr_data *d, const char *emoji_name,
 
 static void home_reset(struct home_nav_scr_data *scr_data)
 {
-    scr_data->finished = 1;
     lisa_ui_llm_primary_set_content_text(scr_data->view, model_voice_role_propmt_get());
     const char *init_status = model_voice_cloud_is_connected() ? _("service connected") : _("service disconnected");
     lisa_ui_llm_primary_set_status_text(scr_data->view, init_status);
@@ -802,7 +742,7 @@ static int home_nav_scr_open(const struct lisa_ui_nav_scr *scr, void **data)
     LISA_UI_LOGD("nav scr open, id: %d", scr->unique_id);
 
     model_voice_init();
-    #if !CONFIG_4G_MODULE
+    #if !CONFIG_LISA_MODEM
     model_camera_init();
     #endif
     model_wifi_init();

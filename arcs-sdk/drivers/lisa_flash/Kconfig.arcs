@@ -82,5 +82,24 @@ config LISA_FLASH_ARCS_FLASH_PHYS_RESERVE_SIZE
         and not used for regular operations. Useful for protecting critical
         Flash regions or maintaining compatibility with specific hardware layouts.
 
+config DUAL_FLASH
+    bool "dual flash support"
+    default n
 
-endif    
+config DUAL_FLASH_CS_PAD
+    int "dual flash cs pin pad"
+    default 0
+    range 0 1
+    depends on DUAL_FLASH
+
+config DUAL_FLASH_CS_PIN
+    int "dual flash cs pin pad"
+    default 11
+    depends on DUAL_FLASH
+
+config DUAL_FLASH_CS_FUNC
+    int "dual flash cs pin pad"
+    default 1
+    depends on DUAL_FLASH
+
+endif

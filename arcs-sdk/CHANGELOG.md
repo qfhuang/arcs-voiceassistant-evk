@@ -1,5 +1,64 @@
 # Change Log
 
+## [0.1.3] - 2026-02-09
+
+- All changes since 0.1.2
+
+### Added:
+  - components/app_player: 新增焦点状态查询接口、同步恢复接口
+  - components/lisa_modem & lisa_net: 添加调制解调器和网络抽象层组件
+  - drivers/lisa_audio: audio_ioctl支持LISA_AUDIO_IOCTL_PLAY_GET_STATUS
+  - drivers/lisa_display: 支持面板初始化参数配置
+  - drivers/lisa_i2s: 新增I2S设备驱动
+  - drivers/lisa_touch: 新增read_chip_id功能
+  - feat: lwip支持httpdns解析
+  - feat: 支持segger rtt为日志后端
+  - feat: websocket线程优先级支持通过kconfig配置
+  - feat: 支持litedac音量实时调节
+  - modules: 新增cherry usb模块和micro-rtsp-c模块
+  - samples: 新增lisa_i2s驱动示例、micro-rtsp-c视频流示例及相关组件示例
+
+### Changed:
+  - components/acomp/wakeup: 添加模式切换的算法服务通知事件
+  - components/app_player:
+    - 统一接口为同步方式，移除_sync后缀
+    - 移除IGNORE焦点丢失策略
+    - 移除tone组件
+    - 调整日志等级
+    - 优化PA控制逻辑和暂停缓存URL
+  - drivers/lisa_audio: 使用lisa gpio代替标准gpio api
+  - drivers/lisa_flash: 优化读取效率，使用memcpy代替flash_read接口
+  - feat: 优化crash时重启的逻辑
+  - feat: 修改mic偏置电压为1v9
+  - wifi: 升级wifi库至20260128版本
+  - wifi_manager: 更新WiFi Manager，修复断连未报告reason code、连接未禁用自动连接等问题
+
+### Fixed:
+  - components/acomp: 修复发送同步消息时的线程安全问题
+  - components/app_player:
+    - 修复异常超时卡住的问题
+    - 修复切换URL时停止播放器不释放焦点
+    - 修复焦点管理导致多播放器同时播放问题
+    - 修复重复播放导致的崩溃问题
+    - 修复音频焦点标志残留导致的状态异常
+    - 修复无效状态下reset导致卡死问题
+    - 修复流式播放的prepare和play时序问题
+    - 修复焦点并发测试配置污染问题
+  - components/lisa_websocket: 修复double free内存的问题
+  - drivers/lisa_audio:
+    - 防止播放启动后重新配置
+    - 修复8K采样率的OSR配置
+    - 修复回采音频数据丢弃错误的问题
+  - drivers/lisa_i2s: 修复回调函数声明错误的bug
+  - drivers/lisa_pwm: 修复输出频率和设置不一致的问题
+  - drivers/lisa_thread: 修复lisa_thread_delete未释放task句柄导致的内存泄漏问题
+  - fix(build): 修复httpdns编译问题、sample编译异常、优化CMakelists
+  - samples/algorithms/face_detect: 修复示例文档错误、优化demo、提高虚警阈值、修复卡死bug
+  - docs: 修复文档warning、添加cskburn工具位置说明、减轻视频轮播黑屏
+
+### Deprecated:
+
+
 ## [0.1.2] - 2026-01-15
 
 - All changes since 0.1.1

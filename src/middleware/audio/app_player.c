@@ -12,7 +12,7 @@
 #define TAG "APP_PLAYER"
 #define TONE_ID_TAG "mem://"
 
-#define APP_PLAYER_VOL_RANGE_MIN (0)
+#define APP_PLAYER_VOL_RANGE_MIN (1)
 #define APP_PLAYER_VOL_RANGE_MAX (100)
 #define APP_PLAYER_USE_AUDIO_PLAYER (1)
 
@@ -287,6 +287,21 @@ void app_player_init()
 
 
 	LISA_LOGD(TAG, "App Player init [out]");
+}
+
+static int _lisa_player_stop_sync(PLAYER_HANDLE hld, const char *tips)
+{
+	int retry = 0;
+	int ret;
+	while ((ret = lisa_player_stop_sync(hld)) != PLAYER_OK) {
+		if (++retry >= 30) {
+			LISA_LOGE(TAG, "failed to stop %s after %d retries,ret:%d", tips, retry,ret);
+			return ret;
+		}
+		LISA_LOGW(TAG, "retry stop %s (%d)", tips, retry);
+		lisa_thread_mdelay(100);
+	}
+	return PLAYER_OK;
 }
 
 /**

@@ -23,7 +23,7 @@
 /* FLASH 分配 */
 #define MEM_TOTAL_FLASH_SIZE  __MB__(16)
 
-#define MEM_AP_FLASH_BASE  0x30100000
+#define MEM_AP_FLASH_BASE  0x30040000
 #define MEM_AP_FLASH_SIZE  __KB__(1024)
 
 #define MEM_CP_FLASH_BASE  (0x30000000 + __MB__(8))

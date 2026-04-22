@@ -63,6 +63,20 @@ config LISA_AUDIO_RECORD_USE_DMIC
       Enable PDM mode for digital microphones.
       Disable for analog microphones (ADC mode).
 
+config LISA_AUDIO_RECORD_MIC0_ENABLE
+    bool "Enable MIC0 (GPIOA_30/31)"
+    default y
+    help
+      Enable MIC0 differential input on GPIOA_30 (INP) and GPIOA_31 (INN).
+      Disable this if MIC0 is not used in your hardware design.
+
+config LISA_AUDIO_RECORD_MIC1_ENABLE
+    bool "Enable MIC1 (GPIOA_28/29)"
+    default y
+    help
+      Enable MIC1 differential input on GPIOA_28 (INP) and GPIOA_29 (INN).
+      Disable this if MIC1 is not used in your hardware design.
+
 choice
     prompt "LDOVA Output Voltage Level"
     default LISA_AUDIO_RECORD_LDOVA_1V905
@@ -106,6 +120,7 @@ menu "Play (DAC) Configuration"
 config LISA_AUDIO_PLAY_PA_ENABLE
     bool "Enable power amplifier (PA) control"
     default n
+    select LISA_GPIO_DEVICE
     help
       Enable GPIO control for external power amplifier.
       PA will be enabled after playback output stabilizes to prevent pop noise.
@@ -146,18 +161,49 @@ config LISA_AUDIO_PLAY_PA_PULSE_US
 
 endif # LISA_AUDIO_PLAY_PA_ENABLE
 
-config LISA_AUDIO_PLAY_ECHO_ENABLE
-    bool "Enable Play Echo capture"
-    default n
+choice LISA_AUDIO_PLAY_ECHO_MODE
+    prompt "Play Echo mode"
+    default LISA_AUDIO_PLAY_ECHO_NONE
     help
-      Enable Echo capture during playback. Echo data is a copy of the
-      DAC output signal, useful for AEC (Acoustic Echo Cancellation).
+      Select echo capture mode for AEC (Acoustic Echo Cancellation).
 
-      IMPORTANT: Echo uses DMA channel 3 (GPDMA_ECHO_CHN), which conflicts
-      with Record stereo mode (GPDMA_ADC1_CHN = 3).
+config LISA_AUDIO_PLAY_ECHO_NONE
+    bool "Disable Echo"
+    help
+      No echo capture. AEC will not be available.
 
-      Cannot enable simultaneously with Record stereo configuration.
+config LISA_AUDIO_PLAY_ECHO_ENABLE
+    bool "Hardware Echo (DAC echo DMA)"
+    help
+      Enable hardware Echo capture during playback. Echo data is a copy of the
+      DAC output signal captured via DMA.
 
+      IMPORTANT: Uses DMA channel 3 (GPDMA_ECHO_CHN), which conflicts
+      with Record stereo mode (GPDMA_ADC1_CHN = 3) and I2S1 full-duplex mode.
+
+config LISA_AUDIO_PLAY_SOFT_ECHO
+    bool "Software Echo (playback data copy)"
+    help
+      Enable software echo capture during playback. Instead of using
+      hardware DAC echo (which requires DMA channel 3), the playback
+      data is copied as echo reference for AEC.
+
+      Use this when hardware echo conflicts with other DMA resources
+      (e.g., I2S1 full-duplex mode).
+
+endchoice
+
+config LISA_AUDIO_PLAY_ECHO_DMA_CHN
+	int "Echo capture DMA channel number"
+	depends on LISA_AUDIO_PLAY_ECHO_ENABLE
+	default 3
+	range 0 5
+	help
+			GPDMA channel number used for Echo capture data transfer.
+			Default: 3
+
+			NOTE: Must not conflict with LISA_AUDIO_RECORD_DMA_CHN_RIGHT when
+			stereo recording is enabled.
 
 config LISA_AUDIO_RECORD_BUFFER_COUNT
     int "Record buffer count"

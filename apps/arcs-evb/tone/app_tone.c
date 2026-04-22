@@ -13,9 +13,7 @@ static uint32_t s_skip_count = 0;
 
 int app_tone_default_init()
 {
-	void *tone_addr = (void *)CONFIG_APP_TONE_FLASH_ADDR;
-
-	int ret = app_tone_init((uint32_t)tone_addr);
+	int ret = app_tone_init_ex(APP_TONE_DEFAULT_ADDR, APP_TONE_DEFAULT_IMAGE_SIZE);
 	if (ret != 0)
 	{
 		LISA_LOGE(TAG, "tone default init fail");
@@ -23,6 +21,13 @@ int app_tone_default_init()
 	}
 
 	return 0;
+}
+
+int app_tone_init_ex(uint32_t flash_addr, uint32_t image_size)
+{
+	/* Keep the app-local tone module compatible with the newer middleware API. */
+	(void)image_size;
+	return app_tone_init(flash_addr);
 }
 
 static void _app_tone_uninit()
@@ -110,8 +115,7 @@ int app_tone_init(uint32_t flash_addr)
 
 		if (tone_len > 0) {
 			memset(tmp_buf, 0, MAX_URL_LEN);
-			snprintf(tmp_buf, sizeof(tmp_buf), "mem://addr=%usize=%u", tone_offset, tone_len);
-			LISA_LOGI(TAG, "tone[%d] offset=0x%08X len=%u url=%s", i, tone_offset, tone_len, tmp_buf);
+			sprintf(tmp_buf, "mem://addr=%ldsize=%d", (long)tone_offset, tone_len);
 			tmp_size = strlen(tmp_buf) + 1;
 			s_tone_hdr->item[i].url = lisa_mem_alloc(tmp_size);
 			LISA_ASSERT(s_tone_hdr->item[i].url, "alloc tone url fail");
@@ -160,7 +164,6 @@ static tone_dsc_t *__get_tone_by_id(uint16_t tone_id)
 
 char * app_tone_get_url(uint16_t tone_id)
 {
-	LISA_LOGI(TAG, "get_url tone_id=%d", tone_id);
 // 如果是第三种配置方案
 #if (VOICEID_TYPE == 3)
 	tone_dsc_t *dsc_t = NULL;
@@ -191,10 +194,8 @@ char * app_tone_get_url(uint16_t tone_id)
 #else
 	tone_dsc_t *dsc_t = __get_tone_by_id(tone_id);
 	if (dsc_t) {
-		LISA_LOGI(TAG, "get_url tone_id=%d url=%s", tone_id, dsc_t->url ? dsc_t->url : "NULL");
 		return dsc_t->url;
 	}
-	LISA_LOGW(TAG, "get_url tone_id=%d not found", tone_id);
 	return NULL;
 #endif
 }

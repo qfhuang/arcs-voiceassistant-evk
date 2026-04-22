@@ -20,7 +20,7 @@
 
 #define TAG "APP_PLAYER"
 
-#define APP_PLAYER_VOL_MIN (0)
+#define APP_PLAYER_VOL_MIN (1)
 #define APP_PLAYER_VOL_MAX (100)
 
 // 注意：互斥锁宏和数据结构已移到 app_player_internal.h
@@ -913,14 +913,6 @@ int app_player_stop(app_player_t *player)
 #ifdef CONFIG_APP_PLAYER_AUDIO_FOCUS
     // 标记为用户主动stop，后续焦点释放时跳过策略执行
     app_player_focus_set_user_initiated(player, true);
-
-    /* 清除待播放URL，防止焦点恢复时自动播放旧内容 */
-    if (player->pending_url) {
-        LISA_LOGI(TAG, "Stop: clearing pending URL for %s", player->name);
-        lisa_mem_free(player->pending_url);
-        player->pending_url = NULL;
-        player->pending_throw_time = 0;
-    }
 #endif
 
     // 调用 core 层同步停止（纯播放控制）

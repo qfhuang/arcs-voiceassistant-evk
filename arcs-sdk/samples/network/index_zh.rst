@@ -20,3 +20,5 @@
     mqtt/agent/README.md
     micro-rtsp-c/basic_stream/README.md
     micro-rtsp-c/av_stream/README.md
+    modem/README.md
+    net/README.md

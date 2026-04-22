@@ -16,7 +16,7 @@ choice LISA_KV_TYPE
     config LISA_KV_TYPE_LSFS
         bool "lisa kv type lsfs"
         select LSFS
-        select CJSON
+        imply CJSON
         help
             lisa kv type lsfs, please make sure the fs is mounted
 

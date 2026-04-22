@@ -29,6 +29,14 @@
       "destination": "bins/boot.bin"
     },
     {
+      "source": "res/arcs-evb/romfs.bin",
+      "destination": "bins/romfs.bin"
+    },
+    {
+      "source": "tools/romfs.py",
+      "destination": "romfs.py"
+    },
+    {
       "source": "tools/cskburn/*",
       "destination": "."
     }

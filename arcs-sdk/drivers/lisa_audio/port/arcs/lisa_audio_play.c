@@ -14,10 +14,12 @@
 #include "Driver_Common.h"
 #include "dma.h"
 #include "cache.h"
-#include "Driver_GPIO.h"
 #include "IOMuxManager.h"
 #include "systick.h"
 #include "lisa_mem.h"
+#ifdef CONFIG_LISA_AUDIO_PLAY_PA_ENABLE
+#include "lisa_gpio.h"
+#endif
 
 /* Must be defined in lisa_audio_arcs.c */
 extern int audio_submit_event_from_isr(internal_audio_event_t *event);
@@ -25,7 +27,10 @@ extern int audio_submit_event_from_isr(internal_audio_event_t *event);
 /* DMA 通道定义 */
 #define GPDMA_DAC0_CHN  (2)
 #ifdef CONFIG_LISA_AUDIO_PLAY_ECHO_ENABLE
-#define GPDMA_ECHO_CHN        (3)
+#define GPDMA_ECHO_CHN        CONFIG_LISA_AUDIO_PLAY_ECHO_DMA_CHN
+#endif
+
+#if defined(CONFIG_LISA_AUDIO_PLAY_ECHO_ENABLE) || defined(CONFIG_LISA_AUDIO_PLAY_SOFT_ECHO)
 #define ECHO_BUFFER_COUNT     CONFIG_LISA_AUDIO_RECORD_BUFFER_COUNT
 #define ECHO_BUFFER_SAMPLES   CONFIG_LISA_AUDIO_RECORD_BUFFER_SAMPLES
 #endif
@@ -34,16 +39,21 @@ extern int audio_submit_event_from_isr(internal_audio_event_t *event);
 #ifdef CONFIG_LISA_AUDIO_PLAY_PA_ENABLE
 #if CONFIG_LISA_AUDIO_PLAY_PA_PAD == 0
 #define PA_GPIO_PAD     CSK_IOMUX_PAD_A
-#define PA_GPIO_DEV     GPIOA()
 #else
 #define PA_GPIO_PAD     CSK_IOMUX_PAD_B
-#define PA_GPIO_DEV     GPIOB()
 #endif
 
 #define PA_PIN_NUM      CONFIG_LISA_AUDIO_PLAY_PA_PIN
-#define PA_GPIO_PIN     (1 << PA_PIN_NUM)
 #define PA_PULSE_COUNT  CONFIG_LISA_AUDIO_PLAY_PA_PULSE_COUNT
 #define PA_PULSE_US     CONFIG_LISA_AUDIO_PLAY_PA_PULSE_US
+#if CONFIG_LISA_AUDIO_PLAY_PA_PAD == 0
+#define PA_GPIO_DEV_NAME "gpioa"
+#else
+#define PA_GPIO_DEV_NAME "gpiob"
+#endif
+
+static bool pa_initialized = false;
+static lisa_device_t *pa_gpio_dev = NULL;
 #endif
 
 /* Play 事件标志 */
@@ -91,33 +101,42 @@ static uint32_t play_get_osr_for_rate(lisa_audio_rate_t rate)
 #ifdef CONFIG_LISA_AUDIO_PLAY_PA_ENABLE
 static void play_pa_control(bool enable)
 {
-    static bool pa_initialized = false;
-
     /* 初始化GPIO(仅一次) */
     if (!pa_initialized) {
         IOMuxManager_PinConfigure(PA_GPIO_PAD, PA_PIN_NUM, CSK_IOMUX_FUNC_DEFAULT);
-        GPIO_Initialize(PA_GPIO_DEV, NULL, NULL);
-        GPIO_Control(PA_GPIO_DEV, CSK_GPIO_DEBOUNCE_DISABLE, PA_GPIO_PIN);
-        GPIO_SetDir(PA_GPIO_DEV, PA_GPIO_PIN, CSK_GPIO_DIR_OUTPUT);
+        pa_gpio_dev = lisa_device_get(PA_GPIO_DEV_NAME);
+        if (!pa_gpio_dev) {
+            LOGE("PA GPIO device not found: %s", PA_GPIO_DEV_NAME);
+            return;
+        }
+        if (lisa_gpio_configure(pa_gpio_dev,
+                                PA_PIN_NUM,
+                                LISA_GPIO_OUTPUT | LISA_GPIO_OUTPUT_INIT_LOW) != LISA_DEVICE_OK) {
+            LOGE("PA GPIO configure failed: dev=%s pin=%d", PA_GPIO_DEV_NAME, PA_PIN_NUM);
+            return;
+        }
         pa_initialized = true;
+    }
+    if (!pa_gpio_dev) {
+        return;
     }
 
     if (enable) {
         /* PA使能:发送脉冲序列(如果配置) */
         if (PA_PULSE_COUNT > 0) {
             for (volatile int i = 0; i < PA_PULSE_COUNT; i++) {
-                GPIO_PinWrite(PA_GPIO_DEV, PA_GPIO_PIN, 0);
+                lisa_gpio_write_pin(pa_gpio_dev, PA_PIN_NUM, LISA_GPIO_LOW);
                 SysTick_Delay_Us(PA_PULSE_US);
-                GPIO_PinWrite(PA_GPIO_DEV, PA_GPIO_PIN, 1);
+                lisa_gpio_write_pin(pa_gpio_dev, PA_PIN_NUM, LISA_GPIO_HIGH);
                 SysTick_Delay_Us(PA_PULSE_US);
             }
         } else {
             /* 无脉冲模式:直接拉高 */
-            GPIO_PinWrite(PA_GPIO_DEV, PA_GPIO_PIN, 1);
+            lisa_gpio_write_pin(pa_gpio_dev, PA_PIN_NUM, LISA_GPIO_HIGH);
         }
     } else {
         /* PA关闭:拉低并延迟 */
-        GPIO_PinWrite(PA_GPIO_DEV, PA_GPIO_PIN, 0);
+        lisa_gpio_write_pin(pa_gpio_dev, PA_PIN_NUM, LISA_GPIO_LOW);
         SysTick_Delay_Us(PA_PULSE_US);
     }
 }
@@ -210,6 +229,32 @@ static void play_event_callback(uint32_t event, uint32_t user)
             completed_addr = priv->pong_addr;
             priv->pong_addr = next_item.addr;
         }
+
+#ifdef CONFIG_LISA_AUDIO_PLAY_SOFT_ECHO
+        /* Software echo: copy completed play buffer as echo reference */
+        if (completed_addr && priv->state == PLAY_STATE_PLAY_RUN) {
+            void *echo_buf = priv->echo_fifo[priv->echo_xpos];
+            uint32_t copy_size = (priv->buffer_size < priv->echo_buffer_size)
+                                     ? priv->buffer_size
+                                     : priv->echo_buffer_size;
+            memcpy(echo_buf, completed_addr, copy_size);
+            if (copy_size < priv->echo_buffer_size) {
+                memset((uint8_t *)echo_buf + copy_size, 0, priv->echo_buffer_size - copy_size);
+            }
+
+            internal_audio_event_t echo_event = {
+                .type = AUDIO_EVENT_TYPE_ECHO,
+                .buffer = echo_buf,
+                .samples = priv->echo_buffer_samples,
+                .timestamp = SysTimeMsGet() * 1000000ULL,
+            };
+            if (audio_submit_event_from_isr(&echo_event) == 0) {
+                if (++priv->echo_xpos >= priv->echo_buffer_count) {
+                    priv->echo_xpos = 0;
+                }
+            }
+        }
+#endif
 
         recycle_completed_buffer(priv, completed_addr, &yield);
     }
@@ -376,7 +421,7 @@ int arcs_audio_play_config(lisa_audio_play_priv_t *priv, const lisa_audio_play_c
     if (priv->free_queue) vQueueDelete(priv->free_queue);
     if (priv->event) vEventGroupDelete(priv->event);
     if (priv->buffer_pool) lisa_mem_free(priv->buffer_pool);
-#ifdef CONFIG_LISA_AUDIO_PLAY_ECHO_ENABLE
+#if defined(CONFIG_LISA_AUDIO_PLAY_ECHO_ENABLE) || defined(CONFIG_LISA_AUDIO_PLAY_SOFT_ECHO)
     if (priv->echo_fifo) {
         if (priv->echo_fifo[0]) {
             lisa_mem_free(priv->echo_fifo[0]);
@@ -389,7 +434,7 @@ int arcs_audio_play_config(lisa_audio_play_priv_t *priv, const lisa_audio_play_c
     priv->free_queue = NULL;
     priv->event = NULL;
     priv->buffer_pool = NULL;
-#ifdef CONFIG_LISA_AUDIO_PLAY_ECHO_ENABLE
+#if defined(CONFIG_LISA_AUDIO_PLAY_ECHO_ENABLE) || defined(CONFIG_LISA_AUDIO_PLAY_SOFT_ECHO)
     priv->echo_fifo = NULL;
 #endif
 
@@ -412,7 +457,7 @@ int arcs_audio_play_config(lisa_audio_play_priv_t *priv, const lisa_audio_play_c
         goto exit;
     }
 
-#ifdef CONFIG_LISA_AUDIO_PLAY_ECHO_ENABLE
+#if defined(CONFIG_LISA_AUDIO_PLAY_ECHO_ENABLE) || defined(CONFIG_LISA_AUDIO_PLAY_SOFT_ECHO)
     priv->echo_buffer_count = ECHO_BUFFER_COUNT;
     priv->echo_buffer_samples = ECHO_BUFFER_SAMPLES;
     priv->echo_buffer_size = priv->echo_buffer_samples * BYTES_PER_SAMPLE_16;
@@ -645,6 +690,8 @@ int arcs_audio_play_control(lisa_audio_play_priv_t *priv, uint32_t cmd, void *ar
                     if (ret != 0) {
                         LOGE("DAC_Echo_Receive_PiPo failed: %d", ret);
                     }
+#elif defined(CONFIG_LISA_AUDIO_PLAY_SOFT_ECHO)
+                    priv->echo_xpos = 0;
 #endif
                     DAC_SetMute(priv->hdrv, 0, dev_bitmap);
                     priv->status = LISA_AUDIO_STATUS_RUNNING;

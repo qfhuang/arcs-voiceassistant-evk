@@ -13,6 +13,7 @@ typedef enum {
 	ALERT = 2,
 	CONTENT = 3,
 	LOCAL = 4,
+	PCM_STREAM = 5,
 } DEFAULT_PLAY_ID;
 
 #define MAX_CAPTURE_COUNT 8
@@ -22,7 +23,7 @@ typedef enum {
  */
 typedef enum PLAY_ACTION {
     PLAY_ACTION_PLAY = 0,          // 播放
-    PLAY_ACTION_PAUSE,             // 暂停（仅 audio_player 支持）
+    PLAY_ACTION_PAUSE,             // 暂停（audio_player / PCM_STREAM 支持）
     PLAY_ACTION_STOP,              // 停止
     PLAY_ACTION_RECOGNIZE,         // 识别开始（AIP特殊）
     PLAY_ACTION_RECOGNIZE_END,     // 识别结束（AIP特殊）
@@ -106,6 +107,31 @@ int player_mgr_play_item(int player_id, audio_out_t *item, bool interrupt);
 int player_mgr_play_array(int player_id, const audio_out_t *items, int count);
 
 /**
+ * @brief 开始 PCM 流式播放
+ * @param player_id 播放器ID（PCM_STREAM）
+ * @param sample_rate 采样率
+ * @return 0 成功, 其他失败
+ */
+int player_mgr_stream_start(int player_id, uint32_t sample_rate);
+
+/**
+ * @brief 写入 PCM 流式数据
+ * @param player_id 播放器ID（PCM_STREAM）
+ * @param data PCM 数据
+ * @param size 数据长度（字节）
+ * @param timeout_ms 写入超时（毫秒）
+ * @return >=0 实际写入字节数, <0 失败
+ */
+int player_mgr_stream_write(int player_id, const uint8_t *data, uint32_t size, uint32_t timeout_ms);
+
+/**
+ * @brief 结束 PCM 流式播放输入
+ * @param player_id 播放器ID（PCM_STREAM）
+ * @return 0 成功, 其他失败
+ */
+int player_mgr_stream_finish(int player_id);
+
+/**
  * @brief 停止播放
  * @param player_id 播放器ID
  * @return 0 成功, 其他失败
@@ -113,14 +139,14 @@ int player_mgr_play_array(int player_id, const audio_out_t *items, int count);
 int player_mgr_stop(int player_id);
 
 /**
- * @brief 暂停播放（仅 audio_player 支持）
+ * @brief 暂停播放（audio_player / PCM_STREAM 支持）
  * @param player_id 播放器ID
  * @return 0 成功, 其他失败
  */
 int player_mgr_pause(int player_id);
 
 /**
- * @brief 恢复播放（仅 audio_player 支持）
+ * @brief 恢复播放（audio_player / PCM_STREAM 支持）
  * @param player_id 播放器ID
  * @return 0 成功, 其他失败
  */
@@ -168,5 +194,11 @@ int player_mgr_get_volume(void);
  */
 player_config_t *player_mgr_get_config(int player_id);
 
-
+/**
+ * @brief 获取播放器当前播放歌曲的信息
+ * @param player_id 播放器ID
+ * @param item 出参, 歌曲信息
+ * @return 0成功, 非0失败
+ */
+int player_mgr_curr_play_item_get(int player_id, audio_out_t *item);
 #endif

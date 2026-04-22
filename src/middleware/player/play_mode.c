@@ -35,7 +35,7 @@ int listen_playlist_init(play_mode_t *handle, audio_out_t *item, int item_size)
 		lisa_mem_free(handle->m_music_list);
 	}
     handle->m_curr_index = -1;
-    handle->m_play_mode = MODE_ORDER;
+    handle->m_play_mode = MODE_CYCLE;
 	handle->m_music_size = item_size;
 	handle->m_music_list = (audio_out_t *)lisa_mem_calloc(item_size, sizeof(audio_out_t));
 	audio_out_t *audio;
@@ -83,7 +83,7 @@ audio_out_t *listen_next_audio(play_mode_t *handle, int *code)
 		} break;
 		case MODE_CYCLE: {
 			handle->m_curr_index++;
-			if (handle->m_curr_index >= (handle->m_music_size - 1)) {
+			if (handle->m_curr_index >= handle->m_music_size) {
 				handle->m_curr_index = 0;
 			}
 		} break;
@@ -105,7 +105,7 @@ audio_out_t *listen_next_audio(play_mode_t *handle, int *code)
 			if (retry_count == 3) {
                 // 三次都随机同一首歌直接播放下一首
 				handle->m_curr_index++;
-				if (handle->m_curr_index >= (handle->m_music_size - 1)) {
+				if (handle->m_curr_index >= handle->m_music_size) {
 					handle->m_curr_index = 0;
 				}
 			}
@@ -143,27 +143,29 @@ audio_out_t *listen_pre_audio(play_mode_t *handle, int *code)
 		} break;
 		case MODE_CYCLE: {
 			handle->m_curr_index--;
-			if (handle->m_curr_index <= 0) {
+			if (handle->m_curr_index < 0) {
 				handle->m_curr_index = handle->m_music_size - 1;
 			}
 		} break;
 		case MODE_RANDOM: {
-			uint32_t random = lisa_rand32();
+			uint32_t random;
 			uint32_t index;
 			uint8_t retry_count = 0;
-            LISA_LOGD(TAG, "random is:%d", random);
 			while (retry_count < 3) {
 				retry_count++;
+				random = lisa_rand32();
+				LISA_LOGD(TAG, "random is:%d", random);
 				index = random % (handle->m_music_size);
-                LISA_LOGD(TAG, "index is:%d", index);
+				LISA_LOGD(TAG, "index is:%d", index);
 				if (index != handle->m_curr_index) {
 					handle->m_curr_index = index;
+					break;
 				}
 			}
 			if (retry_count == 3) {
-                // 三次都随机同一首歌直接播放下一首
+				// 三次都随机同一首歌直接播放上一首
 				handle->m_curr_index--;
-				if (handle->m_curr_index <= 0) {
+				if (handle->m_curr_index < 0) {
 					handle->m_curr_index = handle->m_music_size - 1;
 				}
 			}

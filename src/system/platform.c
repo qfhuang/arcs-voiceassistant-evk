@@ -11,7 +11,11 @@
 #include "remote_logger.h"
 #include "ipc_master.h"
 #include "app_wakeup.h"
-#include "voice_player_comm.h"
+#include "app_tone.h"
+
+#if CONFIG_TONE_RUNTIME_UPDATE
+#include "tone_update.h"
+#endif
 
 #if CONFIG_FILE_SYSTEM
 #include "lsfs.h"
@@ -25,18 +29,11 @@
 #define SDMMC_DEVICE      "SD:"
 #define SDMMC_MOUNT_POINT "/"SDMMC_DEVICE
 
-/* 资源分区地址默认值，arcs-evb 通过 Kconfig 覆盖 */
-#ifndef CONFIG_APP_TONE_FLASH_ADDR
-#define CONFIG_APP_TONE_FLASH_ADDR 0x30100000
-#endif
-#ifndef CONFIG_ROMFS_FLASH_SIZE
-#define CONFIG_ROMFS_FLASH_SIZE 0x700000
-#endif
-
+#include "player_mgr.h"
 #define TAG "platform"
 #include "lisa_log.h"
 
-#if CONFIG_4G_MODULE
+#if CONFIG_LISA_MODEM
 #include "ml307_modem.h"
 #endif
 
@@ -94,19 +91,82 @@ int arcs_nvs_init(void)
 }
 #endif
 
+static player_config_t s_player_configs[] = {
+	{
+		.id = AIP,
+		.name = "AIP",
+		.priority = 30,
+		.capture_ids = {AIP, TTS, LOCAL},
+		.capture_count = 3,
+		.fg_action = PLAY_ACTION_RECOGNIZE,
+		.bg_action = PLAY_ACTION_RECOGNIZE_END,
+		.none_action = PLAY_ACTION_RECOGNIZE_END,
+	},
+	{
+		.id = TTS,
+		.name = "TTS",
+		.priority = 10,
+		.capture_ids = {AIP, ALERT},
+		.capture_count = 2,
+		.fg_action = PLAY_ACTION_PLAY,
+		.bg_action = PLAY_ACTION_STOP,
+		.none_action = PLAY_ACTION_STOP,
+	},
+	{
+		.id = ALERT,
+		.name = "ALERT",
+		.priority = 40,
+		.capture_ids = {AIP, TTS, LOCAL},
+		.capture_count = 3,
+		.fg_action = PLAY_ACTION_PLAY,
+		.bg_action = PLAY_ACTION_STOP,
+		.none_action = PLAY_ACTION_STOP,
+	},
+	{
+		.id = CONTENT,
+		.name = "CONTENT",
+		.priority = 50,
+		.capture_ids = {AIP, ALERT, LOCAL},
+		.capture_count = 3,
+		.fg_action = PLAY_ACTION_PLAY,
+		.bg_action = PLAY_ACTION_PAUSE,
+		.none_action = PLAY_ACTION_STOP,
+	},
+	{
+		.id = LOCAL,
+		.name = "LOCAL",
+		.priority = 10,
+		.capture_ids = {AIP},
+		.capture_count = 1,
+		.fg_action = PLAY_ACTION_PLAY,
+		.bg_action = PLAY_ACTION_STOP,
+		.none_action = PLAY_ACTION_STOP,
+	},
+	{
+		.id = PCM_STREAM,
+		.name = "PCM_STREAM",
+		.priority = 50,
+		.capture_ids = {AIP, ALERT, LOCAL},
+		.capture_count = 3,
+		.fg_action = PLAY_ACTION_PLAY,
+		.bg_action = PLAY_ACTION_PAUSE,
+		.none_action = PLAY_ACTION_STOP,
+	},
+};
 
 static int voice_platform_init(void)
 {
-    struct ipc_master_cb_tag ipc_cb = {
-        .wifi_tx_data_cfm   = NULL,
-        .wifi_rx_data       = NULL,
-        .indication_handler = NULL
-    };
+    LISA_LOGI(TAG,"Solution build time: %s %s", __DATE__, __TIME__);
+    // struct ipc_master_cb_tag ipc_cb = {
+    //     .wifi_tx_data_cfm   = NULL,
+    //     .wifi_rx_data       = NULL,
+    //     .indication_handler = NULL
+    // };
     heap_caps_malloc_extmem_enable(16);
     cJSON_InitHooks(&cjson_hooks);
 
     ls_sys_init(8);
-
+    
     // uint32_t time = xTaskGetTickCount();
     // const Config *config = config_init((const char *)0x300f0000);
     // time = xTaskGetTickCount() - time;
@@ -117,8 +177,8 @@ static int voice_platform_init(void)
     // }
     // LISA_LOGI(TAG,"config parse elapsed time: %d ms\n", time);
 
-    ipc_mem_init(1);
-    ipc_master_init(&ipc_cb);
+    // ipc_mem_init(1);
+    // ipc_master_init(&ipc_cb);
 
 #if CONFIG_LISA_SHELL
     lisa_shell_init();
@@ -153,6 +213,7 @@ static int voice_platform_init(void)
 
     // Check if KV storage is already initialized (e.g., from factory reset)
     lisa_kv_init();    
+    app_datas_init();
     user_usb_start();
     /* USB-MSC模式下, 不运行应用程序, 只支持USB文件传输 */
     if (app_usb_msc_enabled()) {
@@ -163,14 +224,23 @@ static int voice_platform_init(void)
         }
     }
     arcs_nvs_init();
+    #if CONFIG_SAL_USING_POSIX
+     /* Initialize network device subsystem */
+    netdev_init();
 
-    #if CONFIG_4G_MODULE
-    lisa_4g_module_init(AT_4G_UART_DEVICE);
+    /* Initialize Socket Abstraction Layer */
+    sal_init();
     #endif
+    
+    #if CONFIG_LISA_MODEM
+    lisa_modem_module_init(AT_4G_UART_DEVICE);
+    #endif
+    network_probe_init();
 
-    // Wifi预初始化
-    ls_wifi_init(NULL);
-    ls_wifi_pre_init(NULL);
+    // // Wifi预初始化
+    // ls_wifi_init(NULL);
+    // ls_wifi_pre_init(NULL);
+    sys_wifi_init();
     LISA_LOGI(TAG, "BLE init start\n");
     lisa_bluetooth_init();
     LISA_LOGI(TAG, "BLE init end\n");
@@ -184,7 +254,7 @@ static int voice_platform_init(void)
 #endif
 
     struct romfs *romfs = NULL;
-    if (romfs_init(&romfs, CONFIG_APP_TONE_FLASH_ADDR, CONFIG_ROMFS_FLASH_SIZE) != 0) {
+    if (romfs_init(&romfs, 0x30100000, 0x700000) != 0) {
         LOGE("romfs init failed");
         romfs = NULL;
     }
@@ -235,6 +305,12 @@ static int voice_platform_init(void)
 #endif
 	evs_utils_init();
 
+#if CONFIG_TONE_RUNTIME_UPDATE
+    if (tone_update_recover_if_needed() != 0) {
+        LOGW("tone update recovery failed");
+    }
+#endif
+
     if (romfs) {
         const char *tone_path = "zh-CN/tone.bin";
         if (strcmp(locale, "en-GB") == 0) {
@@ -250,7 +326,7 @@ static int voice_platform_init(void)
             }
         }
 
-        if (app_tone_init((uint32_t)tone_data) != 0) {
+        if (app_tone_init_ex((uint32_t)tone_data, tone_size) != 0) {
             LOGE("tone init failed, addr: %p", tone_data);
             while (1) {
                 vTaskDelay(100);
@@ -261,9 +337,14 @@ static int voice_platform_init(void)
     }
 
     LISA_LOGI(TAG, "tone init end");
-
-    voice_player_platform_init();
-    network_probe_init();
+    pa_manager_pre_init();
+    pa_manager_init(PA_MGR_NONE);
+    // lite_dac_init();
+    // dac_aud_t aud = {.rate=16000};
+    // lite_dac_ctrl(ADAC_CTRL_AUD_CFG, &aud);
+    // lite_dac_ctrl(ADAC_CTRL_START, NULL);
+    player_mgr_init(s_player_configs, sizeof(s_player_configs) / sizeof(s_player_configs[0]));
+   
 
     mcp_init();
 

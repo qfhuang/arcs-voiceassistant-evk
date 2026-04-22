@@ -46,7 +46,7 @@ LISA Pinmux Tool 提供以下主要功能：
 
    .. raw:: html
 
-      <video width="100%" controls loop muted style="max-width: 800px; margin: 20px auto; display: block;">
+      <video width="100%" controls loop muted playsinline preload="auto" data-seamless-loop="1" data-loop-start="0.5" style="max-width: 800px; margin: 20px auto; display: block;">
         <source src="../_static/pinmux_tool_create_project_PlanA.mp4" type="video/mp4">
         您的浏览器不支持视频标签。
       </video>
@@ -64,7 +64,7 @@ LISA Pinmux Tool 提供以下主要功能：
 
    .. raw:: html
 
-      <video width="100%" controls loop muted style="max-width: 800px; margin: 20px auto; display: block;">
+      <video width="100%" controls loop muted playsinline preload="auto" data-seamless-loop="1" data-loop-start="0.5" style="max-width: 800px; margin: 20px auto; display: block;">
         <source src="../_static/pinmux_tool_create_project_PlanB.mp4" type="video/mp4">
         您的浏览器不支持视频标签。
       </video>
@@ -101,7 +101,7 @@ LISA Pinmux Tool 提供以下主要功能：
 
 .. raw:: html
 
-   <video width="100%" controls loop muted style="max-width: 800px; margin: 20px auto; display: block;">
+   <video width="100%" controls loop muted playsinline preload="auto" data-seamless-loop="1" data-loop-start="0.5" style="max-width: 800px; margin: 20px auto; display: block;">
      <source src="../_static/pinmux_tool_sidebar_driver.mp4" type="video/mp4">
      您的浏览器不支持视频标签。
    </video>
@@ -113,7 +113,7 @@ LISA Pinmux Tool 提供以下主要功能：
 
 .. raw:: html
 
-   <video width="100%" controls loop muted style="max-width: 800px; margin: 20px auto; display: block;">
+   <video width="100%" controls loop muted playsinline preload="auto" data-seamless-loop="1" data-loop-start="0.5" style="max-width: 800px; margin: 20px auto; display: block;">
      <source src="../_static/pinmux_tool_sidebar_pin.mp4" type="video/mp4">
      您的浏览器不支持视频标签。
    </video>
@@ -125,7 +125,7 @@ LISA Pinmux Tool 提供以下主要功能：
 
 .. raw:: html
 
-   <video width="100%" controls loop muted style="max-width: 800px; margin: 20px auto; display: block;">
+   <video width="100%" controls loop muted playsinline preload="auto" data-seamless-loop="1" data-loop-start="0.5" style="max-width: 800px; margin: 20px auto; display: block;">
      <source src="../_static/pinmux_tool_interactive_config.mp4" type="video/mp4">
      您的浏览器不支持视频标签。
    </video>
@@ -137,7 +137,7 @@ LISA Pinmux Tool 提供以下主要功能：
 ------------
 .. raw:: html
 
-   <video width="100%" controls loop muted style="max-width: 800px; margin: 20px auto; display: block;">
+   <video width="100%" controls loop muted playsinline preload="auto" data-seamless-loop="1" data-loop-start="0.5" style="max-width: 800px; margin: 20px auto; display: block;">
      <source src="../_static/pinmux_tool_export.mp4" type="video/mp4">
      您的浏览器不支持视频标签。
    </video>

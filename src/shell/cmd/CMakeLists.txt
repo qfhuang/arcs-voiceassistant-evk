@@ -3,6 +3,7 @@ listenai_library_named(shell_cmds)
 listenai_library_sources(
     kv.c
     # player.c
+    pcmtest.c
     sys.c
     wifi.c
     ble.c

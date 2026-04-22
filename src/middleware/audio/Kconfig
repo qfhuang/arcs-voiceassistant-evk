@@ -15,3 +15,38 @@ config PA_FUNC
     default 1
 
 endmenu
+
+
+menu "PCM Flash Validation"
+
+config PCM_FLASH_TEST_ADDR
+    hex "PCM flash validation address"
+    default 0x0
+
+config PCM_FLASH_TEST_SIZE
+    hex "PCM flash validation size"
+    default 0x0
+
+config PCM_FLASH_TEST_SAMPLE_RATE
+    int "PCM flash validation sample rate"
+    default 16000
+
+config PCM_FLASH_TEST_CHANNELS
+    int "PCM flash validation channel count"
+    default 1
+    range 1 2
+
+config PCM_FLASH_TEST_BITS_PER_SAMPLE
+    int "PCM flash validation bits per sample"
+    default 16
+    range 16 16
+
+config PCM_FLASH_TEST_FRAME_BYTES
+    int "PCM flash validation frame bytes"
+    default 320
+
+config PCM_FLASH_TEST_LOOP
+    bool "Loop PCM flash validation source"
+    default y
+
+endmenu

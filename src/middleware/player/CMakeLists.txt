@@ -5,6 +5,7 @@ listenai_library_sources(
     listen_audiomgr.c
     listen_volume.c
     play_mode.c
+    pcm_stream_player.c
     short_player.c
     sound_player.c
 	player_mgr.c

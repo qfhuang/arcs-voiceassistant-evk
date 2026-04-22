@@ -5,7 +5,8 @@
 #include "service_led.h"
 #include "tone.h"
 #include "app_tone.h"
-#include "app_player.h"
+#include "player_mgr.h"
+
 #define TAG "offline.cmd"
 #include "lisa_log.h"
 
@@ -23,8 +24,7 @@ static void offline_cmd_msg(void *unused, uint32_t msg_id, void *data, uint32_t 
 
     char *cmd = (char *)data;
     
-    extern app_player_t *tone_player;
-    app_player_play(tone_player, app_tone_get_url(TONE_ID_12));
+    player_mgr_play(LOCAL, app_tone_get_url(TONE_ID_12), 0);
 
     if (strcmp(cmd, "kai deng") == 0 || strcmp(cmd, "\u5f00\u706f") == 0) {
         LISA_LOGI(TAG, "offline cmd matched: %s", cmd);

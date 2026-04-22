@@ -275,7 +275,7 @@ static cJSON *yuba_online_mcp_tool_call(const char *id, const char *name, cJSON 
                 }
             } else {
                 // 非百分比单位，直接使用attrValue
-                if (attrValue && attrValue->valuestring) {
+                if (attrValue && attrValue->valuestring && strlen(attrValue->valuestring)) {
                     strcat(online_cmd, "_");
                     strcat(online_cmd, attrValue->valuestring);
                 }
@@ -284,7 +284,7 @@ static cJSON *yuba_online_mcp_tool_call(const char *id, const char *name, cJSON 
     }
     else{
 
-        if (attrValue && attrValue->valuestring) {
+        if (attrValue && attrValue->valuestring && strlen(attrValue->valuestring)) {
             strcat(online_cmd, "_");
             strcat(online_cmd, attrValue->valuestring);
         }

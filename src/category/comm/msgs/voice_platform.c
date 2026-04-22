@@ -13,9 +13,9 @@ static void voice_platform_ready(void *unused, uint32_t msg_id, void *data, uint
 {
     LOGI("network probe ready");
 
-    app_datas_init();
+    
 
-    ls_wifi_mgr_init();
+    // ls_wifi_mgr_init();
 }
 
 static void voice_system_network_probe_success(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)

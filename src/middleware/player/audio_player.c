@@ -67,7 +67,7 @@ static void _audio_play_next(audioplayer_t *handle, bool force)
 			}
 		}
 #endif
-		LISA_LOGD(TAG, "_audio_play_next url=%s", item->m_url);
+		LISA_LOGI(TAG, "_audio_play_next name=%s, id=%s, url=%s", item->m_name, item->mid, item->m_url);
 		// 播放之前重置下状态
 		handle->m_player_state = APP_PLAYER_PREPARING;
 		if (handle->m_focus_state == FOCUS_NONE || handle->m_focus_state == BACKGROUND) {
@@ -76,6 +76,15 @@ static void _audio_play_next(audioplayer_t *handle, bool force)
 			_audioplayer_acquire_channel(handle);
 		}
 		app_player_play(PLAYER_T_CLOUD, item->m_url, _play_callback);
+		// acquire 后仍非 FOREGROUND (高优先级通道占据前台),
+		// 暂停 preparing 中的播放器, 避免 PREPARED 回调直接调用 lisa_player_play
+		// 抢占 track 导致死锁. 等焦点回调获得 FOREGROUND 后由 resume 恢复播放.
+		if (handle->m_focus_state != FOREGROUND) {
+			s_audio_player->m_is_need_play_after_op = false;
+			app_player_pause(PLAYER_T_CLOUD);
+			handle->m_player_state = PLAYER_EVT_PAUSED;
+			LISA_LOGI(TAG, "_audio_play_next pause_preparing, focus=%d", handle->m_focus_state);
+		}
 	}
 }
 
@@ -101,7 +110,7 @@ static void _audio_play_pre(audioplayer_t *handle, bool force)
 			}
 		}
 #endif
-		LISA_LOGD(TAG, "_audio_play_pre url=%s", item->m_url);
+		LISA_LOGI(TAG, "_audio_play_pre name=%s, id=%s, url=%s", item->m_name, item->mid, item->m_url);
 		// 播放之前重置下状态
 		handle->m_player_state = APP_PLAYER_PREPARING;
 		if (handle->m_focus_state == FOCUS_NONE || handle->m_focus_state == BACKGROUND) {
@@ -110,6 +119,12 @@ static void _audio_play_pre(audioplayer_t *handle, bool force)
 			_audioplayer_acquire_channel(handle);
 		}
 		app_player_play(PLAYER_T_CLOUD, item->m_url, _play_callback);
+		if (handle->m_focus_state != FOREGROUND) {
+			s_audio_player->m_is_need_play_after_op = false;
+			app_player_pause(PLAYER_T_CLOUD);
+			handle->m_player_state = PLAYER_EVT_PAUSED;
+			LISA_LOGI(TAG, "_audio_play_pre pause_preparing, focus=%d", handle->m_focus_state);
+		}
 	}
 }
 
@@ -267,7 +282,7 @@ static void _audio_replay(audioplayer_t *handle)
 			}
 		}
 #endif
-		LISA_LOGD(TAG, "_audio_replay url=%s", item->m_url);
+		LISA_LOGI(TAG, "_audio_replay name=%s, id=%s, url=%s", item->m_name, item->mid, item->m_url);
 		if (handle->m_focus_state == FOCUS_NONE || handle->m_focus_state == BACKGROUND) {
 			s_audio_player->m_is_pause_called = false;
 			s_audio_player->m_is_need_play_after_op = true;
@@ -315,6 +330,11 @@ static int _play_callback(uint16_t st)
 			}
 		}
 		if (st == PLAYER_EVT_PLAYBACK_COMPLETE || st == PLAYER_EVT_ERROR) {
+			// 清空当前歌曲 URL, 循环播放时强制重新获取(云端链接有时效)
+			audio_out_t *curr = listen_get_curr_audio(handle->m_play_mode);
+			if (curr != NULL) {
+				curr->m_url[0] = '\0';
+			}
 			evs_handler_post_runnable(_audio_on_play_end, NULL);
 		} else if (st == PLAYER_EVT_PAUSED) {
 			lisa_semaphore_give(handle->pause_sema);

@@ -175,15 +175,24 @@ int8_t nv_efuse_burn_mac(void)
     uint32_t tmp32 = 0;
     uint8_t tmp_mac[6] = {0};
     uint8_t zero_mac[6] = {0};
+    int ret = 0;
 
     EFUSE_RD32(EFUSE_NV_SLOT0_ADDR(0), &tmp32);
     memcpy(&tmp_mac[0], &tmp32, 4);
     EFUSE_RD32(EFUSE_NV_SLOT0_ADDR(1), &tmp32);
     memcpy(&tmp_mac[4], &tmp32, 2);
     if (!memcmp(zero_mac, tmp_mac, 6)) {
-        EFUSE_WR32(EFUSE_NV_SLOT0_ADDR(0), *mac_ptr);
+        ret = EFUSE_WR32(EFUSE_NV_SLOT0_ADDR(0), *mac_ptr);
+        if (ret != 0) {
+            CLOGE("burn mac to slot0 word0 failed, ret=%d\n", ret);
+            return -1;
+        }
         mac_ptr++;
-        EFUSE_WR32(EFUSE_NV_SLOT0_ADDR(1), (*mac_ptr & 0x0000FFFF));
+        ret = EFUSE_WR32(EFUSE_NV_SLOT0_ADDR(1), (*mac_ptr & 0x0000FFFF));
+        if (ret != 0) {
+            CLOGE("burn mac to slot0 word1 failed, ret=%d\n", ret);
+            return -1;
+        }
         goto burn_ok;
     }
     EFUSE_RD32(EFUSE_NV_SLOT1_ADDR(0), &tmp32);
@@ -191,14 +200,21 @@ int8_t nv_efuse_burn_mac(void)
     EFUSE_RD32(EFUSE_NV_SLOT1_ADDR(1), &tmp32);
     memcpy(&tmp_mac[4], &tmp32, 2);
     if (!memcmp(zero_mac, tmp_mac, 6)) {
-        EFUSE_WR32(EFUSE_NV_SLOT1_ADDR(0), *mac_ptr);
+        ret = EFUSE_WR32(EFUSE_NV_SLOT1_ADDR(0), *mac_ptr);
+        if (ret != 0) {
+            CLOGE("burn mac to slot1 word0 failed, ret=%d\n", ret);
+            return -1;
+        }
         mac_ptr++;
-        EFUSE_WR32(EFUSE_NV_SLOT1_ADDR(1), (*mac_ptr & 0x0000FFFF));
+        ret = EFUSE_WR32(EFUSE_NV_SLOT1_ADDR(1), (*mac_ptr & 0x0000FFFF));
+        if (ret != 0) {
+            CLOGE("burn mac to slot1 word1 failed, ret=%d\n", ret);
+            return -1;
+        }
         goto burn_ok;
     }
-    else {
-        CLOGW("efuse space for mac addr full used!\n");
-    }
+    CLOGW("efuse space for mac addr full used!\n");
+    return -1;
 burn_ok:
     CLOGI("burn efuse mac addr " MACSTR "success\n", MAC2STR((uint8_t *)&nv_efuse_cfg_env.mac[0]));
     return 0;

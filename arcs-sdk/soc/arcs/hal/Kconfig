@@ -82,5 +82,6 @@ rsource "chip/arcs/mbedtls/Kconfig"
 rsource "modules/profiles/Kconfig"
 rsource "modules/audio/Kconfig"
 rsource "modules/codec/Kconfig"
+rsource "modules/segger_rtt/Kconfig"
 
 endmenu

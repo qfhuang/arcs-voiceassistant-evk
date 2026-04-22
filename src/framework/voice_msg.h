@@ -1,6 +1,7 @@
 #ifndef __VOICE_EVT_H__
 #define __VOICE_EVT_H__
 
+#include <string.h>
 #include <stdint.h>
 
 #include "voice_msg_structure.h"
@@ -59,7 +60,10 @@ typedef struct {
 
 struct voice_msg_audio_item {
     uint8_t playable;
-    char id[32];
+    union {
+        char id[32];
+        char url[512];
+    };
     char name[64];
 } __attribute__((packed));
 
@@ -163,9 +167,11 @@ enum {
     VOICE_MSG_CLOUD_ROLE_SETTING_QRCODE,
     VOICE_MSG_CLOUD_VPR_INFO,
     VOICE_MSG_CLOUD_VPR_FEATURE,
+    VOICE_MSG_CLOUD_SPEAKER_PROFILE, /* voice_msg_cloud_speaker_profile_t */
     VOICE_MSG_CLOUD_STANDBY_TEXTS, /* char * banner json */
     VOICE_MSG_CLOUD_SHOW_QRCODE,   /* char * json with url, message, err_code */
     VOICE_MSG_CLOUD_OPEN_INFO,
+    VOICE_MSG_CLOUD_CHAT_INTERRUPTED, /* 在线交互中WebSocket断开 */
     VOICE_MSG_CLOUD_MAX,
 
     /* Player事件 */
@@ -207,6 +213,15 @@ enum {
 struct voice_msg_wakeup {
     char keyword[64];
 };
+
+static inline int voice_msg_audio_item_is_url(const struct voice_msg_audio_item *item)
+{
+    if (item == NULL) {
+        return 0;
+    }
+
+    return (strncmp(item->url, "http://", 7U) == 0) || (strncmp(item->url, "https://", 8U) == 0);
+}
 
 typedef void (*voice_msg_cb_t)(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data);
 

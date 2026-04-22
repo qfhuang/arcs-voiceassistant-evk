@@ -1,5 +1,9 @@
 add_library(listenai_interface INTERFACE "")
 
+macro(listenai_ex_sections _sections)
+    set(LISTENAI_EX_SECTIONS ${_sections})
+endmacro()
+
 # 简介: 定义一个名称为`_name`的静态库
 # 参数:
 # + _name 指定该静态库的名称
@@ -213,12 +217,24 @@ endfunction()
 # 参数:
 # + target_name 目标
 macro(listenai_generate_bin target_name)
-    add_custom_command(
-        TARGET ${target_name} POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E echo "-- Genarating file: ${target_name}.bin"
-        COMMAND ${CMAKE_OBJCOPY} -S -O binary ${target_name} ${target_name}.bin
-        WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-    )
+    if(LISTENAI_EX_SECTIONS)
+        # 如果定义了 LISTENAI_EX_SECTIONS，分别生成两个bin文件
+        add_custom_command(
+            TARGET ${target_name} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E echo "-- Genarating file: ${target_name}.bin"
+            COMMAND ${CMAKE_OBJCOPY} -S -R ${LISTENAI_EX_SECTIONS} -O binary ${target_name} ${target_name}.bin
+            COMMAND ${CMAKE_OBJCOPY} -S -j ${LISTENAI_EX_SECTIONS} -O binary ${target_name} ${target_name}_flash2.bin
+            WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+        )
+    else()
+        # 如果没有定义 LISTENAI_EX_SECTIONS，只生成一个bin文件
+        add_custom_command(
+            TARGET ${target_name} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E echo "-- Genarating file: ${target_name}.bin"
+            COMMAND ${CMAKE_OBJCOPY} -S -O binary ${target_name} ${target_name}.bin
+            WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+        )
+    endif()
 endmacro()
 
 # 简介: 为目标生成hex文件

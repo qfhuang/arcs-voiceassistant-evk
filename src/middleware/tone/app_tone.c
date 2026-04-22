@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "app_tone.h"
+#include "tone_image.h"
 #include "lisa_log.h"
 #include "lisa_mem.h"
 #include "config_parser.h"
@@ -11,12 +12,27 @@ static tone_hdr_t *s_tone_hdr = NULL;
 // 第二套音频需要跳过的数量
 static uint32_t s_skip_count = 0;
 
+static void app_tone_hdr_free(tone_hdr_t *tone_hdr)
+{
+	if (!tone_hdr) {
+		return;
+	}
+
+	if (tone_hdr->item) {
+		for (int i = 0; i < tone_hdr->total_cnt; i++) {
+			if (tone_hdr->item[i].url) {
+				lisa_mem_free(tone_hdr->item[i].url);
+			}
+		}
+		lisa_mem_free(tone_hdr->item);
+	}
+
+	lisa_mem_free(tone_hdr);
+}
+
 int app_tone_default_init()
 {
-
-	void *tone_addr = (void*)0x30100000;
-
-	int ret = app_tone_init((uint32_t)tone_addr);
+	int ret = app_tone_init_ex(APP_TONE_DEFAULT_ADDR, APP_TONE_DEFAULT_IMAGE_SIZE);
 	if (ret != 0)
 	{
 		LISA_LOGE(TAG, "tone default init fail");
@@ -30,68 +46,59 @@ static void _app_tone_uninit()
 {
 	if (s_tone_hdr)
 	{
-		if (s_tone_hdr->item)
-		{
-			for (int i = 0; i < s_tone_hdr->total_cnt; i++) {
-				if (s_tone_hdr->item[i].url) {
-					lisa_mem_free(s_tone_hdr->item[i].url);
-				}
-			}
-			lisa_mem_free(s_tone_hdr->item);
-		}
-
-		lisa_mem_free(s_tone_hdr);
+		app_tone_hdr_free(s_tone_hdr);
 		s_tone_hdr = NULL;
 	}
 }
 
-int app_tone_init(uint32_t flash_addr)
+int app_tone_validate_image(uint32_t flash_addr, uint32_t image_size, uint16_t *out_count)
 {
-	// 先逆初始化
-	_app_tone_uninit();
+	return tone_image_validate_layout((const uint8_t *)(uintptr_t)flash_addr,
+					  image_size,
+					  APP_TONE_MAX_COUNT,
+					  out_count);
+}
 
+int app_tone_init_ex(uint32_t flash_addr, uint32_t image_size)
+{
 	uint32_t total_mem_size = 0;
-
-	s_tone_hdr = lisa_mem_calloc(1, sizeof(tone_hdr_t));
-	if (!s_tone_hdr)
-	{
-		return -1;
-	}
-
-	total_mem_size += sizeof(tone_hdr_t);
-
 	uint32_t buf_len;
 	uint32_t *p_buf_len = NULL;
 	uint32_t tone_offset = flash_addr;
 	uint32_t tone_len = 0;
-	//获取tone的个数
-	uint16_t buf[1] = {0};
-	// 用于组tone地址的临时Buffer
+	uint16_t tone_count = 0;
+	tone_hdr_t *new_tone_hdr = NULL;
 	char tmp_buf[MAX_URL_LEN];
 	uint32_t tmp_size = 0;
+	uint32_t table_offset = sizeof(uint16_t);
 
-	memcpy((void *)buf, (void *)tone_offset, sizeof(buf));
-	s_tone_hdr->total_cnt = buf[0];
-
-#if 0
-	if (s_tone_hdr->total_cnt > MAX_TONE_CNT)
-	{
-		LISA_LOGE(TAG, "tone count %d invalid", s_tone_hdr->total_cnt);
-		goto TONE_INIT_FAIL;
+	if (app_tone_validate_image(flash_addr, image_size, &tone_count) != 0) {
+		LISA_LOGE(TAG, "tone image invalid, addr: %p, size: %u", (void *)(uintptr_t)flash_addr, image_size);
+		return -1;
 	}
-#endif
 
-	LISA_LOGI(TAG, "tone init addr: %p, count: %d", flash_addr, s_tone_hdr->total_cnt);
+	new_tone_hdr = lisa_mem_calloc(1, sizeof(tone_hdr_t));
+	if (!new_tone_hdr)
+	{
+		return -1;
+	}
+	total_mem_size += sizeof(tone_hdr_t);
+	new_tone_hdr->total_cnt = tone_count;
 
-	total_mem_size += (s_tone_hdr->total_cnt * sizeof(tone_dsc_t));
-	s_tone_hdr->item = lisa_mem_calloc(s_tone_hdr->total_cnt, sizeof(tone_dsc_t));
-	if (!s_tone_hdr->item)
+	LISA_LOGI(TAG, "tone init addr: %p, size: %u, count: %u",
+		  (void *)(uintptr_t)flash_addr,
+		  image_size,
+		  tone_count);
+
+	total_mem_size += (new_tone_hdr->total_cnt * sizeof(tone_dsc_t));
+	new_tone_hdr->item = lisa_mem_calloc(new_tone_hdr->total_cnt, sizeof(tone_dsc_t));
+	if (!new_tone_hdr->item)
 	{
 		LISA_LOGE(TAG, "tone item no mem...");
 		goto TONE_INIT_FAIL;
 	}
 
-	buf_len = buf[0] * sizeof(uint32_t);
+	buf_len = tone_count * sizeof(uint32_t);
 	p_buf_len = (uint32_t *)lisa_mem_alloc(buf_len);
 	if (!p_buf_len)
 	{
@@ -99,27 +106,28 @@ int app_tone_init(uint32_t flash_addr)
 		goto TONE_INIT_FAIL;
 	}
 
-	//此时取tone.bin的头信息;
-	tone_offset += sizeof(buf);
-	memcpy((void *)p_buf_len, (void *)tone_offset, buf_len);
-	tone_offset += buf_len;
+	memcpy((void *)p_buf_len, (void *)(uintptr_t)(flash_addr + table_offset), buf_len);
+	tone_offset += table_offset + buf_len;
 
-	for (int i = 0; i < s_tone_hdr->total_cnt; i++)
+	for (int i = 0; i < new_tone_hdr->total_cnt; i++)
 	{
-		s_tone_hdr->item[i].tone_id = i;
+		new_tone_hdr->item[i].tone_id = i;
 		tone_len = p_buf_len[i];
 
 		if (tone_len > 0) {
 			memset(tmp_buf, 0, MAX_URL_LEN);
-			sprintf(tmp_buf, "mem://addr=%ldsize=%d", (long)tone_offset, tone_len);
+			if (snprintf(tmp_buf, sizeof(tmp_buf), "mem://addr=%ldsize=%u", (long)tone_offset, tone_len) >= MAX_URL_LEN) {
+				LISA_LOGE(TAG, "tone url too long, addr: 0x%08x, len: %u", tone_offset, tone_len);
+				goto TONE_INIT_FAIL;
+			}
 			tmp_size = strlen(tmp_buf) + 1;
-			s_tone_hdr->item[i].url = lisa_mem_alloc(tmp_size);
-			LISA_ASSERT(s_tone_hdr->item[i].url, "alloc tone url fail");
-			strcpy(s_tone_hdr->item[i].url, tmp_buf);
+			new_tone_hdr->item[i].url = lisa_mem_alloc(tmp_size);
+			LISA_ASSERT(new_tone_hdr->item[i].url, "alloc tone url fail");
+			strcpy(new_tone_hdr->item[i].url, tmp_buf);
 
 			total_mem_size += tmp_size;
 		} else {
-			s_tone_hdr->item[i].url = NULL;
+			new_tone_hdr->item[i].url = NULL;
 		}
 
 		tone_offset += tone_len;
@@ -130,13 +138,25 @@ int app_tone_init(uint32_t flash_addr)
 		lisa_mem_free(p_buf_len);
 	}
 
+	_app_tone_uninit();
+	s_tone_hdr = new_tone_hdr;
+
 	LISA_LOGD(TAG, "tone init use mem: %d", total_mem_size);
 
 	return 0;
 
 TONE_INIT_FAIL:
-	_app_tone_uninit();
+	if (p_buf_len)
+	{
+		lisa_mem_free(p_buf_len);
+	}
+	app_tone_hdr_free(new_tone_hdr);
 	return -1;
+}
+
+int app_tone_init(uint32_t flash_addr)
+{
+	return app_tone_init_ex(flash_addr, APP_TONE_DEFAULT_IMAGE_SIZE);
 }
 
 static tone_dsc_t *__get_tone_by_id(uint16_t tone_id)
@@ -190,8 +210,10 @@ char * app_tone_get_url(uint16_t tone_id)
 #else
 	tone_dsc_t *dsc_t = __get_tone_by_id(tone_id);
 	if (dsc_t) {
+		LISA_LOGI(TAG, "app_tone_get_url failed, tone-id: %d, url: %s", tone_id, dsc_t->url);
 		return dsc_t->url;
 	}
+	LISA_LOGI(TAG, "app_tone_get_url failed, tone-id: %d", tone_id);
 	return NULL;
 #endif
 }
@@ -199,7 +221,7 @@ char * app_tone_get_url(uint16_t tone_id)
 int app_tone_reload(uint32_t custom_addr)
 {
 	LISA_LOGD(TAG, "app tone reload by 0x%X", custom_addr);
-	int ret = app_tone_init(custom_addr);
+	int ret = app_tone_init_ex(custom_addr, APP_TONE_DEFAULT_IMAGE_SIZE);
 	if (ret == -1)
 	{
 		app_tone_default_init();

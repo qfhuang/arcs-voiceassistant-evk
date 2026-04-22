@@ -3,6 +3,8 @@
 #include "player_mgr.h"
 #include "sound_player.h"
 #include "audio_player.h"
+#include "pcm_stream_player.h"
+#include "pcm_channel_service.h"
 #include "short_player.h"
 #include "listen_volume.h"
 #include "app_player.h"
@@ -17,6 +19,7 @@
 typedef enum {
     PLAYER_TYPE_SOUND = 0,  // sound_player（TTS/LOCAL等）
     PLAYER_TYPE_AUDIO,      // audio_player（CONTENT）
+    PLAYER_TYPE_PCM_STREAM, // PCM 流式播放器
     PLAYER_TYPE_AIP,        // AIP（识别，使用short_player）
 } player_type_e;
 
@@ -153,6 +156,36 @@ static void _on_audio_focus(focus_state_e state, int by_which)
     // 找到 audio_player 的索引
     for (int i = 0; i < g_player_mgr->player_count; i++) {
         if (g_player_mgr->players[i].type == PLAYER_TYPE_AUDIO) {
+            int id = g_player_mgr->players[i].id;
+            if (g_player_mgr->focus_cbs[i].cb != NULL) {
+                g_player_mgr->focus_cbs[i].cb(id, state, by_which, g_player_mgr->focus_cbs[i].arg);
+            }
+            break;
+        }
+    }
+}
+
+static void _on_pcm_status(uint16_t status)
+{
+    if (g_player_mgr == NULL) return;
+
+    for (int i = 0; i < g_player_mgr->player_count; i++) {
+        if (g_player_mgr->players[i].type == PLAYER_TYPE_PCM_STREAM) {
+            int id = g_player_mgr->players[i].id;
+            if (g_player_mgr->status_cbs[i].cb != NULL) {
+                g_player_mgr->status_cbs[i].cb(id, status, g_player_mgr->status_cbs[i].arg);
+            }
+            break;
+        }
+    }
+}
+
+static void _on_pcm_focus(focus_state_e state, int by_which)
+{
+    if (g_player_mgr == NULL) return;
+
+    for (int i = 0; i < g_player_mgr->player_count; i++) {
+        if (g_player_mgr->players[i].type == PLAYER_TYPE_PCM_STREAM) {
             int id = g_player_mgr->players[i].id;
             if (g_player_mgr->focus_cbs[i].cb != NULL) {
                 g_player_mgr->focus_cbs[i].cb(id, state, by_which, g_player_mgr->focus_cbs[i].arg);
@@ -345,13 +378,17 @@ static int _stop_impl(void *arg)
             player->stop(player, false);
             // 恢复被暂停的 audio_player
             listen_audioplayer_resume(player);
+        } else if (entry->type == PLAYER_TYPE_PCM_STREAM) {
+            listen_pcm_stream_player_stop((pcm_stream_player_t *)entry->player);
         } else if (entry->type == PLAYER_TYPE_AIP) {
             listen_audiomgr_release_channel(g_player_mgr->audio_mgr, g_player_mgr->aip_id);
-            // 找到 audio_player 并恢复
+            // 交互结束后恢复被 AIP 打断的可暂停播放器
             for (int i = 0; i < g_player_mgr->player_count; i++) {
                 if (g_player_mgr->players[i].type == PLAYER_TYPE_AUDIO) {
                     listen_audioplayer_resume((audioplayer_t *)g_player_mgr->players[i].player);
-                    break;
+                } else if (g_player_mgr->players[i].type == PLAYER_TYPE_PCM_STREAM) {
+                    listen_pcm_stream_player_resume((pcm_stream_player_t *)g_player_mgr->players[i].player);
+                    (void)pcm_channel_service_resume();
                 }
             }
         }
@@ -367,9 +404,14 @@ static int _pause_impl(void *arg)
     if (p == NULL) return 0;
 
     player_entry_t *entry = _get_player_entry(p->player_id);
-    if (entry != NULL && entry->type == PLAYER_TYPE_AUDIO) {
-        audioplayer_t *player = (audioplayer_t *)entry->player;
-        player->pause(player);
+    if (entry != NULL) {
+        if (entry->type == PLAYER_TYPE_AUDIO) {
+            audioplayer_t *player = (audioplayer_t *)entry->player;
+            player->pause(player);
+        } else if (entry->type == PLAYER_TYPE_PCM_STREAM) {
+            (void)pcm_channel_service_pause();
+            listen_pcm_stream_player_pause((pcm_stream_player_t *)entry->player);
+        }
     }
     
     lisa_mem_free(p);
@@ -382,9 +424,14 @@ static int _resume_impl(void *arg)
     if (p == NULL) return 0;
 
     player_entry_t *entry = _get_player_entry(p->player_id);
-    if (entry != NULL && entry->type == PLAYER_TYPE_AUDIO) {
-        audioplayer_t *player = (audioplayer_t *)entry->player;
-        player->resumeByVoice(player);
+    if (entry != NULL) {
+        if (entry->type == PLAYER_TYPE_AUDIO) {
+            audioplayer_t *player = (audioplayer_t *)entry->player;
+            player->resumeByVoice(player);
+        } else if (entry->type == PLAYER_TYPE_PCM_STREAM) {
+            listen_pcm_stream_player_resume((pcm_stream_player_t *)entry->player);
+            (void)pcm_channel_service_resume();
+        }
     }
     
     lisa_mem_free(p);
@@ -482,6 +529,33 @@ int player_mgr_init(player_config_t *configs, int config_count)
         if (cfg->fg_action == PLAY_ACTION_RECOGNIZE) {
             // AIP 识别
             _create_aip_player(cfg);
+        } else if (cfg->id == PCM_STREAM) {
+            pcm_stream_player_config_t pcm_cfg = {
+                .id = cfg->id,
+                .name = cfg->name,
+                .priority = cfg->priority,
+                .capture_count = cfg->capture_count,
+            };
+            memcpy(pcm_cfg.capture_ids, cfg->capture_ids, sizeof(pcm_cfg.capture_ids));
+
+            pcm_stream_player_t *player = listen_pcm_stream_player_create(&pcm_cfg, g_player_mgr->audio_mgr);
+            if (player != NULL) {
+                pcm_stream_player_callback_t *cb =
+                    (pcm_stream_player_callback_t *)lisa_mem_calloc(1, sizeof(pcm_stream_player_callback_t));
+                if (cb != NULL) {
+                    cb->on_focus_state = _on_pcm_focus;
+                    cb->on_play_state = _on_pcm_status;
+                    listen_pcm_stream_player_add_callback(player, cb);
+                }
+
+                g_player_mgr->players[idx].id = cfg->id;
+                g_player_mgr->players[idx].type = PLAYER_TYPE_PCM_STREAM;
+                g_player_mgr->players[idx].player = player;
+                memcpy(&g_player_mgr->players[idx].config, cfg, sizeof(player_config_t));
+                g_player_mgr->player_count++;
+
+                LISA_LOGI(TAG, "PCM stream player created: id=%d, name=%s", cfg->id, cfg->name);
+            }
         } else if (cfg->bg_action == PLAY_ACTION_PAUSE) {
             // 支持暂停 -> audio_player
             audio_player_config_t audio_cfg = {
@@ -627,6 +701,62 @@ int player_mgr_play_array(int player_id, const audio_out_t *items, int count)
     return evs_handler_post_runnable(_play_array_impl, param);
 }
 
+int player_mgr_stream_start(int player_id, uint32_t sample_rate)
+{
+    player_entry_t *entry;
+
+    if (g_player_mgr == NULL) {
+        return -1;
+    }
+
+    entry = _get_player_entry(player_id);
+    if (entry == NULL || entry->type != PLAYER_TYPE_PCM_STREAM) {
+        LISA_LOGW(TAG, "Player %d does not support PCM stream start", player_id);
+        return -1;
+    }
+
+    LISA_LOGI(TAG, "player_mgr_stream_start: id=%d, sample_rate=%u", player_id, sample_rate);
+    return listen_pcm_stream_player_start((pcm_stream_player_t *)entry->player, sample_rate);
+}
+
+int player_mgr_stream_write(int player_id, const uint8_t *data, uint32_t size, uint32_t timeout_ms)
+{
+    player_entry_t *entry;
+
+    if (g_player_mgr == NULL || data == NULL || size == 0) {
+        return -1;
+    }
+
+    entry = _get_player_entry(player_id);
+    if (entry == NULL || entry->type != PLAYER_TYPE_PCM_STREAM) {
+        LISA_LOGW(TAG, "Player %d does not support PCM stream write", player_id);
+        return -1;
+    }
+
+    return listen_pcm_stream_player_write((pcm_stream_player_t *)entry->player,
+                                          data,
+                                          size,
+                                          timeout_ms);
+}
+
+int player_mgr_stream_finish(int player_id)
+{
+    player_entry_t *entry;
+
+    if (g_player_mgr == NULL) {
+        return -1;
+    }
+
+    entry = _get_player_entry(player_id);
+    if (entry == NULL || entry->type != PLAYER_TYPE_PCM_STREAM) {
+        LISA_LOGW(TAG, "Player %d does not support PCM stream finish", player_id);
+        return -1;
+    }
+
+    LISA_LOGI(TAG, "player_mgr_stream_finish: id=%d", player_id);
+    return listen_pcm_stream_player_finish((pcm_stream_player_t *)entry->player);
+}
+
 int player_mgr_stop(int player_id)
 {
     if (g_player_mgr == NULL) return -1;
@@ -645,7 +775,8 @@ int player_mgr_pause(int player_id)
     if (g_player_mgr == NULL) return -1;
 
     player_entry_t *entry = _get_player_entry(player_id);
-    if (entry == NULL || entry->type != PLAYER_TYPE_AUDIO) {
+    if (entry == NULL || (entry->type != PLAYER_TYPE_AUDIO &&
+        entry->type != PLAYER_TYPE_PCM_STREAM)) {
         LISA_LOGW(TAG, "Player %d does not support pause", player_id);
         return -1;
     }
@@ -664,7 +795,8 @@ int player_mgr_resume(int player_id)
     if (g_player_mgr == NULL) return -1;
 
     player_entry_t *entry = _get_player_entry(player_id);
-    if (entry == NULL || entry->type != PLAYER_TYPE_AUDIO) {
+    if (entry == NULL || (entry->type != PLAYER_TYPE_AUDIO &&
+        entry->type != PLAYER_TYPE_PCM_STREAM)) {
         LISA_LOGW(TAG, "Player %d does not support resume", player_id);
         return -1;
     }
@@ -745,4 +877,47 @@ int player_mgr_set_volume(int volume)
 int player_mgr_get_volume(void)
 {
     return listen_get_volume();
+}
+
+int player_mgr_curr_play_item_get(int player_id, audio_out_t *item)
+{
+    if (g_player_mgr == NULL || item == NULL) {
+        return -1;
+    }
+
+    player_entry_t *entry = _get_player_entry(player_id);
+    if (entry == NULL) {
+        LISA_LOGW(TAG, "Player not found: %d", player_id);
+        return -1;
+    }
+
+    memset(item, 0, sizeof(audio_out_t));
+
+    if (entry->type == PLAYER_TYPE_SOUND) {
+        sound_player_t *player = (sound_player_t *)entry->player;
+        if (player == NULL || player->m_curr_item == NULL || player->m_play_state == PLAYER_EVT_ERROR) {
+            return -1;
+        }
+
+        memcpy(item, player->m_curr_item, sizeof(audio_out_t));
+        return 0;
+    }
+
+    if (entry->type == PLAYER_TYPE_AUDIO) {
+        audioplayer_t *player = (audioplayer_t *)entry->player;
+        if (player == NULL || player->m_play_mode == NULL) {
+            return -1;
+        }
+
+        audio_out_t *curr = listen_get_curr_audio(player->m_play_mode);
+        if (curr == NULL) {
+            return -1;
+        }
+
+        memcpy(item, curr, sizeof(audio_out_t));
+        return 0;
+    }
+
+    LISA_LOGW(TAG, "Player %d does not support current item query", player_id);
+    return -1;
 }
