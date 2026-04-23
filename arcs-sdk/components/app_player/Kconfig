@@ -65,4 +65,12 @@ config APP_PLAYER_AUDIO_FOCUS
 			If disabled, all focus-related APIs will be unavailable and the code
 			footprint will be reduced.
 
+config APP_PLAYER_HTTP_DIAG
+	bool "Enable playback HTTP/4G diagnostic logs"
+	default n
+	help
+			Enable verbose HTTP/HTTPS playback diagnostics, including USB speed,
+			modem signal quality, receive throughput, and retry statistics.
+			Set this option to n to compile out these diagnostic logs and task.
+
 endif # APP_PLAYER

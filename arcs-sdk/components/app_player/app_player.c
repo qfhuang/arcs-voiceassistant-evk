@@ -27,6 +27,12 @@
 #define APP_PLAYER_VOL_MIN (1)
 #define APP_PLAYER_VOL_MAX (100)
 
+#if defined(CONFIG_APP_PLAYER_HTTP_DIAG) && CONFIG_APP_PLAYER_HTTP_DIAG
+#define APP_PLAYER_HTTP_DIAG_ENABLED 1
+#else
+#define APP_PLAYER_HTTP_DIAG_ENABLED 0
+#endif
+
 // 注意：互斥锁宏和数据结构已移到 app_player_internal.h
 
 /**
@@ -62,6 +68,7 @@ static player_instance_node_t *s_player_list_head = NULL;
  */
 static SemaphoreHandle_t s_player_list_lock = NULL;
 
+#if APP_PLAYER_HTTP_DIAG_ENABLED
 #define APP_PLAYER_HTTP_DIAG_TASK_PRIO        (5)
 #define APP_PLAYER_HTTP_DIAG_TASK_STACK_SIZE  (3072)
 #define APP_PLAYER_HTTP_DIAG_INTERVAL_MS      (1000U)
@@ -447,6 +454,42 @@ void lisaplayer_http_recv1frame_hook(int frame_len)
     }
     taskEXIT_CRITICAL();
 }
+#else
+static bool app_player_is_http_url(const char *url)
+{
+    if (url == NULL) {
+        return false;
+    }
+
+    return (strncmp(url, "http://", 7U) == 0) || (strncmp(url, "https://", 8U) == 0);
+}
+
+static void app_player_http_diag_start(const app_player_t *player, const char *url)
+{
+    (void)player;
+    (void)url;
+}
+
+static void app_player_http_diag_stop(const app_player_t *player, const char *reason)
+{
+    (void)player;
+    (void)reason;
+}
+
+void lisaplayer_http_connected_hook(void)
+{
+}
+
+void lisaplayer_http_received_hook(int recv_len)
+{
+    (void)recv_len;
+}
+
+void lisaplayer_http_recv1frame_hook(int frame_len)
+{
+    (void)frame_len;
+}
+#endif
 
 // 注意：callback_event_t, callback_queue_t, callback_map_t, app_player_s 结构体
 // 已移到 app_player_internal.h
@@ -619,6 +662,7 @@ int app_player_init(const app_player_config_t *config)
 
     lisa_player_set_loglev(2);
 
+#if APP_PLAYER_HTTP_DIAG_ENABLED
     if (!s_http_diag_backend_registered) {
         if (lisa_log_backend_add("app_player_diag", app_player_diag_log_backend, NULL) == 0) {
             s_http_diag_backend_registered = true;
@@ -638,6 +682,7 @@ int app_player_init(const app_player_config_t *config)
             s_http_diag_task = NULL;
         }
     }
+#endif
 
 #ifdef CONFIG_APP_PLAYER_AUDIO_FOCUS
     // 初始化焦点管理器（如果配置了焦点通道）
