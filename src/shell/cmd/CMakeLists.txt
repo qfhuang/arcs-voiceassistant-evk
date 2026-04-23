@@ -6,6 +6,7 @@ listenai_include_directories(
 
 listenai_library_sources(
     kv.c
+    modemcell.c
     mp3_test.c
     # player.c
     sys.c
