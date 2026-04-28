@@ -110,6 +110,16 @@ static int cat_io_write(char ch)
     return 1;
 }
 
+static int cat_io_notify(void)
+{
+    if (!s_adapter || !s_adapter->data_sem) {
+        return -1;
+    }
+
+    xSemaphoreGive(s_adapter->data_sem);
+    return 0;
+}
+
 /* cAT IO interface read implementation */
 static int cat_io_read(char *ch)
 {
@@ -182,6 +192,7 @@ cat_uart_adapter_t *cat_uart_adapter_init(const cat_uart_config_t *config)
     /* Setup IO interface */
     adapter->io_interface.write = cat_io_write;
     adapter->io_interface.read = cat_io_read;
+    adapter->io_interface.notify = cat_io_notify;
 
     /* Setup mutex interface */
     adapter->mutex_interface.lock = cat_mutex_lock;
