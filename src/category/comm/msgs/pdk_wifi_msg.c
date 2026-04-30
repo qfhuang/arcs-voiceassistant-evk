@@ -15,6 +15,7 @@ static void pdk_network_ip_ready(void *unused, uint32_t evt, void *data, uint32_
     struct app_datas *app_datas = get_app_datas();
     assert(app_datas != NULL);
 
+    /* Historical field name; for 4G ECM it also means generic network IP is ready. */
     app_datas->wifi_connected = 1;
 
 #if CONFIG_LISA_SNTP
@@ -39,6 +40,7 @@ int pdk_wifi_evt_init(void)
     pdk_msg_sub(PDK_MSG_WIFI_IP_GOT, pdk_network_ip_ready, NULL);
     pdk_msg_sub(PDK_MSG_SYSTEM_NETWORK_IP_READY, pdk_network_ip_ready, NULL);
     pdk_msg_sub(PDK_MSG_WIFI_DISCONNECTED, pdk_wifi_disconnected, NULL);
+    pdk_msg_sub(PDK_MSG_SYSTEM_NETWORK_DISCONNECTED, pdk_wifi_disconnected, NULL);
 
     return 0;
 }
