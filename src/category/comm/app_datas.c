@@ -23,6 +23,10 @@
 
 #define DEFAULT_PRODUCT_ID             CONFIG_CLOUD_PRODUCT_ID_DEFAULT
 #define DEFAULT_SECRET_ID              CONFIG_CLOUD_SECRET_ID_DEFAULT
+#define DEFAULT_CLOUD_WS_HOST          "api.listenai.com"
+#define DEFAULT_CLOUD_TOKEN_URL        "http://api.listenai.com/v1/auth/tokens"
+#define DEFAULT_CLOUD_WS_PORT          "80"
+#define DEFAULT_CLOUD_WS_SCHEME        "ws"
 
 #if CONFIG_CLOUD_FULL_DUPLEX_ENABLE
 #define DEFAULT_FULL_DUPLEX            (1)
@@ -68,6 +72,12 @@ static int ini_config_handler(void* user, const char* section, const char* name,
         } else if (strcmp(name, "ws-host-staging") == 0) {
             strncpy(app_data->host_staging, value, sizeof(app_data->host_staging) - 1);
             app_data->host_staging[sizeof(app_data->host_staging) - 1] = '\0';
+        } else if (strcmp(name, "ws-port") == 0) {
+            strncpy(app_data->port, value, sizeof(app_data->port) - 1);
+            app_data->port[sizeof(app_data->port) - 1] = '\0';
+        } else if (strcmp(name, "ws-scheme") == 0) {
+            strncpy(app_data->scheme, value, sizeof(app_data->scheme) - 1);
+            app_data->scheme[sizeof(app_data->scheme) - 1] = '\0';
         } else if (strcmp(name, "auth-url") == 0) {
             strncpy(app_data->token_url, value, sizeof(app_data->token_url) - 1);
             app_data->token_url[sizeof(app_data->token_url) - 1] = '\0';
@@ -247,6 +257,26 @@ static void app_datas_load_from_default(void)
     if (STR_EMPTY(g_app_datas->sid)) {
         LOGI("use sid from hard code");
         strcpy(g_app_datas->sid, DEFAULT_SECRET_ID);
+    }
+
+    if (STR_EMPTY(g_app_datas->host)) {
+        LOGI("use host from hard code");
+        strcpy(g_app_datas->host, DEFAULT_CLOUD_WS_HOST);
+    }
+
+    if (STR_EMPTY(g_app_datas->token_url)) {
+        LOGI("use token url from hard code");
+        strcpy(g_app_datas->token_url, DEFAULT_CLOUD_TOKEN_URL);
+    }
+
+    if (STR_EMPTY(g_app_datas->port)) {
+        LOGI("use ws port from hard code");
+        strcpy(g_app_datas->port, DEFAULT_CLOUD_WS_PORT);
+    }
+
+    if (STR_EMPTY(g_app_datas->scheme)) {
+        LOGI("use ws scheme from hard code");
+        strcpy(g_app_datas->scheme, DEFAULT_CLOUD_WS_SCHEME);
     }
 }
 
