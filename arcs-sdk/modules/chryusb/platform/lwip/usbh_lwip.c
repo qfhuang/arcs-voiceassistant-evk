@@ -62,21 +62,16 @@ void usbh_lwip_eth_output_common(struct pbuf *p, uint8_t *buf)
 
 void usbh_lwip_eth_input_common(struct netif *netif, uint8_t *buf, uint32_t len)
 {
-#if LWIP_TCPIP_CORE_LOCKING_INPUT
-    pbuf_type type = PBUF_REF;
-#else
-    pbuf_type type = PBUF_POOL;
-#endif
     err_t err;
     struct pbuf *p;
 
-    p = pbuf_alloc(PBUF_RAW, len, type);
+    /* Always copy USB RX data into an owned pbuf.
+     * The class RX thread reuses its shared USB buffer on the next URB, so
+     * passing it to lwIP as PBUF_REF can corrupt upper-layer TCP/TLS payloads.
+     */
+    p = pbuf_alloc(PBUF_RAW, len, PBUF_RAM);
     if (p != NULL) {
-#if LWIP_TCPIP_CORE_LOCKING_INPUT
-        p->payload = buf;
-#else
         usb_memcpy(p->payload, buf, len);
-#endif
         err = netif->input(p, netif);
         if (err != ERR_OK) {
             pbuf_free(p);
