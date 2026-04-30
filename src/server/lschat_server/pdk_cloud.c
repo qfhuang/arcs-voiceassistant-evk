@@ -344,6 +344,30 @@ static void text_event_cb(session_text_event_e evt, void *data, uint32_t size, v
     }
 }
 
+static void pdk_audio_flush_ico_batch(uint8_t *ico, int *ico_encoded_len)
+{
+    int ret;
+
+    if (ico == NULL || ico_encoded_len == NULL || *ico_encoded_len <= 0) {
+        return;
+    }
+
+    ret = session_voice_send_audio(ico, (uint32_t)(*ico_encoded_len));
+    if ((ret != 0) && (ret != LSC_INVALID_STATE)) {
+        /* 其他错误，重试最多2次 */
+        for (int retry = 0; retry < 2; retry++) {
+            LOGW("session_voice_send_audio failed, retrying...");
+            vTaskDelay(pdMS_TO_TICKS(20));
+            ret = session_voice_send_audio(ico, (uint32_t)(*ico_encoded_len));
+            if (ret == 0 || ret == LSC_INVALID_STATE) {
+                break;
+            }
+        }
+    }
+
+    *ico_encoded_len = 0;
+}
+
 static void pdk_audio_send_task(void *pvParameters)
 {
 #define AUDIO_SEND_DATA_MAX_SIZE    (2560)
@@ -390,6 +414,11 @@ static void pdk_audio_send_task(void *pvParameters)
             continue;
         }
 
+        if (ico_encoded_len > 0 &&
+            (ico_encoded_len + AUDIO_STREAM_ICO_FRAME_SIZE) > AUDIO_STREAM_ICO_BATCH_SIZE) {
+            pdk_audio_flush_ico_batch(ico, &ico_encoded_len);
+        }
+
         ico_frame_len = 0;
         int r = ico_codec_encode((short *)pcm, (void *)&ico[ico_encoded_len], &ico_frame_len);
         if (r != 0) {
@@ -408,19 +437,7 @@ static void pdk_audio_send_task(void *pvParameters)
 
             if (ico_encoded_len >= AUDIO_STREAM_ICO_BATCH_SIZE ||
                 bytes_available < (AUDIO_STREAM_PCM_FRAME_SIZE << 1)) {
-                ret = session_voice_send_audio(ico, (uint32_t)ico_encoded_len);
-                if ((ret != 0) && (ret != LSC_INVALID_STATE)) {
-                    /* 其他错误，重试最多2次 */
-                    for (int retry = 0; retry < 2; retry++) {
-                        LOGW("session_voice_send_audio failed, retrying...");
-                        vTaskDelay(pdMS_TO_TICKS(20));
-                        ret = session_voice_send_audio(ico, (uint32_t)ico_encoded_len);
-                        if (ret == 0 || ret == LSC_INVALID_STATE) {
-                            break;
-                        }
-                    }
-                }
-                ico_encoded_len = 0;
+                pdk_audio_flush_ico_batch(ico, &ico_encoded_len);
             }
         }
     }
