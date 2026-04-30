@@ -67,6 +67,24 @@ static const char *DEFAULT_OUT_OF_LIMIT_TEXT = "今日交互额度已用完";
 static const char *DEFAULT_OUT_OF_LIMIT_BOTTOM_TEXT = "微信扫码开通会员获取更多交互额度";
 
 #ifdef LISA_UI_PLATFORM_ARCS
+static int qrcode_set_request_url(HTTPParameters *http_param, const char *url)
+{
+    size_t url_len;
+
+    if (http_param == NULL || url == NULL) {
+        return -1;
+    }
+
+    url_len = strlen(url);
+    if (url_len >= HTTP_CLIENT_MAX_URL_LENGTH) {
+        LISA_UI_LOGE("QR code URL too long: %u", (unsigned int)url_len);
+        return -1;
+    }
+
+    memcpy(http_param->Uri, url, url_len + 1U);
+    return 0;
+}
+
 static void qrcode_download_thread(void *arg)
 {
     char *url = (char *)arg;
@@ -83,12 +101,8 @@ static void qrcode_download_thread(void *arg)
     }
     memset(http_param, 0, sizeof(HTTPParameters));
 
-    if (strncmp(url, "https", 5) == 0) {
-        strcpy(http_param->Uri, "http");
-        strcat(http_param->Uri, url + 5);
-        LISA_UI_LOGI("Convert HTTPS to HTTP: %s -> %s", url, http_param->Uri);
-    } else {
-        strcpy(http_param->Uri, url);
+    if (qrcode_set_request_url(http_param, url) != 0) {
+        goto cleanup;
     }
 
     http_param->HttpVerb = VerbGet;
@@ -284,12 +298,8 @@ static void quota_qrcode_download_thread(void *arg)
     }
     memset(http_param, 0, sizeof(HTTPParameters));
 
-    if (strncmp(url, "https", 5) == 0) {
-        strcpy(http_param->Uri, "http");
-        strcat(http_param->Uri, url + 5);
-        LISA_UI_LOGI("Convert HTTPS to HTTP: %s -> %s", url, http_param->Uri);
-    } else {
-        strcpy(http_param->Uri, url);
+    if (qrcode_set_request_url(http_param, url) != 0) {
+        goto cleanup;
     }
 
     http_param->HttpVerb = VerbGet;
