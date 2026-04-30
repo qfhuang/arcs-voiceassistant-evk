@@ -22,6 +22,14 @@
 #include "HTTPClientAuth.h"     // Crypto support (Digest, MD5)
 #include "HTTPClientString.h"   // String utilities
 
+#ifndef CONFIG_MODULE_HTTPCLIENT_RECV_TIMEOUT_MS
+#define CONFIG_MODULE_HTTPCLIENT_RECV_TIMEOUT_MS 1000
+#endif
+
+#define HTTP_CLIENT_RECV_TIMEOUT_MS   (CONFIG_MODULE_HTTPCLIENT_RECV_TIMEOUT_MS)
+#define HTTP_CLIENT_RECV_TIMEOUT_SEC  (HTTP_CLIENT_RECV_TIMEOUT_MS / 1000)
+#define HTTP_CLIENT_RECV_TIMEOUT_USEC ((HTTP_CLIENT_RECV_TIMEOUT_MS % 1000) * 1000)
+
 #ifndef _WIN32
 
 /**
@@ -2173,7 +2181,7 @@ UINT32 HTTPIntrnRecv (P_HTTP_SESSION pHTTPSession,
 {
         INT32           nSocketEvents;
         INT32           nRetCode = HTTP_CLIENT_SUCCESS;
-        HTTP_TIMEVAL    Timeval         = { 0, 1000000 };
+        HTTP_TIMEVAL    Timeval         = { HTTP_CLIENT_RECV_TIMEOUT_SEC, HTTP_CLIENT_RECV_TIMEOUT_USEC };
         HTTP_CONNECTION *pConnection     = NULL;
 
         do
