@@ -51,6 +51,7 @@
 #define EC801E_ECM_MONITOR_PRIO       (tskIDLE_PRIORITY + 2)
 #define EC801E_ECM_MONITOR_PERIOD_MS  500
 #define EC801E_ECM_DOWN_GRACE_MS      30000
+#define EC801E_ECM_IPV4_WAIT_TIMEOUT_MS 60000
 
 struct ec801e_qnetdevctl_status {
     int type;
@@ -690,20 +691,32 @@ static void ec801e_ecm_monitor_start(void)
 static bool ec801e_wait_for_ecm_ipv4(void)
 {
     bool announced = false;
+    TickType_t start = xTaskGetTickCount();
 
     while (1) {
         if (ec801e_ecm_netif_ready()) {
             struct netif *netif = &g_cdc_ecm_netif;
+            char ip_buf[IPADDR_STRLEN_MAX];
+            char gw_buf[IPADDR_STRLEN_MAX];
 
             ec801e_ecm_sync_lwip_status();
+            ipaddr_ntoa_r(&netif->ip_addr, ip_buf, sizeof(ip_buf));
+            ipaddr_ntoa_r(&netif->gw, gw_buf, sizeof(gw_buf));
             LISA_LOGI(LOG_TAG, "ECM IPv4 ready: ip=%s gw=%s",
-                      ipaddr_ntoa(&netif->ip_addr), ipaddr_ntoa(&netif->gw));
+                      ip_buf, gw_buf);
             return true;
         }
 
         if (!announced) {
             LISA_LOGI(LOG_TAG, "Waiting for ECM netif and DHCP lease");
             announced = true;
+        }
+
+        if ((uint32_t)((xTaskGetTickCount() - start) * portTICK_PERIOD_MS) >=
+            EC801E_ECM_IPV4_WAIT_TIMEOUT_MS) {
+            LISA_LOGE(LOG_TAG, "Timed out waiting for ECM IPv4 after %u ms",
+                      EC801E_ECM_IPV4_WAIT_TIMEOUT_MS);
+            return false;
         }
 
         vTaskDelay(pdMS_TO_TICKS(500));
@@ -732,12 +745,9 @@ bool lisa_modem_usb_at_init(void)
         return false;
     }
 
-    if (ec801e_wait_for_ecm_ipv4()) {
-        ec801e_ecm_monitor_start();
-        return true;
-    }
-
-    return false;
+    bool ready = ec801e_wait_for_ecm_ipv4();
+    ec801e_ecm_monitor_start();
+    return ready;
 }
 
 const char *lisa_modem_usb_speed_name_get(void)
