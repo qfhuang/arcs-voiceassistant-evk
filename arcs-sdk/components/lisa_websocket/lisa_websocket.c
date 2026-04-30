@@ -24,6 +24,7 @@
 #define WS_FRAGMENT_RECV_TIMEOUT_MS   (CONFIG_LISA_WEBSOCKET_FRAGMENT_RECV_TIMEOUT_MS)
 #define WS_PING_PONG                  (CONFIG_LISA_WEBSOCKET_PING_PONG_MSG)
 #define WS_THREAD_PRIO                (CONFIG_LISA_WEBSOCKET_THREAD_PRIO)
+#define WS_RECV_DRAIN_BUDGET          (8U)
 
 struct lisa_ws {
     url_info_t u_info;
@@ -41,6 +42,8 @@ struct lisa_ws {
     lisa_semaphore_t *connect_sem;
     uint32_t pong_max_time_ms;
     uint8_t ping_pong_lost_cnt;
+    uint32_t last_rx_activity_ms;
+    uint32_t last_ping_time_ms;
     lisa_thread_t *thread;
     noPollCtx *nopoll_ctx;
     noPollConn *nopoll_conn;
@@ -59,6 +62,16 @@ typedef struct {
 } lisa_ws_msg_t;
 
 static void lisa_websocket_thread(void *param);
+
+static void lisa_websocket_note_rx_activity(lisa_ws_t *ins)
+{
+    if (ins == NULL) {
+        return;
+    }
+
+    ins->last_rx_activity_ms = lisa_os_get_tick_ms();
+    ins->last_ping_time_ms = 0;
+}
 
 static void lisa_websocket_rx_msg_reset(lisa_ws_t *ins)
 {
@@ -149,6 +162,9 @@ static void _callback_ws_disconnect(lisa_ws_t *handle)
     if (handle) {
         lisa_websocket_rx_msg_reset(handle);
         handle->ws_conn = false;
+        handle->last_rx_activity_ms = 0;
+        handle->last_ping_time_ms = 0;
+        handle->ping_pong_lost_cnt = 0;
         lisa_ws_event_t ws_event;
         ws_event.what = LISA_WS_ON_DISCONNECTED;
         ws_event.user = handle->user;
@@ -160,6 +176,8 @@ static void _callback_ws_connected(lisa_ws_t *handle)
 {
     if (handle) {
         handle->ws_conn = true;
+        handle->ping_pong_lost_cnt = 0;
+        lisa_websocket_note_rx_activity(handle);
         lisa_ws_event_t ws_event;
         ws_event.what = LISA_WS_ON_CONNECTED;
         ws_event.user = handle->user;
@@ -319,6 +337,7 @@ static int lisa_websocket_msg_fragment_remain_recv(lisa_ws_t *ins, noPollConn *n
 
         if (nopoll_msg->op_code == NOPOLL_PONG_FRAME) {
             lisa_semaphore_give(ins->pong_sem);
+            lisa_websocket_note_rx_activity(ins);
             nopoll_msg_unref(nopoll_msg);
             continue;
         }
@@ -360,9 +379,12 @@ static int lisa_websocket_msg_recv_proc(lisa_ws_t *ins, noPollConn *nopoll_conn)
     /* websocket pong frame */
     if (nopoll_msg->op_code == NOPOLL_PONG_FRAME) {
         lisa_semaphore_give(ins->pong_sem);
+        lisa_websocket_note_rx_activity(ins);
         nopoll_msg_unref(nopoll_msg);
         return 0;
     }
+
+    lisa_websocket_note_rx_activity(ins);
 
     const unsigned char *msg = nopoll_msg_get_payload(nopoll_msg);
     int len = nopoll_msg_get_payload_size(nopoll_msg);
@@ -432,6 +454,18 @@ static int lisa_websocket_msg_recv_proc(lisa_ws_t *ins, noPollConn *nopoll_conn)
     }
 
     return 0;
+}
+
+static uint32_t lisa_websocket_msg_recv_drain(lisa_ws_t *ins, noPollConn *nopoll_conn)
+{
+    uint32_t recv_cnt = 0;
+    uint32_t budget = WS_RECV_DRAIN_BUDGET;
+
+    while (budget-- > 0U && lisa_websocket_msg_recv_proc(ins, nopoll_conn) == 0) {
+        recv_cnt++;
+    }
+
+    return recv_cnt;
 }
 
 static int lisa_websocket_msg_normal_send(noPollConn *nopoll_conn, lisa_ws_msg_t *msg)
@@ -603,11 +637,16 @@ err_exit:
 
 static int lisa_websocket_nopoll_send_recv_proc(lisa_ws_t *ins)
 {
-    uint32_t last_pong_time_ms = lisa_os_get_tick_ms();
+    if (ins->last_rx_activity_ms == 0U) {
+        ins->last_rx_activity_ms = lisa_os_get_tick_ms();
+    }
+    ins->last_ping_time_ms = 0U;
 
     while (1) {
         int err;
         int send_cost_time = 0;
+        uint32_t now_ms;
+
         if (lisa_websocket_need_to_exit(ins)) {
             LISA_NLOGE("received exit sem, exiting send recv process");
             break;
@@ -625,24 +664,29 @@ static int lisa_websocket_nopoll_send_recv_proc(lisa_ws_t *ins)
         if (lisa_websocket_need_to_exit(ins)) {
             break;
         }
-        lisa_websocket_msg_recv_proc(ins, ins->nopoll_conn);
+        (void)lisa_websocket_msg_recv_drain(ins, ins->nopoll_conn);
 
 #if CONFIG_NOPOLL_DELIVER_PONG_FRAME_ENABLED
+        now_ms = lisa_os_get_tick_ms();
+
         /* websocket ping pong check */
-        if ((lisa_os_get_tick_ms() - last_pong_time_ms) >= ins->pong_max_time_ms / 2) {
+        if ((now_ms - ins->last_rx_activity_ms) >= ins->pong_max_time_ms / 2U &&
+            (ins->last_ping_time_ms == 0U || (now_ms - ins->last_ping_time_ms) >= ins->pong_max_time_ms / 2U)) {
             nopoll_conn_send_ping(ins->nopoll_conn);
+            ins->last_ping_time_ms = now_ms;
         }
         err = lisa_semaphore_take(ins->pong_sem, 0);
         if (err == 0) {
-            last_pong_time_ms = lisa_os_get_tick_ms();
+            lisa_websocket_note_rx_activity(ins);
             ins->ping_pong_lost_cnt = 0;
         } else {
-            if ((lisa_os_get_tick_ms() - last_pong_time_ms) >= (ins->pong_max_time_ms + send_cost_time)) {
+            if ((now_ms - ins->last_rx_activity_ms) >= (ins->pong_max_time_ms + (uint32_t)send_cost_time)) {
                 LISA_NLOGE("recv websocket pong msg timeout, curr:%d, last:%d, "
                            "timeout:%d, send cost time:%d, lost cnt:%d",
-                           lisa_os_get_tick_ms(), last_pong_time_ms, ins->pong_max_time_ms, send_cost_time,
+                           now_ms, ins->last_rx_activity_ms, ins->pong_max_time_ms, send_cost_time,
                            ins->ping_pong_lost_cnt);
-                last_pong_time_ms = lisa_os_get_tick_ms();
+                ins->last_rx_activity_ms = now_ms;
+                ins->last_ping_time_ms = now_ms;
                 if (++ins->ping_pong_lost_cnt >= WS_PINGPONG_RETRY_CNT) {
                     ins->ping_pong_lost_cnt = 0;
                     break;
