@@ -4,4 +4,18 @@ menu "httpclient configuration"
         bool "httpclient support"
         default n
 
+if MODULE_HTTPCLIENT
+
+    config MODULE_HTTPCLIENT_RECV_TIMEOUT_MS
+        int "HTTP socket recv timeout in milliseconds"
+        default 1000
+        range 100 10000
+        help
+            Socket receive timeout used by the legacy HTTP client for each
+            recv() call. On high-jitter mobile links such as ECM/4G, increasing
+            this value can reduce spurious "recv timeout and retry" events while
+            streaming HTTP audio.
+
+endif
+
 endmenu

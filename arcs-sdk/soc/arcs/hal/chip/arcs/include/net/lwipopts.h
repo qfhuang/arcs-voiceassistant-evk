@@ -123,6 +123,13 @@ extern uint16_t net_ip_chksum(const void *dataptr, int len);
 #define MEMP_NUM_PBUF_NET             (TCP_SND_BUF / TCP_MSS)
 #define MEMP_NUM_PBUF                 (MEMP_NUM_PBUF_NET + 20) //20 for internal msg
 #define PBUF_POOL_SIZE                0
+#if defined(CONFIG_CHERRYUSB_HOST_CDC_ECM_NETIF) && CONFIG_CHERRYUSB_HOST_CDC_ECM_NETIF
+/*
+ * CherryUSB ECM host driver requires PBUF_POOL_BUFSIZE > 1600 for Ethernet RX.
+ * Keep this override local to ECM builds to avoid changing unrelated network modes.
+ */
+#define PBUF_POOL_BUFSIZE             1700
+#endif
 #define LWIP_WND_SCALE                1
 #define TCP_RCV_SCALE                 2
 #define TCP_SNDLOWAT                  LWIP_MIN(LWIP_MAX(((TCP_SND_BUF)/4),               \

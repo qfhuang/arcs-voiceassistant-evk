@@ -22,7 +22,7 @@ config APP_NET_TYPE_WIFI
       USB remains in Device mode (CDC ACM + MSC).
 
 config APP_NET_TYPE_4G
-    bool "4G Modem (EC801E USB AT)"
+    bool "4G Modem (EC801E USB ECM)"
     select LISA_MODEM
     select LISA_MODEM_DRIVER_EC801E
     select CHERRYUSB
@@ -31,7 +31,7 @@ config APP_NET_TYPE_4G
     select CHERRYUSB_HOST_CDC_ECM
     select CHERRYUSB_HOST_GSM
     help
-      Use EC801E 4G module via USB CDC virtual serial (AT commands).
+      Use EC801E 4G module via USB Host ECM data path plus USB AT control path.
       USB switches to Host mode; Device functions (ACM/MSC) are unavailable.
 
 endchoice
@@ -56,7 +56,7 @@ choice WIFI_LWIP_CORE_MODE
 endchoice
 
 config CHERRYUSB_HOST_CDC_ECM_NETIF
-    default n
+    default y
 
 config CHERRYUSB_DEVICE
     default n
