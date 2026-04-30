@@ -4,7 +4,7 @@
 #include "lisa_log.h"
 
 #include "mcp.h"
-#include "voice_msg.h"
+#include "pdk_msg.h"
 
 static cJSON *ls_playback_control_list(const char *name)
 {
@@ -41,15 +41,15 @@ static cJSON *ls_playback_control_call(const char *id, const char *name, cJSON *
     }
 
     if (strcmp(cJSON_GetStringValue(intent), "RESUME_PLAY") == 0) {
-        voice_msg_pub(VOICE_MSG_PLAY_CONTROL_PLAY, NULL, 0);
+        pdk_msg_pub(PDK_MSG_PLAY_CONTROL_PLAY, NULL, 0);
     } else if (strcmp(cJSON_GetStringValue(intent), "PAUSE") == 0) {
-        voice_msg_pub(VOICE_MSG_PLAY_CONTROL_PAUSE, NULL, 0);
+        pdk_msg_pub(PDK_MSG_PLAY_CONTROL_PAUSE, NULL, 0);
     } else if (strcmp(cJSON_GetStringValue(intent), "CHOOSE_PREVIOUS") == 0) {
-        voice_msg_pub(VOICE_MSG_PLAY_CONTROL_PREVIOUS, NULL, 0);
+        pdk_msg_pub(PDK_MSG_PLAY_CONTROL_PREVIOUS, NULL, 0);
     } else if (strcmp(cJSON_GetStringValue(intent), "CHOOSE_NEXT") == 0) {
-        voice_msg_pub(VOICE_MSG_PLAY_CONTROL_NEXT, NULL, 0);
+        pdk_msg_pub(PDK_MSG_PLAY_CONTROL_NEXT, NULL, 0);
     } else if (strcmp(cJSON_GetStringValue(intent), "REPLAY") == 0) {
-        voice_msg_pub(VOICE_MSG_PLAY_CONTROL_REPLAY, NULL, 0);
+        pdk_msg_pub(PDK_MSG_PLAY_CONTROL_REPLAY, NULL, 0);
     } else {
         LOGE("invalid intent: %s", cJSON_GetStringValue(intent));
         return NULL;

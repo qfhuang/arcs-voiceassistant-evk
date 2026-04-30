@@ -19,6 +19,9 @@
 
 #include "lisa_audio.h"
 #include "lisa_device.h"
+#include "mock_lisa_gpio.h"
+
+DEFINE_FFF_GLOBALS;
 
 #define AUDIO_DEVICE_NAME        "audio0"
 
@@ -151,6 +154,10 @@ void setUp(void)
     g_record_only_events = 0;
     g_echo_only_events = 0;
     memset(g_play_buffer, 0, sizeof(g_play_buffer));
+
+#if defined(CONFIG_LISA_AUDIO_PLAY_PA_ENABLE)
+    mock_lisa_gpio_reset();
+#endif
 }
 
 void tearDown(void)
@@ -165,6 +172,9 @@ void tearDown(void)
     g_record_only_events = 0;
     g_echo_only_events = 0;
     g_paired_events = 0;
+
+#if defined(CONFIG_LISA_AUDIO_PLAY_PA_ENABLE)
+#endif
 }
 
 void test_audio_get_device(void)
@@ -204,6 +214,28 @@ void test_audio_play_config_start_stop(void)
     TEST_ASSERT_EQUAL_INT(LISA_DEVICE_OK, lisa_audio_play_flush(g_audio_dev));
     TEST_ASSERT_EQUAL_INT(LISA_DEVICE_OK, lisa_audio_play_stop(g_audio_dev));
 }
+
+#if defined(CONFIG_LISA_AUDIO_PLAY_PA_ENABLE)
+void test_audio_play_pa_uses_lisa_gpio_api(void)
+{
+    TEST_ASSERT_NOT_NULL(g_audio_dev);
+
+    TEST_ASSERT_EQUAL_INT(LISA_DEVICE_OK, audio_configure_play());
+
+    TEST_ASSERT_GREATER_THAN_INT(0, mock_lisa_gpio_configure_fake.call_count);
+    TEST_ASSERT_GREATER_THAN_INT(0, mock_lisa_gpio_write_pin_fake.call_count);
+    TEST_ASSERT_EQUAL_UINT32(CONFIG_LISA_AUDIO_PLAY_PA_PIN, mock_lisa_gpio_configure_fake.arg1_val);
+    TEST_ASSERT_EQUAL_UINT32(LISA_GPIO_OUTPUT | LISA_GPIO_OUTPUT_INIT_LOW,
+                             mock_lisa_gpio_configure_fake.arg2_val);
+    TEST_ASSERT_EQUAL_UINT32(LISA_GPIO_LOW, mock_lisa_gpio_write_pin_fake.arg2_val);
+    TEST_ASSERT_NOT_NULL(mock_lisa_gpio_configure_fake.arg0_val);
+#if CONFIG_LISA_AUDIO_PLAY_PA_PAD == 0
+    TEST_ASSERT_EQUAL_STRING("gpioa", mock_lisa_gpio_configure_fake.arg0_val->name);
+#else
+    TEST_ASSERT_EQUAL_STRING("gpiob", mock_lisa_gpio_configure_fake.arg0_val->name);
+#endif
+}
+#endif
 
 void test_audio_record_reconfig(void)
 {
@@ -431,6 +463,38 @@ void test_audio_dispatch_paired(void)
 }
 
 /**
+ * @brief 回归测试：无论 echo 是否启用，record+play 同时运行时 record callback 必须触发
+ *
+ * 复现场景：原始代码在 ECHO_NONE 配置下，dispatch 线程访问不存在的 echo_queue
+ * 导致 crash 或永远 continue，record callback 永远无法触发。
+ */
+void test_audio_dispatch_record_callback_when_play_running(void)
+{
+    TEST_ASSERT_NOT_NULL(g_audio_dev);
+
+    TEST_ASSERT_EQUAL_INT(LISA_DEVICE_OK, lisa_audio_register_callback(g_audio_dev, audio_test_callback, NULL));
+
+    TEST_ASSERT_EQUAL_INT(LISA_DEVICE_OK, audio_configure_record());
+    TEST_ASSERT_EQUAL_INT(LISA_DEVICE_OK, audio_configure_play());
+    fill_play_buffer();
+
+    TEST_ASSERT_EQUAL_INT(LISA_DEVICE_OK, lisa_audio_record_start(g_audio_dev));
+    TEST_ASSERT_EQUAL_INT(LISA_DEVICE_OK, lisa_audio_play_start(g_audio_dev));
+    TEST_ASSERT_GREATER_OR_EQUAL_INT(0, lisa_audio_play_write(g_audio_dev, g_play_buffer, PLAY_TEST_SAMPLES));
+
+    vTaskDelay(pdMS_TO_TICKS(200));
+
+    TEST_ASSERT_EQUAL_INT(LISA_DEVICE_OK, lisa_audio_record_stop(g_audio_dev));
+    TEST_ASSERT_EQUAL_INT(LISA_DEVICE_OK, lisa_audio_play_stop(g_audio_dev));
+
+    /* record callback 必须被触发，不能因为 echo_queue 不存在或无数据而被阻塞 */
+    TEST_ASSERT_GREATER_THAN_UINT32_MESSAGE(0, g_record_events,
+        "record callback not triggered when play is running");
+
+    lisa_audio_unregister_callback(g_audio_dev, audio_test_callback);
+}
+
+/**
  * @brief 测试先启动录音，后启动播放的场景
  * 
  * 验证：启动播放前应该是单独分发，启动后应该是配对分发
@@ -480,6 +544,9 @@ int main(void)
     RUN_TEST(test_audio_register_callback, __LINE__);
     RUN_TEST(test_audio_record_config_start_stop, __LINE__);
     RUN_TEST(test_audio_record_reconfig, __LINE__);
+#if defined(CONFIG_LISA_AUDIO_PLAY_PA_ENABLE)
+    RUN_TEST(test_audio_play_pa_uses_lisa_gpio_api, __LINE__);
+#endif
     RUN_TEST(test_audio_play_config_start_stop, __LINE__);
     RUN_TEST(test_audio_play_reconfig, __LINE__);
     RUN_TEST(test_audio_phase_compensation, __LINE__);
@@ -491,9 +558,13 @@ int main(void)
 
     /* 智能分发功能测试 */
     RUN_TEST(test_audio_dispatch_record_only, __LINE__);
+#if defined(CONFIG_LISA_AUDIO_PLAY_ECHO_ENABLE) || defined(CONFIG_LISA_AUDIO_PLAY_SOFT_ECHO)
     RUN_TEST(test_audio_dispatch_play_only, __LINE__);
     RUN_TEST(test_audio_dispatch_paired, __LINE__);
     RUN_TEST(test_audio_dispatch_sequential_start, __LINE__);
+#endif
+    /* 回归测试：无论 echo 是否启用，play 运行时 record callback 必须触发 */
+    RUN_TEST(test_audio_dispatch_record_callback_when_play_running, __LINE__);
     
     RUN_TEST(test_audio_unregister_callback, __LINE__);
 

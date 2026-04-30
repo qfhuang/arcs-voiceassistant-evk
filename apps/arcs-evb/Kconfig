@@ -1,14 +1,13 @@
 # Board variant configuration (must be loaded BEFORE SDK to set defaults)
-orsource "boards/Kconfig"
 
 osource "$ARCS_BASE/Kconfig"
 
 menu "Voice Application"
 
-rsource "tone/Kconfig"
-
 rsource "../../modules/Kconfig"
 rsource "../../src/Kconfig"
 orsource "../../apps-ui/Kconfig"
+rsource "Kconfig.net"
+rsource "ui/Kconfig"
 
 endmenu

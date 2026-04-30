@@ -1,4 +1,4 @@
-listenai_library_named(power_mgr)
+listenai_psram_library_named(power_mgr)
 
 listenai_library_sources(
     power_manager.c

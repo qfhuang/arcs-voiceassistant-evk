@@ -7,7 +7,7 @@
 #include "lisa_mutex.h"
 
 #include "cc/slist.h"
-#include "voice_msg.h"
+#include "pdk_msg.h"
 #include "mcp.h"
 
 struct async_call_item {
@@ -261,7 +261,7 @@ int mcp_tool_call_result_response(const char *id, cJSON *result)
     const char *response_str = cJSON_PrintUnformatted(response);
 
     if (response_str) {
-        voice_msg_pub(VOICE_MSG_CLOUD_MCP_CALL_RESP, (void *)response_str, strlen(response_str) + 1);
+        pdk_msg_pub(PDK_MSG_CLOUD_MCP_CALL_RESP, (void *)response_str, strlen(response_str) + 1);
         cJSON_free((void *)response_str);
     }
 

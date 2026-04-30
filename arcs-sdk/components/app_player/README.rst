@@ -349,4 +349,4 @@ Kconfig 配置
 
 完整示例代码请参考：
 
-- ``samples/modules/app_player/`` —— 演示用例。
+- ``samples/media/app_player/`` —— 演示用例。

@@ -3,7 +3,7 @@
 #include <stdio.h>
 
 #include "lisa_log.h"
-#include "voice_msg.h"
+#include "pdk_msg.h"
 #include "sysheap.h"
 
 #include "mcp.h"
@@ -103,7 +103,7 @@ static cJSON *set_emotion_call(const char *id, const char *name, cJSON *args)
     cJSON_AddItemToObject(result, "content", content_array);
     cJSON_AddBoolToObject(result, "isError", false);
 
-    voice_msg_pub(VOICE_MSG_CLOUD_MCP_EMOJI, emotion->valuestring, strlen(emotion->valuestring) + 1);
+    pdk_msg_pub(PDK_MSG_CLOUD_MCP_EMOJI, emotion->valuestring, strlen(emotion->valuestring) + 1);
 
     return result;
 }

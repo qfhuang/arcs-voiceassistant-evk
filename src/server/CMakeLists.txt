@@ -1,1 +1,4 @@
+listenai_add_subdirectory_ifdef(CONFIG_ACOMP_WAKEUP wakeup)
+listenai_add_subdirectory_ifdef(CONFIG_ACOMP_FD fd)
+listenai_add_subdirectory_ifdef(CONFIG_SCAN_SERVER scan_server)
 listenai_add_subdirectory_ifdef(CONFIG_SERVER_VOICE_LSCHAT lschat_server)

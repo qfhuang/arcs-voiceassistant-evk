@@ -1,0 +1,37 @@
+version: "1.0"
+app: scanpen_test
+
+storages:
+  flash:
+    size: 0x1000000
+    erase_size: 0x1000
+    burn_path: /RAW/NAND
+
+partitions:
+  - name: boot
+    type: bootloader
+    subtype: boot
+    storage: flash
+    offset: 0x000000
+    size: 0x040000
+    attrs: [ro]
+    file: boot.bin
+    filesize: 0x020000
+
+  - name: cp_a
+    type: firmware
+    subtype: cp
+    storage: flash
+    offset: 0x800000
+    size: 0x400000
+    attrs: [ota, slot_a]
+    file: cp.bin
+    filesize: 0x2F0000
+
+  - name: cp_b
+    type: firmware
+    subtype: cp
+    storage: flash
+    offset: 0xC00000
+    size: 0x400000
+    attrs: [ota, slot_b]

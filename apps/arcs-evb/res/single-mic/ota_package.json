@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "partitions": "partitions.yaml",
+  "default": [
+    "ap",
+    "romfs",
+    "cp"
+  ],
+  "images": [
+    {
+      "name": "ap",
+      "partition": "ap",
+      "path": "ap.bin"
+    },
+    {
+      "name": "romfs",
+      "partition": "romfs",
+      "path": "romfs.bin"
+    },
+    {
+      "name": "cp",
+      "partition": "cp",
+      "path": "cp.bin"
+    }
+  ]
+}

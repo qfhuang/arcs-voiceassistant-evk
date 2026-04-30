@@ -1,0 +1,36 @@
+{
+  "copy_operations": [
+    {
+      "source": "apps/arcs-evb/res/single-mic/download.bat",
+      "destination": "download.bat"
+    },
+    {
+      "source": "apps/arcs-evb/res/single-mic/boot.bin",
+      "destination": "bins/boot.bin"
+    },
+    {
+      "source": "apps/arcs-evb/res/single-mic/ap.bin",
+      "destination": "bins/ap.bin"
+    },
+    {
+      "source": "apps/arcs-evb/res/single-mic/cp.bin",
+      "destination": "bins/cp.bin"
+    },
+    {
+      "source": "apps/arcs-evb/res/single-mic/romfs.bin",
+      "destination": "bins/romfs.bin"
+    },
+    {
+      "source": "apps/arcs-evb/res/single-mic/res-info.md",
+      "destination": "res-info.md"
+    },
+    {
+      "source": "tools/romfs.py",
+      "destination": "romfs.py"
+    },
+    {
+      "source": "tools/cskburn/*",
+      "destination": "."
+    }
+  ]
+}

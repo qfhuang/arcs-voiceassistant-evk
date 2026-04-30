@@ -11,10 +11,21 @@ choice APPLICATION_CATEORY
     config CATEGORY_EVB
         bool "evb board"
 
+    config CATEGORY_EBIKE
+        bool "E-Bike (sunra)"
+
+    config CATEGORY_SCANPEN
+        bool "Scanpen"
+
+    config CATEGORY_SMART_DOOR_LOCK
+        bool "Smart Door Lock"
+
 endchoice
 
 orsource "comm/Kconfig"
 orsource "evb/Kconfig"
 orsource "yuba/Kconfig"
+orsource "ebike/Kconfig"
+orsource "scanpen/Kconfig"
 
 endmenu

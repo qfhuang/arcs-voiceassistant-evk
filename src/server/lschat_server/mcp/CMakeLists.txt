@@ -1,4 +1,4 @@
-listenai_library_named(mcp)
+listenai_psram_library_named(mcp)
 
 listenai_library_sources(
     mcp.c

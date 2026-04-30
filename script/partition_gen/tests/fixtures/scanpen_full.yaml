@@ -1,0 +1,127 @@
+version: "1.0"
+app: scanpen
+description: "扫描笔分区表"
+
+storages:
+  flash:
+    size: 0x1000000
+    erase_size: 0x1000
+    burn_path: /RAW/NAND
+  emmc:
+    size: 0x200000000
+    erase_size: 0x80000
+    burn_path: /RAW/SDRAW
+
+partitions:
+  # ---- Flash ----
+  - name: boot
+    type: bootloader
+    subtype: boot
+    storage: flash
+    offset: 0x000000
+    size: 0x040000
+    attrs: [ro]
+    file: boot.bin
+    filesize: 0x038000
+
+  - name: ota_data_0
+    type: metadata
+    subtype: ota_data
+    storage: flash
+    offset: 0x040000
+    size: 0x001000
+
+  - name: ota_data_1
+    type: metadata
+    subtype: ota_data
+    storage: flash
+    offset: 0x041000
+    size: 0x001000
+
+  - name: kv
+    type: data
+    subtype: settings
+    storage: flash
+    offset: 0x050000
+    size: 0x010000
+    format: nvs
+
+  - name: calib
+    type: factory
+    subtype: calib
+    storage: flash
+    offset: 0x060000
+    size: 0x001000
+    attrs: [ro]
+    description: "扫描笔光学/颜色校准"
+
+  - name: ap_a
+    type: firmware
+    subtype: ap
+    storage: flash
+    offset: 0x100000
+    size: 0x200000
+    attrs: [ota, slot_a]
+    file: ap.bin
+    filesize: 0x1F0000
+    checksum: sha256
+
+  - name: ap_b
+    type: firmware
+    subtype: ap
+    storage: flash
+    offset: 0x300000
+    size: 0x200000
+    attrs: [ota, slot_b]
+    checksum: sha256
+
+  - name: cp_a
+    type: firmware
+    subtype: cp
+    storage: flash
+    offset: 0x800000
+    size: 0x400000
+    attrs: [ota, slot_a]
+    file: cp.bin
+    filesize: 0x320000
+    checksum: sha256
+    encrypted: true
+
+  - name: cp_b
+    type: firmware
+    subtype: cp
+    storage: flash
+    offset: 0xC00000
+    size: 0x400000
+    attrs: [ota, slot_b]
+    checksum: sha256
+    encrypted: true
+
+  # ---- eMMC ----
+  - name: algo
+    type: resource
+    subtype: algo
+    storage: emmc
+    offset: 0x00000000
+    size: 0x10000000
+    attrs: [ro]
+    file: algo/algo_emmc.bin
+    filesize: 0x0F000000
+    checksum: sha256
+
+  - name: log_ring
+    type: data
+    subtype: diagnostic
+    storage: emmc
+    offset: 0x1F000000
+    size: 0x01000000
+    format: littlefs
+    attrs: [rw]
+
+  - name: user_fs
+    type: data
+    subtype: userdata
+    storage: emmc
+    offset: 0x20000000
+    size: 0x180000000
+    format: fat32

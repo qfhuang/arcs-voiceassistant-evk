@@ -8,7 +8,7 @@ export APP_PATH=arcs/wifi_ble_coex
 
 SHRINK ?= 0
 
-BT_MODE = ble_single_mode
+BT_MODE = ble
 include default.config
 include $(TOPDIR)/src/${CHIP}/general.mk
 

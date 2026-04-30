@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#define MAX_URL_LEN (64)
+#define MAX_URL_LEN (32)
 
 #define TONE_MAGIC_NONE         (0x0)
 #define TONE_MAGIC_DEF          (0x30100000)

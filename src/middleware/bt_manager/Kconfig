@@ -1,0 +1,12 @@
+menu "BT Manager"
+
+config MIDDLEWARE_BT_MANAGER
+    bool "Enable BT Classic Manager"
+    default n
+    depends on LISA_BLUETOOTH_CLASSIC
+    help
+      Enable BT Classic connection manager.
+      Provides scan, connect, disconnect, A2DP playback,
+      AVRCP event handling and KV-based auto-reconnect.
+
+endmenu

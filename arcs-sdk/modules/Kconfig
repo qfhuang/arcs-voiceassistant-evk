@@ -1,3 +1,6 @@
+# Copyright (c) 2025, LISTENAI
+# SPDX-License-Identifier: Apache-2.0
+
 # ARCS SDK Third-party Modules Configuration
 
 menu "Third-party Modules"
@@ -33,7 +36,6 @@ rsource "EasyFlash/Kconfig"
 rsource "csk_sqlite3/Kconfig"
 
 # Network and Communication
-rsource "4g_module/Kconfig"
 rsource "libcurl/Kconfig"
 rsource "httpclient/Kconfig"
 rsource "http_ssl/Kconfig"
@@ -64,6 +66,7 @@ rsource "mempool/Kconfig"
 
 # USB Support
 rsource "tinyusb/Kconfig"
+rsource "chryusb/Kconfig"
 
 # WiFi and Network Management
 rsource "wifi_manager/Kconfig"
@@ -86,5 +89,5 @@ rsource "ltlsf/Kconfig"
 rsource "quirc/Kconfig"
 
 rsource "micro-rtsp-c/Kconfig"
-endmenu
 
+endmenu
