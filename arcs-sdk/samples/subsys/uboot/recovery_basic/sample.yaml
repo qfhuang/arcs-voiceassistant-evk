@@ -1,0 +1,44 @@
+tests:
+  samples.subsys.uboot.recovery_basic.boot_a:
+    build_extra_args: "-c prj_boot_a.conf"
+    programmer: arcs
+    runner: uart
+    images:
+      - file: "boot.bin"
+        address: "0x0"
+    log_analyzer:
+      type: "regex"
+      pattern: "boot adb: start reason="
+
+  samples.subsys.uboot.recovery_basic.boot_b:
+    build_extra_args: "-c prj_boot_b.conf"
+    programmer: arcs
+    runner: uart
+    images:
+      - file: "boot.bin"
+        address: "0x0"
+    log_analyzer:
+      type: "regex"
+      pattern: "boot adb: start reason="
+
+  samples.subsys.uboot.recovery_basic.tinyusb:
+    build_extra_args: "-c prj_tinyusb.conf"
+    programmer: arcs
+    runner: uart
+    images:
+      - file: "boot.bin"
+        address: "0x0"
+    log_analyzer:
+      type: "regex"
+      pattern: "boot adb: start reason="
+
+  samples.subsys.uboot.recovery_basic.auto_core:
+    build_extra_args: "-c prj_auto_core.conf"
+    programmer: arcs
+    runner: uart
+    images:
+      - file: "boot.bin"
+        address: "0x0"
+    log_analyzer:
+      type: "regex"
+      pattern: "boot adb: start reason="

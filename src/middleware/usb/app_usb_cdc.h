@@ -14,11 +14,28 @@
 extern "C" {
 #endif
 
+typedef int (*app_usb_cdc_raw_cmd_handler_t)(const uint8_t *data, uint32_t len);
+
 /**
  * @brief Initialize USB CDC audio streaming with protocol support
  * @return 0 on success, negative on error
  */
 int app_usb_cdc_init(void);
+
+/**
+ * @brief Register a raw command handler for simple byte-oriented protocols.
+ * @param handler Callback invoked from the CDC RX task
+ * @return 0 on success
+ */
+int app_usb_cdc_register_raw_cmd_handler(app_usb_cdc_raw_cmd_handler_t handler);
+
+/**
+ * @brief Send raw bytes through the CDC interface.
+ * @param data Buffer to send
+ * @param len Buffer length
+ * @return 0 on success, negative on error
+ */
+int app_usb_cdc_send_raw(const uint8_t *data, uint32_t len);
 
 /**
  * @brief Write audio data to CDC interface using protocol

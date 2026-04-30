@@ -24,6 +24,7 @@
 
 #include "FreeRTOS.h"
 #include "task.h"
+#include "semphr.h"
 
 #define DEVICE_LOCK(priv)                                                                                              \
     do {                                                                                                               \
@@ -45,6 +46,7 @@ typedef struct {
     lisa_mutex_t *mutex;                 /* 互斥锁 */
     lisa_i2c_config_t config;            /* 当前配置 */
     volatile uint32_t event_flags;        /* 事件标志（用于同步） */
+    SemaphoreHandle_t xfer_sem;          /* 传输完成信号量（独立于调用者的 task notification） */
 } lisa_i2c_priv_t;
 
 /* ===== I2C 设备静态实例 ===== */
@@ -63,6 +65,11 @@ static void i2c0_event_callback(uint32_t event, void *workspace)
     lisa_i2c_priv_t *priv = (lisa_i2c_priv_t *)workspace;
     if (priv) {
         priv->event_flags |= event;
+        if (priv->xfer_sem) {
+            BaseType_t xHigherPriorityTaskWoken = pdFALSE;
+            xSemaphoreGiveFromISR(priv->xfer_sem, &xHigherPriorityTaskWoken);
+            portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
+        }
     }
 }
 #endif
@@ -73,6 +80,11 @@ static void i2c1_event_callback(uint32_t event, void *workspace)
     lisa_i2c_priv_t *priv = (lisa_i2c_priv_t *)workspace;
     if (priv) {
         priv->event_flags |= event;
+        if (priv->xfer_sem) {
+            BaseType_t xHigherPriorityTaskWoken = pdFALSE;
+            xSemaphoreGiveFromISR(priv->xfer_sem, &xHigherPriorityTaskWoken);
+            portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
+        }
     }
 }
 #endif
@@ -110,56 +122,64 @@ static uint32_t speed_to_hal_speed(uint32_t speed)
 }
 
 /**
+ * @brief 检查传输事件并返回结果
+ * @return LISA_DEVICE_OK / ERR_NACK / ERR_IO 表示传输已结束, -1 表示尚未完成
+ */
+static inline int check_transfer_events(lisa_i2c_priv_t *priv, bool is_probe)
+{
+    uint32_t events = priv->event_flags;
+
+    if (events & CSK_I2C_EVENT_TRANSFER_DONE) {
+        if (is_probe) {
+            priv->event_flags = 0;
+            return (events & CSK_I2C_EVENT_ADDRESS_ACK) ?
+                   LISA_DEVICE_OK : LISA_DEVICE_ERR_NACK;
+        }
+        priv->event_flags = 0;
+        return LISA_DEVICE_OK;
+    }
+
+    if (events & (CSK_I2C_EVENT_ADDRESS_NACK | CSK_I2C_EVENT_ARBITRATION_LOST | CSK_I2C_EVENT_BUS_ERROR)) {
+        priv->event_flags = 0;
+        if (events & CSK_I2C_EVENT_ADDRESS_NACK) {
+            return LISA_DEVICE_ERR_NACK;
+        }
+        return LISA_DEVICE_ERR_IO;
+    }
+
+    return -1; /* 尚未完成 */
+}
+
+/**
  * @brief 等待传输完成或错误
- * @param priv I2C设备私有数据指针
- * @param timeout_ms 超时时间（毫秒）
- * @param is_probe 是否为设备探测（0字节传输）
- * @return LISA_DEVICE_OK 传输成功, LISA_DEVICE_ERR_NACK 地址无应答, LISA_DEVICE_ERR_IO I/O错误, LISA_DEVICE_ERR_TIMEOUT 超时
+ *
+ * 基于 FreeRTOS 任务通知：ISR 回调中 vTaskNotifyGiveFromISR 唤醒本任务，
+ * 零延迟、零 CPU 空转。
  */
 static int wait_for_transfer(lisa_i2c_priv_t *priv, uint32_t timeout_ms, bool is_probe)
 {
-    uint32_t start_time = lisa_os_get_tick_ms();
-    uint32_t end_time = start_time + timeout_ms;
+    int ret;
 
-    while (lisa_os_get_tick_ms() < end_time) {
-        uint32_t events = priv->event_flags;
+    /* 快速路径：事件可能在 I2C_MasterTransmit 返回前已由 ISR 置位 */
+    ret = check_transfer_events(priv, is_probe);
+    if (ret != -1) {
+        return ret;
+    }
 
-        /* 检查传输完成
-         * 对于设备探测（0字节传输），必须严格检查 NACK
-         * 对于正常数据传输，与原始实现保持一致
-         */
-        if (events & CSK_I2C_EVENT_TRANSFER_DONE) {
-            /* 对于设备探测（0字节传输），严格检查地址应答 */
-            if (is_probe) {
-                /* 检查是否有地址应答 */
-                if (events & CSK_I2C_EVENT_ADDRESS_ACK) {
-                    priv->event_flags = 0;
-                    return LISA_DEVICE_OK;  /* 设备存在 */
-                } else {
-                    priv->event_flags = 0;
-                    return LISA_DEVICE_ERR_NACK;  /* 设备不存在 */
-                }
-            }
-            
-            /* 对于正常传输，传输完成即认为成功（保持与修复前一致，以免影响 camera） */
-            priv->event_flags = 0;
-            return LISA_DEVICE_OK;
-        }
+    /* 阻塞等待 ISR 通过信号量通知，带超时
+     * 使用独立信号量而非 task notification，避免与调用方任务的其他
+     * notification 来源（如 GPIO 中断）冲突导致假唤醒。
+     */
+    TickType_t ticks = pdMS_TO_TICKS(timeout_ms);
+    if (ticks == 0) {
+        ticks = 1;
+    }
+    xSemaphoreTake(priv->xfer_sem, ticks);
 
-        /* 检查错误事件（仅在传输未完成时） */
-        if (events & (CSK_I2C_EVENT_ADDRESS_NACK | CSK_I2C_EVENT_ARBITRATION_LOST | CSK_I2C_EVENT_BUS_ERROR)) {
-            priv->event_flags = 0; /* 清除所有事件 */
-            if (events & CSK_I2C_EVENT_ADDRESS_NACK) {
-                return LISA_DEVICE_ERR_NACK;
-            }
-            if (events & CSK_I2C_EVENT_BUS_ERROR) {
-                return LISA_DEVICE_ERR_IO;
-            }
-            return LISA_DEVICE_ERR_IO;
-        }
-
-        /* 短暂延时，避免 CPU 占用过高 */
-        vTaskDelay(pdMS_TO_TICKS(1));
+    /* 检查最终事件 */
+    ret = check_transfer_events(priv, is_probe);
+    if (ret != -1) {
+        return ret;
     }
 
     /* 超时 */
@@ -293,8 +313,14 @@ static int arcs_i2c_transfer(lisa_device_t *dev, lisa_i2c_msg_t *msgs, uint32_t 
         /* 判断是否为读操作（通过 LISA_I2C_FLAG_READ 标志） */
         bool is_write = !(msg->flags & LISA_I2C_FLAG_READ);
 
-        /* 清除事件标志 */
+        /* 清除事件标志，并排空上一条消息可能残留的信号量
+         * 场景：上一条消息的 ISR 在快速路径检查前已完成，
+         * wait_for_transfer 通过快速路径返回但未 take 信号量，
+         * 导致信号量处于 "given" 状态。若不排空，下一条消息的
+         * xSemaphoreTake 会立即返回，造成假超时。
+         */
         priv->event_flags = 0;
+        xSemaphoreTake(priv->xfer_sem, 0);
 
         /* 判断是否发送 STOP 条件 */
         bool xfer_pending = (msg->flags & LISA_I2C_FLAG_NO_STOP) ? true : false;
@@ -467,6 +493,13 @@ static int arcs_i2c0_init(void)
         return LISA_DEVICE_ERR_INIT_FAIL;
     }
 
+    /* 创建传输完成信号量 */
+    i2c0_priv.xfer_sem = xSemaphoreCreateBinary();
+    if (!i2c0_priv.xfer_sem) {
+        LISA_LOGE(LOG_TAG, "Failed to create I2C0 transfer semaphore");
+        return LISA_DEVICE_ERR_INIT_FAIL;
+    }
+
     /* 初始化 HAL I2C */
     if (I2C_Initialize(i2c0_priv.hal_handler, i2c0_event_callback, &i2c0_priv) != 0) {
         LISA_LOGE(LOG_TAG, "Failed to initialize I2C0");
@@ -528,6 +561,13 @@ static int arcs_i2c1_init(void)
         return LISA_DEVICE_ERR_INIT_FAIL;
     }
 
+    /* 创建传输完成信号量 */
+    i2c1_priv.xfer_sem = xSemaphoreCreateBinary();
+    if (!i2c1_priv.xfer_sem) {
+        LISA_LOGE(LOG_TAG, "Failed to create I2C1 transfer semaphore");
+        return LISA_DEVICE_ERR_INIT_FAIL;
+    }
+
     /* 初始化 HAL I2C */
     if (I2C_Initialize(i2c1_priv.hal_handler, i2c1_event_callback, &i2c1_priv) != 0) {
         LISA_LOGE(LOG_TAG, "Failed to initialize I2C1");
@@ -577,6 +617,7 @@ LISA_DEVICE_REGISTER(i2c0,                        /* 设备名称 */
                      &i2c0_priv,                  /* 私有数据指针 */
                      NULL,                        /* 用户数据 */
                      arcs_i2c0_init,              /* 初始化函数 */
+                     LISA_DEVICE_LEVEL_NORMAL,    /* 级别 */
                      LISA_DEVICE_PRIORITY_NORMAL); /* 优先级 */
 #endif
 
@@ -586,5 +627,6 @@ LISA_DEVICE_REGISTER(i2c1,                        /* 设备名称 */
                      &i2c1_priv,                  /* 私有数据指针 */
                      NULL,                        /* 用户数据 */
                      arcs_i2c1_init,              /* 初始化函数 */
+                     LISA_DEVICE_LEVEL_NORMAL,    /* 级别 */
                      LISA_DEVICE_PRIORITY_NORMAL); /* 优先级 */
 #endif

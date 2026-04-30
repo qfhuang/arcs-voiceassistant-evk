@@ -1,4 +1,4 @@
-listenai_library_named(app-misc)
+listenai_psram_library_named(app-misc)
 listenai_library_sources(
     img_helper.c
 )

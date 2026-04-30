@@ -3,7 +3,7 @@
 #include <stdio.h>
 
 #include "lisa_log.h"
-#include "voice_msg.h"
+#include "pdk_msg.h"
 #include "sysheap.h"
 
 #include "mcp.h"
@@ -82,7 +82,7 @@ static cJSON *show_qrcode_call(const char *id, const char *name, cJSON *args)
 
     char *payload_str = cJSON_PrintUnformatted(payload);
     if (payload_str) {
-        voice_msg_pub(VOICE_MSG_CLOUD_SHOW_QRCODE, payload_str, strlen(payload_str) + 1);
+        pdk_msg_pub(PDK_MSG_CLOUD_SHOW_QRCODE, payload_str, strlen(payload_str) + 1);
         cJSON_free(payload_str);
     }
     cJSON_Delete(payload);

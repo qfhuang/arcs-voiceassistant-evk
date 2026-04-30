@@ -1,4 +1,4 @@
-listenai_library_named(app_dis)
+listenai_psram_library_named(app_dis)
 
 listenai_library_sources(
     app_display.c

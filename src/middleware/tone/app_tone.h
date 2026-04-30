@@ -5,6 +5,19 @@
 #include <stdbool.h>
 
 #define MAX_URL_LEN (32)
+#define APP_TONE_MAX_COUNT         (1024U)
+#define APP_TONE_DEFAULT_ADDR      (0x30100000U)
+#define APP_TONE_DEFAULT_IMAGE_SIZE (0x00100000U)
+
+#ifdef CONFIG_TONE_ACTIVE_ADDR
+#undef APP_TONE_DEFAULT_ADDR
+#define APP_TONE_DEFAULT_ADDR      (CONFIG_TONE_ACTIVE_ADDR)
+#endif
+
+#ifdef CONFIG_TONE_ACTIVE_SIZE
+#undef APP_TONE_DEFAULT_IMAGE_SIZE
+#define APP_TONE_DEFAULT_IMAGE_SIZE (CONFIG_TONE_ACTIVE_SIZE)
+#endif
 
 #define TONE_MAGIC_NONE         (0x0)
 #define TONE_MAGIC_DEF          (0x30100000)
@@ -36,6 +49,25 @@ int app_tone_default_init();
  * @return  -1: 加载失败
  */
 int app_tone_init(uint32_t flash_offser);
+
+/**
+ * @brief  音频初始化（显式传入镜像大小）
+ * @param  flash_addr   Flash起始地址
+ * @param  image_size   镜像总大小
+ * @return 0: 加载成功
+ * @return -1: 加载失败
+ */
+int app_tone_init_ex(uint32_t flash_addr, uint32_t image_size);
+
+/**
+ * @brief  校验 tone.bin 镜像布局
+ * @param  flash_addr   Flash起始地址
+ * @param  image_size   镜像总大小
+ * @param  out_count    输出 tone 数量，可为 NULL
+ * @return 0: 校验成功
+ * @return -1: 校验失败
+ */
+int app_tone_validate_image(uint32_t flash_addr, uint32_t image_size, uint16_t *out_count);
 
 /**
  * @brief 	根据离线音频 ID 获取离线音频 URL

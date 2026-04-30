@@ -14,7 +14,7 @@
 #define RECOGNIZE_CMD_WORD_MAX_LENGTH 64
 
 typedef struct {
-    voice_msg_cloud_recognized_command_t cmd_data;
+    pdk_msg_cloud_recognized_command_t cmd_data;
     bool is_active;
     sys_dnode_t node;
 
@@ -56,7 +56,7 @@ static void cmd_router_timer_callback(void *param)
 
 }
 
-void rcmd_router_offline_cmd_proc(voice_msg_cloud_recognized_command_t *data, bool is_cloud_connected)
+void rcmd_router_offline_cmd_proc(pdk_msg_cloud_recognized_command_t *data, bool is_cloud_connected)
 {
     struct app_datas *app_datas = get_app_datas();
 
@@ -80,7 +80,7 @@ void rcmd_router_offline_cmd_proc(voice_msg_cloud_recognized_command_t *data, bo
             return;
         }
         memset(cache_item, 0, sizeof(cache_cmd_list_item_t));
-        memcpy(&cache_item->cmd_data, data, sizeof(voice_msg_cloud_recognized_command_t));
+        memcpy(&cache_item->cmd_data, data, sizeof(pdk_msg_cloud_recognized_command_t));
         cache_item->is_active = true;
         sys_dlist_append(&s_cmd_router->cache_cmd_list, &cache_item->node);
         /*启动定时器，等待在线命令到来*/
@@ -89,7 +89,7 @@ void rcmd_router_offline_cmd_proc(voice_msg_cloud_recognized_command_t *data, bo
 }
 
 
-void rcmd_router_online_cmd_proc(voice_msg_cloud_recognized_command_t *data)
+void rcmd_router_online_cmd_proc(pdk_msg_cloud_recognized_command_t *data)
 {
     struct app_datas *app_datas = get_app_datas();
     sys_dnode_t *node;

@@ -1,4 +1,4 @@
-listenai_library_named(audio)
+listenai_psram_library_named(audio)
 
 listenai_library_sources(
     app_player.c

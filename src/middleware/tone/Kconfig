@@ -8,4 +8,41 @@ config MIDDLEWARE_TONE
       This module provides tone playback functionality for
       system notifications and user feedback.
 
+config TONE_ACTIVE_ADDR
+    hex "Active tone partition address"
+    default 0x30100000
+
+config TONE_ACTIVE_SIZE
+    hex "Active tone partition size"
+    default 0x00100000
+
+config TONE_RUNTIME_UPDATE
+    bool "Enable runtime tone.bin update"
+    depends on MIDDLEWARE_TONE
+    default n
+    help
+      Enable runtime tone.bin update and metadata management.
+      Keep this disabled until the product flash layout provides
+      dedicated raw tone_active/tone_temp partitions.
+
+config TONE_TEMP_ADDR
+    hex "Temporary tone partition address"
+    depends on TONE_RUNTIME_UPDATE
+    default 0x30200000
+
+config TONE_TEMP_SIZE
+    hex "Temporary tone partition size"
+    depends on TONE_RUNTIME_UPDATE
+    default 0x00100000
+
+config TONE_UPDATE_META_KV_KEY
+    string "Tone update meta KV key"
+    depends on TONE_RUNTIME_UPDATE
+    default "tone.update.meta"
+
+config TONE_CURRENT_META_KV_KEY
+    string "Tone current meta KV key"
+    depends on TONE_RUNTIME_UPDATE
+    default "tone.current.meta"
+
 endmenu

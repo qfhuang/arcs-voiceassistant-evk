@@ -1,0 +1,12 @@
+menu "Sleep Manager"
+
+config MIDDLEWARE_SLEEP
+    bool "Enable sleep manager middleware"
+    select LISA_RTC
+    default n
+    help
+        Enable sleep manager middleware that provides a simplified
+        API for entering low-power sleep modes (MODE1/2/3) with
+        configurable wakeup sources.
+
+endmenu

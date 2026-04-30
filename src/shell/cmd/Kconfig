@@ -1,0 +1,51 @@
+menu "Shell Commands"
+
+config BT_SHELL
+    bool "BT shell commands"
+    depends on MIDDLEWARE_BT_MANAGER
+    default y if MIDDLEWARE_BT_MANAGER
+    help
+      Enable BT shell commands for testing bt_manager functionality.
+      Provides: bt_scan, bt_scan_stop, bt_connect, bt_disconnect,
+      bt_audio_start, bt_audio_stop, bt_status.
+
+config MFG_CLI
+    bool "WiFi MFG RF test shell command"
+    depends on WIFI
+    default n
+    help
+      Enable WiFi MFG (Manufacturing) RF test shell command.
+      Provides: mfg config|set|start|stop for RF testing.
+
+config PARTITION_SHELL
+    bool "partition shell commands"
+    depends on PARTITION_MANAGER
+    default y if PARTITION_MANAGER
+    help
+      Provides: part list, part info <name>, part dump <name> [off] [len],
+      part erase <name>.
+
+config OTA_SHELL
+    bool "OTA shell command"
+    depends on APP_OTA
+    default y if APP_OTA
+    help
+      Provides: ota check|request|start|failure for configured TF or Flash
+      OTA validation.
+
+config WORDSEG_SHELL
+    bool "wordseg shell command"
+    depends on SCAN_SERVER && WORDSEG
+    default y if SCAN_SERVER && WORDSEG
+    help
+      Provides: wordseg <text...>
+
+config SQLITE_SHELL
+    bool "sqlite shell commands"
+    depends on CSK_SQLITE && FILE_SYSTEM
+    default n
+    help
+      Provides: sqlite_create, sqlite_insert, sqlite_query for demonstrating database
+      file creation plus SQLite read/write operations on mounted storage.
+
+endmenu

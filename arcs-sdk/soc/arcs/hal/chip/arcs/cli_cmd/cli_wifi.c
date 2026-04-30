@@ -23,6 +23,12 @@
 #include "wifi_ota.h"
 #endif
 #include "cache.h"
+#include "pm.h"
+#include "net_al.h"
+#if BT_WIFI_COEX
+#include "ls_wf_coex.h"
+#endif
+
 #ifndef MAC2STR
 #define MAC2STR(a) (a)[0], (a)[1], (a)[2], (a)[3], (a)[4], (a)[5]
 #define MACSTR "%02x:%02x:%02x:%02x:%02x:%02x"
@@ -88,7 +94,7 @@ static int wifi_cli_get_country_code(char *params)
     {
         CLI_LOGE(" %s \r\n", wifi_err_to_str(ret));
         res = CLI_ERROR;
-    } 
+    }
     else
     {
         CLI_LOG("country code %s \r\n", code);
@@ -251,7 +257,7 @@ static int wifi_cli_scan_params(wifi_scan_params_t *cfg, char *params)
         char option;
 
         if (res || (token[0] != '-') || (token[2] != '\0')) {
-            CLI_LOGE("[%s]: SCAN parameter error \r\n", __func__);
+            CLI_LOGE("[%s]: SCAN parameter error \n", __func__);
             res = CLI_SHOW_USAGE;
             break;
         }
@@ -356,7 +362,7 @@ static int wifi_cli_scan(char *params)
     wifi_sta_scanlist_dump(scan_results, MAX_SCAN_NUM, &nb_res);
 
 #if defined(__DCACHE_PRESENT) && (__DCACHE_PRESENT == 1)
-    if ((scan_results >= PSRAM_BASE_ADDRESS) && DCachePresent())
+    if (((uint32_t)scan_results >= PSRAM_BASE_ADDRESS) && DCachePresent())
     {
         vPortEnterCritical();
         HAL_InvalidateDCache_by_Addr((uint32_t*)scan_results, sizeof(wifi_scan_result_t) * MAX_SCAN_NUM);
@@ -369,16 +375,16 @@ static int wifi_cli_scan(char *params)
     {
             CLI_LOG("index[%02d]: channel %02u, bssid %02X:%02X:%02X:%02X:%02X:%02X, rssi %4d, auth %20s SSID %s\n",
                     i,
-                    (wifi_scan_result_t *)(scan_results + i)->channel,
-                    (wifi_scan_result_t *)(scan_results + i)->bssid[0],
-                    (wifi_scan_result_t *)(scan_results + i)->bssid[1],
-                    (wifi_scan_result_t *)(scan_results + i)->bssid[2],
-                    (wifi_scan_result_t *)(scan_results + i)->bssid[3],
-                    (wifi_scan_result_t *)(scan_results + i)->bssid[4],
-                    (wifi_scan_result_t *)(scan_results + i)->bssid[5],
-                    (wifi_scan_result_t *)(scan_results + i)->rssi,
-                    wifi_sec_to_str((wifi_scan_result_t *)(scan_results + i)->auth),
-                    (wifi_scan_result_t *)(scan_results + i)->ssid);
+                    ((wifi_scan_result_t *)(scan_results + i))->channel,
+                    ((wifi_scan_result_t *)(scan_results + i))->bssid[0],
+                    ((wifi_scan_result_t *)(scan_results + i))->bssid[1],
+                    ((wifi_scan_result_t *)(scan_results + i))->bssid[2],
+                    ((wifi_scan_result_t *)(scan_results + i))->bssid[3],
+                    ((wifi_scan_result_t *)(scan_results + i))->bssid[4],
+                    ((wifi_scan_result_t *)(scan_results + i))->bssid[5],
+                    ((wifi_scan_result_t *)(scan_results + i))->rssi,
+                    wifi_sec_to_str(((wifi_scan_result_t *)(scan_results + i))->auth),
+                    ((wifi_scan_result_t *)(scan_results + i))->ssid);
     }
 
     rtos_aligned_free(scan_results);
@@ -396,20 +402,20 @@ static int wifi_cli_get_scan_results(char *params)
 
     for (i = 0; i < MAX_AP_SCAN; i++)
     {
-        if ((wifi_scan_result_t *)(scan_results + i)->is_used)
+        if (((wifi_scan_result_t *)(scan_results + i))->is_used)
         {
             CLI_LOG("index[%02d]: channel %02u, bssid %02X:%02X:%02X:%02X:%02X:%02X, rssi %4d, auth %20s SSID %s\n",
                     i,
-                    (wifi_scan_result_t *)(scan_results + i)->channel,
-                    (wifi_scan_result_t *)(scan_results + i)->bssid[0],
-                    (wifi_scan_result_t *)(scan_results + i)->bssid[1],
-                    (wifi_scan_result_t *)(scan_results + i)->bssid[2],
-                    (wifi_scan_result_t *)(scan_results + i)->bssid[3],
-                    (wifi_scan_result_t *)(scan_results + i)->bssid[4],
-                    (wifi_scan_result_t *)(scan_results + i)->bssid[5],
-                    (wifi_scan_result_t *)(scan_results + i)->rssi,
-                    wifi_sec_to_str((wifi_scan_result_t *)(scan_results + i)->auth),
-                    (wifi_scan_result_t *)(scan_results + i)->ssid);
+                    ((wifi_scan_result_t *)(scan_results + i))->channel,
+                    ((wifi_scan_result_t *)(scan_results + i))->bssid[0],
+                    ((wifi_scan_result_t *)(scan_results + i))->bssid[1],
+                    ((wifi_scan_result_t *)(scan_results + i))->bssid[2],
+                    ((wifi_scan_result_t *)(scan_results + i))->bssid[3],
+                    ((wifi_scan_result_t *)(scan_results + i))->bssid[4],
+                    ((wifi_scan_result_t *)(scan_results + i))->bssid[5],
+                    ((wifi_scan_result_t *)(scan_results + i))->rssi,
+                    wifi_sec_to_str(((wifi_scan_result_t *)(scan_results + i))->auth),
+                    ((wifi_scan_result_t *)(scan_results + i))->ssid);
         }
     }
 
@@ -445,7 +451,7 @@ static int wifi_cli_connet_params(wifi_connect_cfg_t *cfg, char *params)
         char option;
 
         if (res || (token[0] != '-') || (token[2] != '\0')) {
-            CLI_LOGE("[%s]: connect parameter error \r\n", __func__);
+            CLI_LOGE("[%s]: connect parameter error \n", __func__);
             res = CLI_SHOW_USAGE;
             break;
         }
@@ -501,6 +507,16 @@ static int wifi_cli_connet_params(wifi_connect_cfg_t *cfg, char *params)
                 *next_freq++ = '\0';
                 token = next_freq;
                 next_freq = strchr(token, ',');
+            }
+            break;
+        }
+        case 'r':
+        {
+            cfg->roam_rssi_thold = atoi(token);
+            if (cfg->roam_rssi_thold > 0)
+            {
+                CLI_LOGE("roaming rssi threshold should smaller than 0\n");
+                res = CLI_ERROR;
             }
             break;
         }
@@ -570,7 +586,6 @@ static int wifi_cli_connet_params(wifi_connect_cfg_t *cfg, char *params)
             record ++;
             break;
         }
-
         default:
             res = CLI_SHOW_USAGE;
             break;
@@ -596,13 +611,47 @@ static int wifi_cli_connect(char *params)
     int res = CLI_SUCCESS;
     wifi_connect_cfg_t config = {0};
     ls_err_t ret = LS_OK;
+    #if CFG_NVS
+    uint8_t pmk[32];
+    uint8_t pmk_set = 0;
+    uint8_t ssid[WIFI_SSID_LEN + 1] = {0};
+    uint8_t pwd[WIFI_PASSWORD_LEN + 1] = {0};
+    uint32_t len;
+    #endif
 
+    CLI_LOG("Start connect cmd \n");
     ret = wifi_cli_connet_params(&config, params);
     if (ret)
     {
         CLI_LOGD("params error %d \r\n", ret);
         return ret;
     }
+
+    #if 0//CFG_NVS
+    len = NVDS_LEN_WIFI_PMK_SET;
+    ret = nvds_get(NVDS_TAG_WIFI_PMK_SET, (size_t *)&len, &pmk_set);
+    if (ret == NVDS_OK && pmk_set)
+    {
+        // check ssid/pwd if same as last
+        len = WIFI_SSID_LEN;
+        ret = nvds_get(NVDS_TAG_WIFI_STA_SSID, (size_t *)&len, ssid);
+        len = WIFI_PASSWORD_LEN;
+        ret = nvds_get(NVDS_TAG_WIFI_STA_PWD, (size_t *)&len, pwd);
+        len = NVDS_LEN_WIFI_PMK;
+        ret = nvds_get(NVDS_TAG_WIFI_PMK, (size_t *)&len, pmk);
+        if (ret == NVDS_OK && \
+            !strncmp(ssid, config.ssid, WIFI_SSID_LEN) && \
+            !strncmp(pwd, config.key, WIFI_PASSWORD_LEN)) {
+            wifi_set_pmk(pmk);
+        } else {
+            nvds_del(NVDS_TAG_WIFI_PMK);
+            nvds_del(NVDS_TAG_DHCP_IP_ADDR);
+            nvds_del(NVDS_TAG_WIFI_BSSID);
+            nvds_del(NVDS_TAG_WIFI_CHANNEL);
+            nvds_del(NVDS_TAG_WIFI_STA_SSID);
+        }
+    }
+    #endif
 
     ret = wifi_sta_connect(&config);
     if (ret)
@@ -625,14 +674,17 @@ static int wifi_cli_connect(char *params)
         }
 
         #if CFG_NVS
-        nvds_put(NVDS_TAG_WIFI_STA_SSID, NVDS_LEN_WIFI_STA_SSID, config.ssid);
-        if (strlen(config.key))
+        ret = nvds_put(NVDS_TAG_WIFI_STA_SSID, NVDS_LEN_WIFI_STA_SSID, config.ssid);
+        if (ret == NVDS_OK)
         {
-            nvds_put(NVDS_TAG_WIFI_STA_PWD, NVDS_LEN_WIFI_STA_PWD, config.key);
-        }
-        else
-        {
-            nvds_del(NVDS_TAG_WIFI_STA_PWD);
+            if (strlen((char *)config.key))
+            {
+                nvds_put(NVDS_TAG_WIFI_STA_PWD, NVDS_LEN_WIFI_STA_PWD, config.key);
+            }
+            else
+            {
+                nvds_del(NVDS_TAG_WIFI_STA_PWD);
+            }
         }
         #endif
     }
@@ -739,22 +791,31 @@ static int wifi_cli_get_sta_connected_status(char *params)
 static int wifi_cli_powersave(char *params)
 {
     char *ptr, *next = params;
-    int res = CLI_SUCCESS;
+    int res = CLI_SUCCESS, val;
 
     if (!(ptr = utils_next_token(&next))) {
         return CLI_SHOW_USAGE;
     }
 
-    if (!strcmp(ptr, "status"))
-    {
-    }
-    else if (!strcmp(ptr, "on"))
+    if (!strcmp(ptr, "on"))
     {
         wifi_ps_mode_set(WIFI_PS_DEFAULT_TYPE);
+        net_enable_keep_alive();
     }
     else if (!strcmp(ptr, "off"))
     {
         wifi_ps_mode_set(WIFI_PS_MODE_OFF);
+        net_disable_keep_alive();
+    }
+    else if (!strcmp(ptr, "dbg"))
+    {
+        if (!(ptr = utils_next_token(&next)))
+            return CLI_SHOW_USAGE;
+        val = atoi(ptr);
+        #if CONFIG_PM && CONFIG_PM_DEBUG
+        if (val < PM_DBG_MAX)
+            wifi_ps_dbg_level_set(val);
+        #endif
     }
     else
     {
@@ -787,6 +848,7 @@ static int wifi_cli_listen_interval_set(char *params)
     }
     return res;
 }
+
 static int wifi_cli_listen_interval_get(char *params)
 {
     int res = CLI_SUCCESS;
@@ -920,7 +982,7 @@ static int wifi_cli_get_ip_addr(char *params)
     ls_err_t ret;
     struct ip_addr_cfg cfg = {0};
 
-    ls_get_ip(WIFI_VIF_DEFAULT_IDX, &cfg);
+    ret = ls_get_ip(WIFI_VIF_DEFAULT_IDX, &cfg);
 
     if (ret)
     {
@@ -1063,7 +1125,7 @@ static int wifi_cli_start_ap_params(wifi_ap_cfg_params_t *cfg, char *params)
             case 's':
             {
                 size_t ssid_len;
-                
+
                 ssid_len = utils_get_proper_ssid_psk(token, cfg->ssid, WIFI_SSID_LEN);
                 if (!ssid_len || (ssid_len > WIFI_SSID_LEN))
                 {
@@ -1337,15 +1399,15 @@ static int wifi_cli_send_80211_data(char *params)
     {
         return CLI_ERROR;
     }
-    tx_info.len = 128;
+    tx_info.len = sizeof(pkt);
     tx_info.wifi_vif_idx = WIFI_VIF_DEFAULT_IDX;
     memcpy(tx_info.pkt, pkt, tx_info.len);
 
 #if defined(__DCACHE_PRESENT) && (__DCACHE_PRESENT == 1)
-    if ((tx_info.pkt >= PSRAM_BASE_ADDRESS) && DCachePresent())
+    if (((uint32_t)tx_info.pkt >= PSRAM_BASE_ADDRESS) && DCachePresent())
     {
         vPortEnterCritical();
-        HAL_FlushDCache_by_Addr((uint32_t*)tx_info.pkt, tx_info.len);
+        HAL_FlushDCache_by_Addr((uint32_t *)tx_info.pkt, tx_info.len);
         vPortExitCritical();
     }
 #endif
@@ -1384,7 +1446,7 @@ static void monitor_cb(wifi_sniffer_frame_info_t *info, void *cb_arg)
     if (info->payload)
     {
        struct wifi_mac_hdr *hdr = (struct wifi_mac_hdr *)info->payload;
-       CLI_LOG("Caputured a frame: len %d ,freq %d \r\n", info->length, info->freq);
+       CLI_LOG("Caputured a frame: len %d ,freq %d \n", info->length, info->freq);
        if (info->length > sizeof(struct wifi_mac_hdr))
        {
            CLI_LOG("\tFC: 0x%x, Seq: %u, len: %u\n",
@@ -1448,8 +1510,8 @@ static int wifi_cli_twt_setup(char *params)
 {
     int res = CLI_SUCCESS;
     ls_err_t ret;
-    uint8_t setup_type, min_twt;
-    uint16_t mantissa;
+    uint8_t setup_type = 0, min_twt = 0;
+    uint16_t mantissa = 0;
     char *token, *next = params;
 
 
@@ -1512,24 +1574,133 @@ static int wifi_cli_twt_teardown(char *params)
     return res;
 }
 
+static void wifi_cli_log_pwr_table(const struct pwr_table *pwr)
+{
+    if (!pwr)
+        return;
+
+    CLI_LOG("11b pwr:%d %d %d %d", pwr->pwr_11b[0], pwr->pwr_11b[1], pwr->pwr_11b[2], pwr->pwr_11b[3]);
+    CLI_LOG("11g pwr: %d %d %d %d %d %d %d %d",
+        pwr->pwr_11g[0], pwr->pwr_11g[1], pwr->pwr_11g[2], pwr->pwr_11g[3],
+        pwr->pwr_11g[4], pwr->pwr_11g[5], pwr->pwr_11g[6], pwr->pwr_11g[7]);
+    CLI_LOG("11n pwr: %d %d %d %d %d %d %d %d ",
+        pwr->pwr_11n_ht20[0], pwr->pwr_11n_ht20[1], pwr->pwr_11n_ht20[2], pwr->pwr_11n_ht20[3],
+        pwr->pwr_11n_ht20[4], pwr->pwr_11n_ht20[5], pwr->pwr_11n_ht20[6], pwr->pwr_11n_ht20[7]);
+    CLI_LOG("11ax pwr: %d %d %d %d %d %d %d %d %d %d",
+        pwr->pwr_11ax_he20[0], pwr->pwr_11ax_he20[1], pwr->pwr_11ax_he20[2], pwr->pwr_11ax_he20[3],
+        pwr->pwr_11ax_he20[4], pwr->pwr_11ax_he20[5], pwr->pwr_11ax_he20[6], pwr->pwr_11ax_he20[7],
+        pwr->pwr_11ax_he20[8], pwr->pwr_11ax_he20[9]);
+}
+
+static int wifi_cli_channel_to_pwr_tbl_type(int chan, int8_t *type)
+{
+    if (!type)
+        return CLI_ERROR;
+
+    if (chan == 1) {
+        *type = LOW_CHAN;
+        return CLI_SUCCESS;
+    }
+
+    if (chan >= 2 && chan <= 12) {
+        *type = MID_CHAN;
+        return CLI_SUCCESS;
+    }
+
+    if (chan == 13) {
+        *type = HIGH_CHAN;
+        return CLI_SUCCESS;
+    }
+
+    return CLI_ERROR;
+}
+
+static int wifi_cli_parse_pwr_tbl_type(const char *value, uint8_t allow_current, int8_t *type)
+{
+    int chan = 0;
+    int parsed_type = 0;
+    ls_err_t ret = LS_OK;
+
+    if (!value || !type)
+        return CLI_ERROR;
+
+    if (allow_current && !strcmp(value, "current")) {
+        ret = wifi_get_channel(&chan);
+        if (ret) {
+            CLI_LOGE("get current channel failed: %d\r\n", ret);
+            return CLI_ERROR;
+        }
+
+        if (wifi_cli_channel_to_pwr_tbl_type(chan, type)) {
+            CLI_LOGE("current channel %d cannot map to power table type\r\n", chan);
+            return CLI_ERROR;
+        }
+
+        CLI_LOG("current channel %d resolved power table type %d\r\n", chan, *type);
+        return CLI_SUCCESS;
+    }
+
+    parsed_type = atoi(value);
+    if (parsed_type < CHAN_ALL || parsed_type > HIGH_CHAN) {
+        CLI_LOGE("Invlid Type= %s\r\n", value);
+        return CLI_ERROR;
+    }
+
+    *type = parsed_type;
+    return CLI_SUCCESS;
+}
+
+static int wifi_cli_pwr_tbl_get(char *params)
+{
+    int res = CLI_SUCCESS;
+    ls_err_t ret = LS_OK;
+    struct pwr_table pwr = {0};
+    int8_t type = -1;
+    char *token = NULL;
+    char *next = params;
+
+    while ((token = utils_next_token(&next))) {
+        if (!strncmp(token, "type=", 5)) {
+            if (wifi_cli_parse_pwr_tbl_type(token + 5, 1, &type))
+                res = CLI_ERROR;
+        } else {
+            CLI_LOGE("unknown param %s\r\n", token);
+            res = CLI_ERROR;
+        }
+    }
+
+    if (type < 0 && wifi_cli_parse_pwr_tbl_type("current", 1, &type))
+        res = CLI_ERROR;
+
+    if (res)
+        return CLI_ERROR;
+
+    ret = wifi_get_max_tx_pwr(&pwr, type);
+    if (ret) {
+        CLI_LOGE(" %d \r\n", ret);
+        return CLI_ERROR;
+    }
+
+    CLI_LOG("Get tx power table type=%d", type);
+    wifi_cli_log_pwr_table(&pwr);
+    return CLI_SUCCESS;
+}
+
 static int wifi_cli_pwr_tbl_set(char *params)
 {
     int res = CLI_SUCCESS;
     ls_err_t ret = LS_OK;
     struct pwr_table pwr={0};
-    uint8_t type = 0, i=0, b_cnt, g_cnt, n_cnt, ax_cnt;
+    int8_t type = 0;
+    uint8_t i=0, b_cnt = 0, g_cnt = 0, n_cnt = 0, ax_cnt = 0;
     char *token, *next = params, *p = NULL;
 
     while ((token = utils_next_token(&next))) {
 
         if (!strncmp(token, "type=", 5))
         {
-            type = atoi(token+5);
-            if (type > 3 || type < 0)
-            {
-                CLI_LOGE("Invlid Type= %d", type);
+            if (wifi_cli_parse_pwr_tbl_type(token + 5, 0, &type))
                 res = CLI_ERROR;
-            }
         }
         else if (!strncmp(token, "11b=", 4))
         {
@@ -1610,26 +1781,26 @@ static int wifi_cli_pwr_tbl_set(char *params)
             }
             break;
         }
+        else
+        {
+            CLI_LOGE("unknown param %s\r\n", token);
+            res = CLI_ERROR;
+        }
 
     }
-    CLI_LOG("11b pwr:%d %d %d %d", pwr.pwr_11b[0],pwr.pwr_11b[1],pwr.pwr_11b[2],pwr.pwr_11b[3]);
-    CLI_LOG("11g pwr: %d %d %d %d %d %d %d %d", pwr.pwr_11g[0],pwr.pwr_11g[1],pwr.pwr_11g[2],pwr.pwr_11g[3],pwr.pwr_11g[4],pwr.pwr_11g[5],pwr.pwr_11g[6],pwr.pwr_11g[7]);
-    CLI_LOG("11n pwr: %d %d %d %d %d %d %d %d ", pwr.pwr_11n_ht20[0],pwr.pwr_11n_ht20[1],pwr.pwr_11n_ht20[2],pwr.pwr_11n_ht20[3],pwr.pwr_11n_ht20[4],pwr.pwr_11n_ht20[5],pwr.pwr_11n_ht20[6],pwr.pwr_11n_ht20[7]);
-    CLI_LOG("11ax pwr: %d %d %d %d %d %d %d %d %d %d", pwr.pwr_11ax_he20[0], pwr.pwr_11ax_he20[1],pwr.pwr_11ax_he20[2],pwr.pwr_11ax_he20[3],pwr.pwr_11ax_he20[4],pwr.pwr_11ax_he20[5],pwr.pwr_11ax_he20[6],pwr.pwr_11ax_he20[7],pwr.pwr_11ax_he20[8],pwr.pwr_11ax_he20[9]);
+    wifi_cli_log_pwr_table(&pwr);
 
     if (res || g_cnt!=8 || b_cnt!=4 || n_cnt!=8 || ax_cnt!=10)
     {
         CLI_LOGE(" %d 11b cnt %d 11g cnt %d 11n cnt %d 11ax cnt %d \r\n", res, b_cnt, g_cnt, n_cnt, ax_cnt);
+        return CLI_ERROR;
     }
     ret = wifi_set_max_tx_pwr(&pwr, type);
     // get power table to verify
     memset(&pwr, 0, sizeof(struct pwr_table));
     wifi_get_max_tx_pwr(&pwr, type);
     CLI_LOG("Get back tx power table");
-    CLI_LOG("11b pwr:%d %d %d %d", pwr.pwr_11b[0],pwr.pwr_11b[1],pwr.pwr_11b[2],pwr.pwr_11b[3]);
-    CLI_LOG("11g pwr: %d %d %d %d %d %d %d %d", pwr.pwr_11g[0],pwr.pwr_11g[1],pwr.pwr_11g[2],pwr.pwr_11g[3],pwr.pwr_11g[4],pwr.pwr_11g[5],pwr.pwr_11g[6],pwr.pwr_11g[7]);
-    CLI_LOG("11n pwr: %d %d %d %d %d %d %d %d ", pwr.pwr_11n_ht20[0],pwr.pwr_11n_ht20[1],pwr.pwr_11n_ht20[2],pwr.pwr_11n_ht20[3],pwr.pwr_11n_ht20[4],pwr.pwr_11n_ht20[5],pwr.pwr_11n_ht20[6],pwr.pwr_11n_ht20[7]);
-    CLI_LOG("11ax pwr: %d %d %d %d %d %d %d %d %d %d", pwr.pwr_11ax_he20[0], pwr.pwr_11ax_he20[1],pwr.pwr_11ax_he20[2],pwr.pwr_11ax_he20[3],pwr.pwr_11ax_he20[4],pwr.pwr_11ax_he20[5],pwr.pwr_11ax_he20[6],pwr.pwr_11ax_he20[7],pwr.pwr_11ax_he20[8],pwr.pwr_11ax_he20[9]);
+    wifi_cli_log_pwr_table(&pwr);
 
     if (ret)
     {
@@ -1700,22 +1871,23 @@ int wifi_cli_exec_sta_auto_conn(void)
     uint8_t sta_auto_conn_en = 0;
     uint8_t ssid[WIFI_SSID_LEN + 1] = {0};
     uint8_t pwd[WIFI_PASSWORD_LEN + 1] = {0};
-    size_t len;
+    uint32_t len, chan;
     int ret;
     wifi_connect_cfg_t sta_config = {0};
+    uint8_t pmk[32] = {0};
+    uint8_t pmk_set = 0;
 
     len = NVDS_LEN_WIFI_STA_AUTOCONN;
-    ret = nvds_get(NVDS_TAG_WIFI_STA_AUTOCONN, &len, &sta_auto_conn_en);
+    ret = nvds_get(NVDS_TAG_WIFI_STA_AUTOCONN, (size_t *)&len, &sta_auto_conn_en);
     if (ret == NVDS_OK && sta_auto_conn_en == 1)
     {
         len = WIFI_SSID_LEN;
-        ret = nvds_get(NVDS_TAG_WIFI_STA_SSID, &len, ssid);
+        ret = nvds_get(NVDS_TAG_WIFI_STA_SSID, (size_t *)&len, ssid);
         if (ret == NVDS_OK && len <= WIFI_SSID_LEN)
         {
             memcpy(sta_config.ssid, ssid, len);
-            sta_config.scan_method = FAST_SCAN;
             len = WIFI_PASSWORD_LEN;
-            ret = nvds_get(NVDS_TAG_WIFI_STA_PWD, &len, pwd);
+            ret = nvds_get(NVDS_TAG_WIFI_STA_PWD, (size_t *)&len, pwd);
             if (ret == NVDS_OK)
             {
                 if (len > WIFI_PASSWORD_LEN)
@@ -1724,7 +1896,21 @@ int wifi_cli_exec_sta_auto_conn(void)
                 }
                 memcpy(sta_config.key, pwd, len);
             }
-
+	    len = NVDS_LEN_WIFI_CHANNEL;
+            ret = nvds_get(NVDS_TAG_WIFI_CHANNEL, (size_t *)&len, (uint8_t *)&chan);
+	    if (ret == NVDS_OK)
+            {
+                sta_config.freq[0] = sta_config.freq[1] = 2412 + (chan -1) * 5;
+            }
+            len = NVDS_LEN_WIFI_PMK_SET;
+            nvds_get(NVDS_TAG_WIFI_PMK_SET, (size_t *)&len, &pmk_set);
+            if (pmk_set) {
+                len = NVDS_LEN_WIFI_PMK;
+                nvds_get(NVDS_TAG_WIFI_PMK, (size_t *)&len, pmk);
+                wifi_set_pmk(pmk);
+            }
+            len = NVDS_LEN_WIFI_BSSID;
+            nvds_get(NVDS_TAG_WIFI_BSSID, (size_t *)&len, sta_config.bssid);
             ret = wifi_sta_connect(&sta_config);
             if (ret == LS_OK)
             {
@@ -1785,19 +1971,19 @@ static int wifi_cli_ota(char *params)
 
         switch (token[1]) {
             case ('p'):
-                token = fhost_cli_next_token(&next);
+                token = utils_next_token(&next);
                 if (!token)
                     return CLI_SHOW_USAGE;
                 port = atoi(token);
                 break;
             case ('i'):
-                token = fhost_cli_next_token(&next);
+                token = utils_next_token(&next);
                 if (!token)
                     return CLI_SHOW_USAGE;
                 memcpy(ip_str, token, strlen(token));
                 break;
             case ('f'):
-                token = fhost_cli_next_token(&next);
+                token = utils_next_token(&next);
                 if (!token || (strlen(token) >= sizeof(file_name)))
                     return CLI_SHOW_USAGE;
                 memcpy(file_name, token, strlen(token));
@@ -1816,13 +2002,101 @@ static int wifi_cli_ota(char *params)
 }
 #endif
 
+#if 0 //BT_WIFI_COEX
+extern void wifi_pta_statistics_show(bool show_cfg, uint32_t delt_time, bool clear_flag);
+
+static int wifi_coex_cli_cmd(char *params)
+{
+    static uint32_t prev_tick = 0;
+    char *token, *next = params;
+    uint32_t delt;
+    uint32_t cur_tick = rtos_get_time();
+    bool show_cfg = false;
+    bool clear_flag = false;
+    uint32_t prio = 0;
+    uint32_t wifi_us = 0;
+    bool set_prio = false;
+
+    do {
+        token = utils_next_token(&next);
+        if (token != NULL) {
+            if (!strcmp(token, "cfg")) {
+                show_cfg = true;
+            }
+            if (!strcmp(token, "clear")) {
+                clear_flag = true;
+            }
+
+            ///set wifi/bt slot pti config
+            if (!strcmp(token, "pti_def")) {
+                coex_win_set_policy_pti(COEX_OP_WIFI_BT_DEF, true);
+                return CLI_SUCCESS;
+            } else if (!strcmp(token, "wifi_force")) {
+                coex_win_set_policy_pti(COEX_OP_WIFI_FORCE_BT_DEF, true);
+                return CLI_SUCCESS;
+            } else if (!strcmp(token, "high_pti")) {
+                coex_win_set_policy_pti(COEX_OP_WIFI_HIGH_PTI, true);
+                return CLI_SUCCESS;
+            } else if (!strcmp(token, "wifibt_force")) {
+                coex_win_set_policy_pti(COEX_OP_WIFI_BT_FORCE, true);
+                return CLI_SUCCESS;
+            }
+
+            if (!strcmp(token, "force_win=disable")) {
+                coex_win_set_policy_pti(COEX_OP_FORCE_TIME_SLOT, false);
+                return CLI_SUCCESS;
+            } else if (!strcmp(token, "force_win=enable")) {
+                coex_win_set_policy_pti(COEX_OP_FORCE_TIME_SLOT, true);
+                return CLI_SUCCESS;
+            } else if (!strcmp(token, "force_disable_win=disable")) {
+                coex_win_set_policy_pti(COEX_OP_DISABLE_TIME_SLOT, false);
+                return CLI_SUCCESS;
+            } else if (!strcmp(token, "force_disable_win=enable")) {
+                coex_win_set_policy_pti(COEX_OP_DISABLE_TIME_SLOT, true);
+                return CLI_SUCCESS;
+            }
+
+            if (!strncmp(token, "prio=", 5)) {
+                prio = atoi(token+5);
+                set_prio = true;
+                continue;
+            }
+            if (!strncmp(token, "wifi=", 5)) {
+                wifi_us = atoi(token+5);
+                set_prio = true;
+                continue;
+            }
+        } else {
+            break;
+        }
+    }while(1);
+
+    if (set_prio) {
+        logDbg("set period %d wifi_time %d\n", prio, wifi_us);
+        coex_win_slot_time_set(prio, wifi_us);
+        return CLI_SUCCESS;
+    }
+
+    delt = cur_tick - prev_tick;
+    if (!(delt < 0x7FFFFFFFU))
+        delt = (0xFFFFFFFFU - prev_tick + 1) + cur_tick;
+
+    CLOG("[Coex]duration[%d %d] %d mS\n", prev_tick, cur_tick, delt);
+    wifi_pta_statistics_show(show_cfg, delt, clear_flag);
+
+    prev_tick = cur_tick;
+
+    return CLI_SUCCESS;
+}
+#endif
+
 static int wifi_cli_help(char *params)
 {
     uint8_t i = 0;
 
     for (; cli_wifi_commands[i].exec != NULL; i++)
     {
-        CLI_LOG(" - %s %s\r\n", cli_wifi_commands[i].name, cli_wifi_commands[i].params);
+        CLOG(" - %s %s\n", cli_wifi_commands[i].name, cli_wifi_commands[i].params);
     }
 
     return CLI_SUCCESS;
@@ -1841,10 +2115,10 @@ static const struct cli_cmd cli_wifi_commands[] =
     {wifi_cli_get_scan_results, "wifi_scan_results", ":show scan results"},
     {wifi_cli_disconnect, "wifi_disconnect", ""},
     {wifi_cli_connect, "wifi_connect", "-s <ssid> [-k <pwd>]"
-     "[-f <freq>[,freq]] [-b <bssid>]"
-     "[-d <0:dhcp client mode/1:static ip mode>] [-i <static ip>] [-m <static ip mask>] [-g <static ip gateway>] \r\n"
-     "            static ip: -d 1 -i 192.168.1.100 -m 255.255.255.0 -g 192.168.1.1 \r\n"
-     "            example: wifi_connect -s test -k 12345678 \r\n"
+     "[-f <freq>[,freq]] [-b <bssid>] [-r <roaming rssi threshold 0: use default value -68, 255: disable roaming>]"
+     "[-d <0:dhcp client mode/1:static ip mode>] [-i <static ip>] [-m <static ip mask>] [-g <static ip gateway>]\r\n"
+     "            static ip: -d 1 -i 192.168.1.100 -m 255.255.255.0 -g 192.168.1.1 \n"
+     "            example: wifi_connect -s test -k 12345678 \n"
     },
     {wifi_cli_rate_set, "wifi_set_rate", "<rate vaule>\r\n"
     "            refer rate define in wifi_phy_rate_e \r\n"
@@ -1891,22 +2165,29 @@ static const struct cli_cmd cli_wifi_commands[] =
     "intv=<val> (wake interval unit:ms)  wake=<val> (wake duration, unit: ms, max 255)"},
     {wifi_cli_twt_teardown, "wifi_twt_teardown", ""},
     {wifi_cli_pwr_tbl_set, "wifi_pwr_set", "type=<val> 11b=<p1,p2,p3,p4> 11g=<p1,p2,p3,p4,p5,p6,p7,p8> 11n=<p1,p2,p3,p4,p5,p6,p7,p8> 11ax=<p1,p2,p3,p4,p5,p6,p7,p8,p9,p10>\n"
-     "type: 0 for all channel, 1 for low channel 1, 2 for middle channel 2~10, 3 for high channel 11~13\r\n"
-     "wifi_pwr_set type=0 11b=19,19,19,19 11g=17,17,17,17,17,17,16,16 11n=16,16,16,16,15,15,14,14 11ax=16,16,16,16,16,16,15,15,14,14\r\n"
+     "type: 0 for all channel, 1 for channel 1(2412), 2 for channel 2~12(2417~2467), 3 for channel 13(2472)\n"
+     "wifi_pwr_set type=0 11b=18,18,18,18 11g=17,17,17,17,17,16,16,15 11n=17,17,17,17,16,16,15,15 11ax=17,17,17,16,16,16,14,14,14,14 \n"
     },
-    {wifi_cli_dbg_level_set, "wifi_dbg", "fw_level=<val> fw_mod=<val> wpa=<val>\r\n"
+    {wifi_cli_pwr_tbl_get, "wifi_pwr_get", "type=<0|1|2|3|current>\n"
+     "type: 0 for all channel, 1 for channel 1(2412), 2 for channel 2~12(2417~2467), 3 for channel 13(2472)\n"
+     "type=current resolves by current wifi channel: 1 -> 1, 2~12 -> 2, 13 -> 3\n"
+     "wifi_pwr_get type=current\n"
+    },
+    {wifi_cli_dbg_level_set, "wifi_dbg", "fw_level=<val> fw_mod=<val> wpa=<val> \n"
      "            fw_level 0~5: none/CRT/ERR/WAR/INFO/VRB \r\n"
      "            fw module (HEX) BIT0 ~ BIT10: KE/DBG/IPC/DMA/MM/TX/RX/PHY/SM/FHOST/ME \r\n"
      "            wpa level 0~5: MSG_EXCESSIVE/MSG_MSGDUMP/MSG_DEBUG/MSG_INFO/MSG_WARNING/MSG_ERROR \r\n"
     },
     {wifi_cli_autoconn, "wifi_autoconn", "<enable>\n"
      "            enable : 1 means enable sta mode auto connect after reboot, 0 means disable sta mode auto connect after reboot\n"},
-    {wifi_cli_wifi_on, "wifi_on", "restart wifi \r\n"},
-    {wifi_cli_wifi_off, "wifi_off", "turn off wifi \r\n"},
-
+#if 0//BT_WIFI_COEX
+    {wifi_coex_cli_cmd, "wifi_coex", "wifi_coex wifi_force/high_pti/wifibt_force/pti_def/coex_disable/coex_enable; prio=xxx wifi=xxx"},
+#endif
+    {wifi_cli_wifi_on, "wifi_on", "restart wifi \n"},
+    {wifi_cli_wifi_off, "wifi_off", "turn off wifi \n"},
 #if WIFI_OTA
-    {wifi_cli_ota, "wifi_ota", "-p <port> | -i <ip_addr> | -f <fw>\r\n"
-     "            fw: target fw name, should be less than 32 bytes\r\n"},
+    {wifi_cli_ota, "wifi_ota", "-p <port> | -i <ip_addr> | -f <fw>\n"
+     "            fw: target fw name, should be less than 32 bytes\n"},
 #endif
 #else
     {wifi_cli_help, "wifi?", ""},
@@ -1949,7 +2230,7 @@ uint32_t wifi_cmd_handler(char* command, int len)
         /* Add default response */
         if (res == CLI_SHOW_USAGE)
         {
-            CLI_LOG("Usage:\n%s %s\r\n",
+            CLI_LOG("Usage:\n%s %s\n",
                         cmd->name, cmd->params);
         }
     }

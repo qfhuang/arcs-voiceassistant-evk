@@ -33,13 +33,7 @@ lisa_http_t *lisa_http_init(lisa_http_request_t *req)
         return NULL;
     }
 
-    if (strncmp(req->url, "https", 5) == 0) {
-        strcat(http_session->url, "http");
-        strcat(http_session->url, req->url + 5);
-        LISA_NLOGI("lisa_http_init, https->http, origin:%s, new:%s", req->url, http_session->url);
-    } else {
-        strcpy(http_session->url, req->url);
-    }
+    strcpy(http_session->url, req->url);
 
     if (req->body_len > 0 && req->body == NULL) {
         LISA_NLOGE("body is null but len is %d.", req->body_len);
@@ -71,6 +65,8 @@ lisa_http_err_e lisa_http_perform(lisa_http_t *ins)
     lisa_http_data_t http_data;
     int ret = 0;
     char *buf = NULL;
+    unsigned int readsize = 0;
+    size_t buf_capacity = 0;
 
     if (ins == NULL) {
         return LISA_HTTP_COMMON_ERR;
@@ -108,10 +104,27 @@ lisa_http_err_e lisa_http_perform(lisa_http_t *ins)
     }
     if (http_client.TotalResponseBodyLength != 0) {
         UINT32 received = 0;
-        unsigned int readsize = 0;
-        buf = lisa_mem_calloc(1, http_client.TotalResponseBodyLength + 1);
+        UINT32 to_read = 0;
+
+        buf_capacity = http_client.TotalResponseBodyLength + 1;
+        buf = lisa_mem_calloc(1, buf_capacity);
+        if (buf == NULL) {
+            LISA_NLOGE("malloc response buffer error");
+            ret = -1;
+            goto ERR;
+        }
+
         do {
-            if (HTTPC_read(http_param, buf + readsize, RESP_BUF_SIZE, (void *)&received) != 0) {
+            to_read = http_client.TotalResponseBodyLength - readsize;
+            if (to_read > RESP_BUF_SIZE) {
+                to_read = RESP_BUF_SIZE;
+            }
+
+            if (to_read == 0) {
+                break;
+            }
+
+            if (HTTPC_read(http_param, buf + readsize, to_read, (void *)&received) != 0) {
                 if (received > 0) {
                     readsize += received;
                 }
@@ -120,20 +133,47 @@ lisa_http_err_e lisa_http_perform(lisa_http_t *ins)
                 readsize += received;
             }
 
-        } while (1);
+        } while (readsize < http_client.TotalResponseBodyLength);
         ret = 0;
+        buf[readsize] = '\0';
         http_data.buf = buf;
-        http_data.len = http_client.TotalResponseBodyLength;
+        http_data.len = readsize;
         http_data.user = ins->user;
         if (ins->inter_on_data) {
             ins->inter_on_data(&http_data);
         }
-        (void)readsize;
     } else {
         UINT32 received = 0;
-        unsigned int readsize = 0;
-        buf = lisa_mem_calloc(1, 4096 + 1);
+
+        buf_capacity = RESP_BUF_SIZE + 1;
+        buf = lisa_mem_calloc(1, buf_capacity);
+        if (buf == NULL) {
+            LISA_NLOGE("malloc response buffer error");
+            ret = -1;
+            goto ERR;
+        }
+
         do {
+            if ((readsize + RESP_BUF_SIZE + 1) > buf_capacity) {
+                size_t new_capacity = buf_capacity * 2;
+                char *new_buf = NULL;
+
+                if (new_capacity < (readsize + RESP_BUF_SIZE + 1)) {
+                    new_capacity = readsize + RESP_BUF_SIZE + 1;
+                }
+
+                new_buf = lisa_mem_realloc(buf, new_capacity);
+                if (new_buf == NULL) {
+                    LISA_NLOGE("realloc response buffer error");
+                    ret = -1;
+                    goto ERR;
+                }
+
+                memset(new_buf + buf_capacity, 0, new_capacity - buf_capacity);
+                buf = new_buf;
+                buf_capacity = new_capacity;
+            }
+
             if (HTTPC_read(http_param, buf + readsize, RESP_BUF_SIZE, (void *)&received) != 0) {
                 if (received > 0) {
                     readsize += received;
@@ -145,13 +185,13 @@ lisa_http_err_e lisa_http_perform(lisa_http_t *ins)
 
         } while (1);
         ret = 0;
+        buf[readsize] = '\0';
         http_data.buf = buf;
-        http_data.len = http_client.TotalResponseBodyLength;
+        http_data.len = readsize;
         http_data.user = ins->user;
         if (ins->inter_on_data) {
             ins->inter_on_data(&http_data);
         }
-        (void)readsize;
     }
 
 ERR:

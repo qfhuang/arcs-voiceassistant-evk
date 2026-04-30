@@ -1,4 +1,4 @@
-listenai_library_named(ini)
+listenai_psram_library_named(ini)
 
 listenai_library_sources(
     ini.c

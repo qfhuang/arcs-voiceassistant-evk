@@ -1,4 +1,4 @@
-listenai_library_named(utils)
+listenai_psram_library_named(utils)
 
 listenai_library_sources(
     aiui_base64.c

@@ -1,7 +1,5 @@
-menu "Application usb menu"
+menu "Application USB"
 
-config APP_USB_AUDIO_ENABLE
-    bool "Enable usb audio device"    
-    default n
-    
+comment "USB class behavior follows legacy TinyUSB mode (MSC-only or ADB+CDC by sys.usb.msc)."
+
 endmenu

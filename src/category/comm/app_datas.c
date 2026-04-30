@@ -232,9 +232,9 @@ static void app_datas_load_from_lisa_kv(void)
 
     r = lisa_kv_get_int(KV_KEY_WAKEUP_MODE, &work_mode);
     if (r) {
-        work_mode = VOICE_WORK_MODE_VOICE_WAKEUP;
+        work_mode = PDK_WORK_MODE_VOICE_WAKEUP;
     }
-    g_app_datas->voice_work_mode = work_mode;
+    g_app_datas->pdk_work_mode = work_mode;
 }
 
 static void app_datas_load_from_default(void)
@@ -289,7 +289,7 @@ int app_datas_init(void)
     LOGI("full_duplex: %d", g_app_datas->full_duplex);
     LOGI("full_duplex_timeout_ms: %d", g_app_datas->full_duplex_timeout_ms);
     LOGI("staging_mode: %d", g_app_datas->staging_mode);
-    LOGI("voice_work_mode: 0x%02x", g_app_datas->voice_work_mode);
+    LOGI("pdk_work_mode: 0x%02x", g_app_datas->pdk_work_mode);
     LOGI("oneshot: %d", g_app_datas->oneshot);
     LOGI("host: %s", g_app_datas->host);
     LOGI("host_staging: %s", g_app_datas->host_staging);

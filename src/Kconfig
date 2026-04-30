@@ -1,3 +1,13 @@
 rsource "category/Kconfig"
 rsource "server/Kconfig"
 rsource "middleware/Kconfig"
+rsource "system/ota/Kconfig"
+rsource "shell/cmd/Kconfig"
+
+config MEM_AP_FLASH_BASE
+    hex "AP flash base address"
+    default 0x30040000
+
+config MEM_AP_FLASH_SIZE
+    hex "AP flash size"
+    default 0x000C0000

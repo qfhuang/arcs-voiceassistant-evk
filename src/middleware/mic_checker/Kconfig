@@ -1,0 +1,11 @@
+menu "MIC Checker"
+
+config MIDDLEWARE_MIC_CHECKER
+    bool "Enable MIC checker for factory test"
+    default n
+    help
+        Enable microphone checker module for factory test.
+        Provides self-play-and-record mic validation with FFT-based
+        frequency analysis, THD calculation, and sound pressure level check.
+
+endmenu

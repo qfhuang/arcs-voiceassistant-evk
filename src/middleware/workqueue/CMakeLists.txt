@@ -1,4 +1,4 @@
-listenai_library_named(workqueue)
+listenai_psram_library_named(workqueue)
 
 listenai_library_sources(
     workqueue.c

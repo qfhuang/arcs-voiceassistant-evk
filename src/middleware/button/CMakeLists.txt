@@ -1,7 +1,7 @@
 
 if(CONFIG_FLEXIBLE_BUTTON)
 
-listenai_library_named(btn)
+listenai_psram_library_named(btn)
 
 listenai_library_sources(
     lisa_btn.c

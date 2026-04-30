@@ -1,4 +1,31 @@
 
+config SCAN_SERVER
+    bool "Enable Scan Server"
+    default n
+
+if SCAN_SERVER
+
+config SCAN_CALIB_FLASH_OFFSET
+    hex "Scan calibration params flash offset"
+    default 0xFA2000
+    help
+      Flash offset for storing scan calibration parameters.
+      Must be aligned to 4KB sector boundary.
+      For scanpen this is overridden by the auto-generated partitions
+      fragment (see apps/scanpen/partitions.cmake) which derives it from
+      the scan_calib partition in apps/scanpen/res/partitions.yaml.
+
+config SCAN_XTTS_DEBUG_DUMP
+    bool "Dump XTTS PCM to SD card for debugging"
+    default n
+    depends on FILE_SYSTEM
+    help
+      When enabled, XTTS synthesized PCM audio will be saved to
+      /SD:/tts/ directory. Files are named 0001.pcm, 0002.pcm, etc.
+      The directory is recreated on each boot.
+
+endif
+
 config SERVER_VOICE_LSCHAT
     bool "Enable LSCHAT Voice Server"
     default n

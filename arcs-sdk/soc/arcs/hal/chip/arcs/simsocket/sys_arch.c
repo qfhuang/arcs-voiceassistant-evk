@@ -14,7 +14,6 @@
  */
 
 #include <stdio.h>
-#include <rtos_def.h>
 #include <rtos_al.h>
 #include "sys_arch.h"
 

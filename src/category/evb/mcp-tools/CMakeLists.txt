@@ -1,4 +1,4 @@
-listenai_library_named(category_evb_mcp_tools)
+listenai_psram_library_named(category_evb_mcp_tools)
 
 listenai_library_sources(empty.c)
 

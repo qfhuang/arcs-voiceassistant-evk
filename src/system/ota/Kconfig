@@ -1,0 +1,51 @@
+menu "Application OTA"
+
+config APP_BOOT_API
+    bool "Local boot public API"
+    default n
+    help
+      Link the prebuilt boot public API from src/system/ota/libuboot_api.a
+      and use the headers in src/system/ota. This keeps applications from
+      compiling against arcs-sdk/system/uboot sources.
+
+config APP_OTA
+    bool "APP-side OTA trigger support"
+    default n
+    select APP_BOOT_API
+    help
+      Enable APP-side OTA trigger support. APP code and shell commands submit
+      requests through the U-Boot OTA API, and the boot recovery image reads
+      and applies OTA packages.
+
+choice APP_OTA_SOURCE
+    prompt "Configured APP OTA package source"
+    depends on APP_OTA
+    default APP_OTA_SOURCE_TF
+
+config APP_OTA_SOURCE_TF
+    bool "TF card package"
+    help
+      Use TF/SD filesystem packages by default in the OTA shell command.
+
+config APP_OTA_SOURCE_FLASH
+    bool "Flash staged package"
+    help
+      Use flash-staged packages by default in the OTA shell command. The
+      package offset and size are passed at runtime.
+
+endchoice
+
+config APP_OTA_DEFAULT_TF_PATH
+    string "Default TF OTA package path"
+    depends on APP_OTA && APP_OTA_SOURCE_TF
+    default "download/update.txz"
+    help
+      Default TF request path used by the OTA shell command. Runtime
+      filesystem checks map it to /SD:/download/update.txz.
+
+config APP_OTA_LOG_DRAIN_DELAY_MS
+    int "OTA reboot log drain delay in milliseconds"
+    depends on APP_OTA
+    default 200
+
+endmenu

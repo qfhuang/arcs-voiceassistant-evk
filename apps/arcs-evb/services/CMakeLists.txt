@@ -1,4 +1,4 @@
-listenai_library_named(app-services)
+listenai_psram_library_named(app-services)
 listenai_library_sources(
     service_led.c
     service_brightness.c

@@ -1,0 +1,10 @@
+out: ./image/emmc_merged.img
+size_gib: 5
+fill_byte: 0x00
+allow_overlap: false
+parts:
+  - ./image/emmc_mbr.bin@0x0
+  - file: ./image/emmc_custom_data.bin
+    offset: 0x800
+  - file: ./image/fatfs_emmc.bin #./image/emmc_p1_fat32.bin
+    offset: 0x20000000

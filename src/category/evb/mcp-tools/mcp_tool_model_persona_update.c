@@ -5,7 +5,7 @@
 #include "lisa_log.h"
 
 #include "mcp.h"
-#include "voice_msg.h"
+#include "pdk_msg.h"
 
 #define TAG "mcp_model_persona_update"
 
@@ -52,8 +52,8 @@ static cJSON *model_persona_update_call(const char *id, const char *name, cJSON 
     (void)args;
 
     LOGI("Tool call received, tool=%s, id=%s", name ? name : "NULL", id ? id : "NULL");
-    voice_msg_pub(VOICE_MSG_CLOUD_OPEN_INFO, NULL, 0);
-    LOGI("VOICE_MSG_CLOUD_OPEN_INFO published");
+    pdk_msg_pub(PDK_MSG_CLOUD_OPEN_INFO, NULL, 0);
+    LOGI("PDK_MSG_CLOUD_OPEN_INFO published");
 
     cJSON *result = mcp_tool_call_result_create(name);
     if (!result) {
