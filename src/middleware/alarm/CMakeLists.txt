@@ -1,4 +1,4 @@
-listenai_library_named(aiui_alarm)
+listenai_psram_library_named(aiui_alarm)
 
 listenai_library_sources(
     alarm_aiui.c

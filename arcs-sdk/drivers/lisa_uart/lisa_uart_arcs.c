@@ -26,6 +26,8 @@
 
 #define LOG_TAG "lisa_uart_arcs"
 #include <lisa_log.h>
+/* 早期初始化阶段（PRE_SYSTEM_INIT）日志不可用，静默处理 */
+#define UART_INIT_LOGE(tag, fmt, ...) LISA_LOGE(tag, fmt, ##__VA_ARGS__)
 
 /* DMA 缓冲区对齐检查宏 */
 #define IS_DMA_BUFFER_ALIGNED(buf, len) \
@@ -76,6 +78,7 @@ typedef struct {
     /* 状态标志 */
     volatile bool enabled;            /* 接收是否已启用 */
     volatile bool overflow;           /* 溢出标志: true 表示缓冲区已满,驱动已停止接收 */
+    volatile bool rx_paused;          /* 接收暂停标志: IDLE 中断时无空闲缓冲区,暂停接收等待消费 */
 } lisa_uart_rx_circular_buf_t;
 
 /* ===== UART 设备私有数据 ===== */
@@ -301,8 +304,9 @@ static void uart_hal_event_callback(uint32_t event, void *workspace)
 
     lisa_uart_rx_circular_buf_t *circ = priv->rx_circ_buf;
 
-    LISA_LOGD(LOG_TAG, "uart event callback: 0x%08X, circ=%p, enabled=%d, overflow=%d",
-              event, circ, circ ? circ->enabled : -1, circ ? circ->overflow : -1);
+    LISA_LOGD(LOG_TAG, "ISR event=0x%08X, enabled=%d, overflow=%d, active=%u, ready=%u",
+              event, circ ? circ->enabled : -1, circ ? circ->overflow : -1,
+              circ ? circ->active_idx : 0, circ ? circ->ready_idx : 0);
 
     /* ===== 发送完成中断 ===== */
     if (event & CSK_UART_EVENT_SEND_COMPLETE) {
@@ -322,14 +326,15 @@ static void uart_hal_event_callback(uint32_t event, void *workspace)
 
     /* ===== 接收完成中断 (缓冲区满) ===== */
     if (event & CSK_UART_EVENT_RECEIVE_COMPLETE) {
-        LISA_LOGD(LOG_TAG, ">>> RECEIVE_COMPLETE EVENT TRIGGERED <<<");
+        LISA_LOGD(LOG_TAG, ">>> RECEIVE_COMPLETE <<<");
 
         if (circ && circ->enabled && !circ->overflow) {
             /* 获取接收长度 */
             uint32_t rx_count = UART_GetRxCount(priv->hal_handler);
 
-            LISA_LOGD(LOG_TAG, "RECEIVE_COMPLETE: rx_count=%u, active_idx=%u, ready_idx=%u",
-                      rx_count, circ->active_idx, circ->ready_idx);
+            LISA_LOGD(LOG_TAG, "RX_COMP: cnt=%u, active=%u, ready=%u, buf0_len=%u, buf1_len=%u",
+                      rx_count, circ->active_idx, circ->ready_idx,
+                      circ->buffers_len[0], circ->buffers_len[1]);
 
             /* Cache invalidate (DMA 模式) */
 #if CONFIG_DCACHE_ENABLE
@@ -345,16 +350,20 @@ static void uart_hal_event_callback(uint32_t event, void *workspace)
             /* 计算下一个要使用的缓冲区索引 */
             uint32_t next_idx = (circ->active_idx + 1) % circ->buffer_count;
 
-            /* 检查溢出: 下一个缓冲区是否还有未读数据 */
+            /* 检查: 下一个缓冲区是否还有未读数据 */
             if (circ->buffers_len[next_idx] != 0) {
-                /* 缓冲区溢出: 下一个缓冲区还有数据未读,应用层读取太慢 */
-                LISA_LOGW(LOG_TAG, "!!! OVERFLOW in RECEIVE_COMPLETE: next_idx=%u has %u bytes unread (active_idx=%u, rx_count=%u)",
-                          next_idx, circ->buffers_len[next_idx] & BUFFER_LEN_MASK, circ->active_idx, rx_count);
-                UART_Control(priv->hal_handler, CSK_UART_ABORT_RECEIVE, 1);
-                circ->overflow = true;
-                circ->enabled = false;
+                /*
+                 * 所有缓冲区已满，暂停接收等待应用层消费。
+                 * 不标记为 overflow，因为当前数据完整。
+                 * 应用层消费缓冲区后会在 read_sync 中重启 UART_Receive。
+                 *
+                 * 注意：暂停期间 UART 硬件仍在接收，数据会进入 FIFO。
+                 * FIFO 有 64 字节，在 921600 波特率下约 0.7ms 填满。
+                 * 应用层需要在 FIFO 溢出前消费并恢复接收。
+                 */
+                circ->rx_paused = true;
                 priv->rx_busy = false;
-                LISA_LOGW(LOG_TAG, "RX buffer overflow, reception stopped");
+                LISA_LOGD(LOG_TAG, "RX paused: all buffers full after RECV_COMP, waiting for consumer");
                 lisa_semaphore_give(circ->data_sem);
                 goto user_callback;
             }
@@ -387,23 +396,21 @@ static void uart_hal_event_callback(uint32_t event, void *workspace)
 
     /* ===== 空闲中断 (不定长数据) ===== */
     if (event & CSK_UART_EVENT_RX_TIMEOUT) {
-        LISA_LOGD(LOG_TAG, ">>> IDLE TIMEOUT EVENT TRIGGERED <<<");
+        LISA_LOGD(LOG_TAG, ">>> IDLE TIMEOUT <<<");
 
         if (circ && circ->enabled && !circ->overflow) {
             /* 先获取已接收的字节数（在中止之前） */
             uint32_t rx_count = UART_GetRxCount(priv->hal_handler);
 
-            LISA_LOGD(LOG_TAG, "Before ABORT: rx_count=%u", rx_count);
-
-            /* 中止当前接收 */
-            UART_Control(priv->hal_handler, CSK_UART_ABORT_RECEIVE, 1);
-
-            LISA_LOGD(LOG_TAG, "=== IDLE INT START ===");
-            LISA_LOGD(LOG_TAG, "rx_count=%u, active_idx=%u, ready_idx=%u",
-                      rx_count, circ->active_idx, circ->ready_idx);
+            LISA_LOGD(LOG_TAG, "IDLE: cnt=%u, active=%u, ready=%u, buf0_len=%u, buf1_len=%u",
+                      rx_count, circ->active_idx, circ->ready_idx,
+                      circ->buffers_len[0], circ->buffers_len[1]);
 
             if (rx_count > 0) {
-                LISA_LOGD(LOG_TAG, "rx_count > 0, checking overflow condition");
+                /*
+                 * 有实际数据：中止当前接收，处理数据，然后启动下一个缓冲区。
+                 */
+                UART_Control(priv->hal_handler, CSK_UART_ABORT_RECEIVE, 1);
 
                 /* Cache invalidate (DMA 模式) */
 #if CONFIG_DCACHE_ENABLE
@@ -419,20 +426,19 @@ static void uart_hal_event_callback(uint32_t event, void *workspace)
                 /* 计算下一个要使用的缓冲区索引 */
                 uint32_t next_idx = (circ->active_idx + 1) % circ->buffer_count;
 
-                /* 检查溢出: 下一个缓冲区是否还有未读数据 */
+                /* 检查下一个缓冲区是否还有未读数据 */
                 if (circ->buffers_len[next_idx] != 0) {
-                    /* 缓冲区溢出: 下一个缓冲区还有数据未读,应用层读取太慢 */
-                    LISA_LOGW(LOG_TAG, "!!! OVERFLOW in RX_TIMEOUT: next_idx=%u has %u bytes unread (active_idx=%u, rx_count=%u)",
-                              next_idx, circ->buffers_len[next_idx] & BUFFER_LEN_MASK, circ->active_idx, rx_count);
-                    circ->overflow = true;
-                    circ->enabled = false;
+                    /*
+                     * IDLE 中断表示发送方已停止发送，当前数据完整且安全。
+                     * 不标记为 overflow，而是暂停接收等待应用层消费缓冲区。
+                     * 应用层消费后会在 read_sync 中重启 UART_Receive。
+                     */
+                    circ->rx_paused = true;
                     priv->rx_busy = false;
-                    LISA_LOGW(LOG_TAG, "RX buffer overflow, reception stopped");
+                    LISA_LOGD(LOG_TAG, "RX paused: all buffers full after IDLE, waiting for consumer");
                     lisa_semaphore_give(circ->data_sem);
                     goto user_callback;
                 }
-
-                LISA_LOGD(LOG_TAG, "No overflow, switching to next buffer");
 
                 /* 切换到下一个缓冲区 */
                 circ->active_idx = next_idx;
@@ -444,16 +450,20 @@ static void uart_hal_event_callback(uint32_t event, void *workspace)
                 }
 #endif
 
-                LISA_LOGD(LOG_TAG, "Switching to next buffer: next_idx=%u", next_idx);
-
                 /* 启动下一个缓冲区接收 */
                 UART_Receive(priv->hal_handler, circ->buffers[next_idx], circ->buffer_size);
 
-                LISA_LOGD(LOG_TAG, "Giving semaphore to wake up read_sync");
                 /* 通知应用层有新数据 */
                 lisa_semaphore_give(circ->data_sem);
-
-                LISA_LOGD(LOG_TAG, "=== IDLE INT END ===");
+            } else {
+                /*
+                 * rx_count == 0 的虚假超时中断（通常发生在 UART ENABLE 循环后）。
+                 * HAL 的 IRQ handler 处理 RX_TIMEOUT 时，如果未达到 rx_num，
+                 * 不会做 RECEIVE_COMPLETE，RX 中断仍然使能，rx_busy 仍为 1。
+                 * 此时 HAL 仍处于正常的接收状态，无需任何操作。
+                 * 如果 ABORT_RECEIVE + UART_Receive 重启，会因为 IRQ_CAUSE 中
+                 * 残留的 RX_TIMEOUT 位导致 ISR 立即再次触发，形成无限循环。
+                 */
             }
         } else {
             /* 没有使用循环缓冲区，使用原有逻辑 */
@@ -615,21 +625,14 @@ static int arcs_uart_configure(lisa_device_t *dev, const lisa_uart_config_t *con
     /* 默认使能发送 */
     UART_Control(priv->hal_handler, CSK_UART_CONTROL_TX, 1);
 
-    /* 创建发送和接收信号量（如果尚未创建） */
+    /* 创建发送和接收信号量（如果尚未创建）
+     * 早期初始化阶段（heap 不可用）跳过信号量创建，poll_out 不依赖信号量 */
     if (!priv->tx_sem) {
         priv->tx_sem = lisa_semaphore_create(1);
-        if (!priv->tx_sem) {
-            LISA_LOGE(LOG_TAG, "Failed to create tx semaphore");
-            return LISA_DEVICE_ERR_NO_MEM;
-        }
     }
 
     if (!priv->rx_sem) {
         priv->rx_sem = lisa_semaphore_create(1);
-        if (!priv->rx_sem) {
-            LISA_LOGE(LOG_TAG, "Failed to create rx semaphore");
-            return LISA_DEVICE_ERR_NO_MEM;
-        }
     }
 
     /* 配置循环接收缓冲区 */
@@ -647,11 +650,10 @@ static int arcs_uart_configure(lisa_device_t *dev, const lisa_uart_config_t *con
             priv->rx_circ_buf = NULL;
         }
 
-        /* 分配新缓冲区 */
+        /* 分配新缓冲区（早期阶段 heap 不可用时跳过，后续可重新 configure） */
         priv->rx_circ_buf = uart_rx_circular_buf_alloc(&config->rx_buf_config);
         if (!priv->rx_circ_buf) {
-            LISA_LOGE(LOG_TAG, "Failed to allocate rx circular buffers");
-            return LISA_DEVICE_ERR_NO_MEM;
+            LISA_LOGW(LOG_TAG, "Failed to allocate rx circular buffers, rx disabled");
         }
     }
 
@@ -831,11 +833,15 @@ static int arcs_uart_read_sync(lisa_device_t *dev, uint8_t *buf, uint32_t len, u
 
     /* 检查接收是否已使能 */
     if (!circ->enabled) {
-        /* 检查是否是溢出导致的禁用 */
         if (circ->overflow) {
-            return LISA_DEVICE_ERR_OVERFLOW;
+            /* 溢出时缓冲区中可能仍有未读数据，先尝试读取 */
+            if (circ->buffers_len[circ->ready_idx] == 0) {
+                return LISA_DEVICE_ERR_OVERFLOW;
+            }
+            /* 有数据，继续进入读取循环 */
+        } else {
+            return LISA_DEVICE_ERR_NOT_READY;
         }
-        return LISA_DEVICE_ERR_NOT_READY;
     }
 
     uint32_t total_read = 0;
@@ -851,7 +857,7 @@ static int arcs_uart_read_sync(lisa_device_t *dev, uint8_t *buf, uint32_t len, u
             bool is_idle = (buf_len_with_flag & BUFFER_IDLE_FLAG) != 0;
             uint32_t buf_len = buf_len_with_flag & BUFFER_LEN_MASK;
 
-            LISA_LOGD(LOG_TAG, "[read_sync] Buffer %u has data: len=%u, is_idle=%d, read_offset=%u",
+            LISA_LOGD(LOG_TAG, "[read_sync] buf %u has data: len=%u, idle=%d, offset=%u",
                       circ->ready_idx, buf_len, is_idle, circ->read_offset);
 
             /* 计算可读取长度 */
@@ -871,11 +877,40 @@ static int arcs_uart_read_sync(lisa_device_t *dev, uint8_t *buf, uint32_t len, u
                           circ->ready_idx, is_idle, total_read);
 
                 /* 清空当前缓冲区（中断可以重新使用） */
-                circ->buffers_len[circ->ready_idx] = 0;
+                uint32_t freed_idx = circ->ready_idx;
+                circ->buffers_len[freed_idx] = 0;
                 circ->read_offset = 0;
 
                 /* 移动到下一个缓冲区 */
                 circ->ready_idx = (circ->ready_idx + 1) % circ->buffer_count;
+
+                /* 如果接收暂停且刚释放了缓冲区，重启 UART 接收 */
+                if (circ->rx_paused) {
+                    UART_RESOURCES *uart_res = (UART_RESOURCES *)priv->hal_handler;
+
+                    /*
+                     * 暂停期间 UART 硬件仍在接收数据到 FIFO。
+                     * 检查是否发生了硬件 FIFO 溢出，如果是则清理。
+                     */
+                    if (uart_res->reg->REG_STATUS.all & UART_RX_OVERFLOW_ERR) {
+                        /* FIFO 溢出：排空 FIFO 并重置 */
+                        uint32_t drain = 0;
+                        while (uart_res->reg->REG_STATUS.bit.RX_FIFO_LEVEL > 0 && drain < 128) {
+                            (void)uart_res->reg->REG_RXTX_BUFFER.all;
+                            drain++;
+                        }
+                        uart_res->reg->REG_CMD_SET.bit.RX_FIFO_RESET = 1;
+                        uart_res->reg->REG_STATUS.all = UART_RX_OVERFLOW_ERR;
+                        (void)uart_res->reg->REG_IRQ_CAUSE.all;
+                        LISA_LOGD(LOG_TAG, "[read_sync] FIFO overflow during pause, drained %u bytes", drain);
+                    }
+
+                    circ->active_idx = freed_idx;
+                    circ->rx_paused = false;
+                    priv->rx_busy = true;
+                    UART_Receive(priv->hal_handler, circ->buffers[freed_idx], circ->buffer_size);
+                    LISA_LOGD(LOG_TAG, "[read_sync] Resumed RX on buffer %u", freed_idx);
+                }
 
                 /* 如果是空闲中断触发的数据，立即返回 */
                 if (is_idle) {
@@ -899,8 +934,15 @@ static int arcs_uart_read_sync(lisa_device_t *dev, uint8_t *buf, uint32_t len, u
             continue;  /* 重新进入循环，检查下一个缓冲区 */
         }
 
-        /* ===== 2. 当前 ready_idx 没有数据，等待信号量 ===== */
-        LISA_LOGD(LOG_TAG, "[read_sync] No data in buffer %u, waiting for semaphore (total_read=%u, remaining=%u)",
+        /* ===== 2. 当前 ready_idx 没有数据 ===== */
+
+        /* 如果已溢出且数据已读完，返回已读数据或 OVERFLOW */
+        if (circ->overflow) {
+            LISA_LOGW(LOG_TAG, "[read_sync] Overflow, all data drained, total_read=%u", total_read);
+            return (total_read > 0) ? (int)total_read : LISA_DEVICE_ERR_OVERFLOW;
+        }
+
+        LISA_LOGD(LOG_TAG, "[read_sync] No data in buf %u, waiting (total_read=%u, remaining=%u)",
                   circ->ready_idx, total_read, remaining);
 
         /* 计算剩余超时时间 */
@@ -916,8 +958,9 @@ static int arcs_uart_read_sync(lisa_device_t *dev, uint8_t *buf, uint32_t len, u
 
         /* 信号量获取成功，检查溢出和禁用状态 */
         if (circ->overflow) {
-            LISA_LOGW(LOG_TAG, "[read_sync] Overflow detected");
-            return LISA_DEVICE_ERR_OVERFLOW;
+            /* 溢出时缓冲区中可能有未读数据，回到循环顶部继续读取 */
+            LISA_LOGW(LOG_TAG, "[read_sync] Overflow detected, draining remaining data");
+            continue;
         }
 
         if (!circ->enabled) {
@@ -1069,6 +1112,7 @@ static int arcs_uart_rx_enable(lisa_device_t *dev)
     circ->ready_idx = 0;
     circ->read_offset = 0;
     circ->overflow = false;
+    circ->rx_paused = false;
 
     /* 清空所有缓冲区的长度标记 */
     for (uint32_t i = 0; i < circ->buffer_count; i++) {
@@ -1077,6 +1121,75 @@ static int arcs_uart_rx_enable(lisa_device_t *dev)
 
     /* 清空信号量 */
     lisa_semaphore_clear(circ->data_sem);
+
+    /*
+     * 清理 UART 硬件残留状态。
+     *
+     * 先中止 HAL 层接收操作，再直接操作寄存器清理硬件状态：
+     * 中止接收 → 关中断 → 排空FIFO → 重置FIFO → 清错误 →
+     * 清pending中断 → 确保ENABLE=1 → 清HAL状态。
+     */
+    {
+        UART_RESOURCES *uart_res = (UART_RESOURCES *)priv->hal_handler;
+        UART_RegDef *reg = uart_res->reg;
+
+        /* 中止 HAL 层当前接收操作，清除 rx_num/rx_cnt/rx_buf 等内部状态 */
+        UART_Control(priv->hal_handler, CSK_UART_ABORT_RECEIVE, 1);
+
+        /* 关闭所有 RX 中断 */
+        reg->REG_IRQ_MASK.all &= ~(UART_RX_DATA_AVAILABLE
+                                  | UART_RX_TIMEOUT
+                                  | UART_RX_LINE_ERR
+                                  | UART_RX_DMA_DONE
+                                  | UART_RX_DMA_TIMEOUT);
+
+        /* 排空 RX FIFO */
+        uint32_t drain_count = 0;
+        while (reg->REG_STATUS.bit.RX_FIFO_LEVEL > 0 && drain_count < 128) {
+            (void)reg->REG_RXTX_BUFFER.all;
+            drain_count++;
+        }
+
+        /* FIFO 重置 */
+        reg->REG_CMD_SET.bit.RX_FIFO_RESET = 1;
+
+        /* 清除错误状态位 */
+        reg->REG_STATUS.all = UART_RX_OVERFLOW_ERR
+                            | UART_TX_OVERFLOW_ERR
+                            | UART_RX_PARITY_ERR
+                            | UART_RX_FRAMING_ERR
+                            | UART_RX_BREAK_INT;
+
+        /* 读取 IRQ_CAUSE 消除所有 pending 中断 */
+        (void)reg->REG_IRQ_CAUSE.all;
+
+        /* 确保 UART ENABLE 位为 1（rx_disable 关闭 RX 后 ENABLE 可能为 0） */
+        if (!reg->REG_CTRL.bit.ENABLE) {
+            reg->REG_CTRL.bit.ENABLE = 1;
+            uart_res->info->flags |= UART_FLAG_TX_ENABLED;
+        }
+
+        /* 清除 HAL 层的 RX 状态 */
+        uart_res->info->rx_status.rx_overflow = 0U;
+        uart_res->info->rx_status.rx_framing_error = 0U;
+        uart_res->info->rx_status.rx_parity_error = 0U;
+        uart_res->info->rx_status.rx_break = 0U;
+        uart_res->info->rx_status.rx_busy = 0U;
+
+        /* 清除 HAL 层的接收计数，防止残留数据触发虚假完成事件 */
+        uart_res->info->xfer.rx_num = 0U;
+        uart_res->info->xfer.rx_cnt = 0U;
+        uart_res->info->xfer.rx_buf = NULL;
+    }
+
+    /*
+     * 必须在 UART_Receive() 之前设置 enabled=true 和 rx_busy=true，
+     * 因为 UART_Receive() 会立即使能 RX 中断。如果新数据很快到达，
+     * ISR 会在 UART_Receive() 返回前触发。ISR 检查 circ->enabled
+     * 来决定走循环缓冲区路径还是旧路径。
+     */
+    circ->enabled = true;
+    priv->rx_busy = true;
 
     /* Cache invalidate (DMA 模式) */
 #if CONFIG_DCACHE_ENABLE
@@ -1089,6 +1202,8 @@ static int arcs_uart_rx_enable(lisa_device_t *dev)
     int32_t ret = UART_Receive(priv->hal_handler, circ->buffers[0], circ->buffer_size);
     if (ret != CSK_DRIVER_OK) {
         LISA_LOGE(LOG_TAG, "Failed to start UART receive: %d", ret);
+        circ->enabled = false;
+        priv->rx_busy = false;
         return LISA_DEVICE_ERR_IO;
     }
 
@@ -1096,13 +1211,11 @@ static int arcs_uart_rx_enable(lisa_device_t *dev)
     ret = UART_Control(priv->hal_handler, CSK_UART_CONTROL_RX, 1);
     if (ret != CSK_DRIVER_OK) {
         LISA_LOGE(LOG_TAG, "Failed to enable UART RX: %d", ret);
+        circ->enabled = false;
+        priv->rx_busy = false;
         return LISA_DEVICE_ERR_IO;
     }
 
-    circ->enabled = true;
-    priv->rx_busy = true;
-
-    LISA_LOGI(LOG_TAG, "RX circular buffer enabled");
     return LISA_DEVICE_OK;
 }
 
@@ -1130,11 +1243,12 @@ static int arcs_uart_rx_disable(lisa_device_t *dev)
 
         circ->enabled = false;
         circ->overflow = false;
+        circ->rx_paused = false;
 
         /* 释放信号量，避免 read_sync 永久阻塞 */
         lisa_semaphore_give(circ->data_sem);
 
-        LISA_LOGI(LOG_TAG, "RX circular buffer disabled");
+        LISA_LOGD(LOG_TAG, "RX circular buffer disabled");
     }
 
     priv->rx_busy = false;
@@ -1258,19 +1372,19 @@ static int arcs_uart0_init(void)
     /* 获取 HAL UART0 句柄 */
     uart0_priv.hal_handler = UART0();
     if (!uart0_priv.hal_handler) {
-        LISA_LOGE(LOG_TAG, "Failed to get UART0 handler");
+        UART_INIT_LOGE(LOG_TAG, "Failed to get UART0 handler");
         return LISA_DEVICE_ERR_INIT_FAIL;
     }
 
     /* 初始化 HAL UART，注册事件回调 */
     if (UART_Initialize(uart0_priv.hal_handler, uart_hal_event_callback, &uart0_priv) != CSK_DRIVER_OK) {
-        LISA_LOGE(LOG_TAG, "Failed to initialize UART0");
+        UART_INIT_LOGE(LOG_TAG, "Failed to initialize UART0");
         return LISA_DEVICE_ERR_INIT_FAIL;
     }
 
     /* 上电 */
     if (UART_PowerControl(uart0_priv.hal_handler, CSK_POWER_FULL) != CSK_DRIVER_OK) {
-        LISA_LOGE(LOG_TAG, "Failed to power on UART0");
+        UART_INIT_LOGE(LOG_TAG, "Failed to power on UART0");
         return LISA_DEVICE_ERR_INIT_FAIL;
     }
 
@@ -1289,19 +1403,19 @@ static int arcs_uart1_init(void)
     /* 获取 HAL UART1 句柄 */
     uart1_priv.hal_handler = UART1();
     if (!uart1_priv.hal_handler) {
-        LISA_LOGE(LOG_TAG, "Failed to get UART1 handler");
+        UART_INIT_LOGE(LOG_TAG, "Failed to get UART1 handler");
         return LISA_DEVICE_ERR_INIT_FAIL;
     }
 
     /* 初始化 HAL UART，注册事件回调 */
     if (UART_Initialize(uart1_priv.hal_handler, uart_hal_event_callback, &uart1_priv) != CSK_DRIVER_OK) {
-        LISA_LOGE(LOG_TAG, "Failed to initialize UART1");
+        UART_INIT_LOGE(LOG_TAG, "Failed to initialize UART1");
         return LISA_DEVICE_ERR_INIT_FAIL;
     }
 
     /* 上电 */
     if (UART_PowerControl(uart1_priv.hal_handler, CSK_POWER_FULL) != CSK_DRIVER_OK) {
-        LISA_LOGE(LOG_TAG, "Failed to power on UART1");
+        UART_INIT_LOGE(LOG_TAG, "Failed to power on UART1");
         return LISA_DEVICE_ERR_INIT_FAIL;
     }
 
@@ -1320,19 +1434,19 @@ static int arcs_uart2_init(void)
     /* 获取 HAL UART2 句柄 */
     uart2_priv.hal_handler = UART2();
     if (!uart2_priv.hal_handler) {
-        LISA_LOGE(LOG_TAG, "Failed to get UART2 handler");
+        UART_INIT_LOGE(LOG_TAG, "Failed to get UART2 handler");
         return LISA_DEVICE_ERR_INIT_FAIL;
     }
 
     /* 初始化 HAL UART，注册事件回调 */
     if (UART_Initialize(uart2_priv.hal_handler, uart_hal_event_callback, &uart2_priv) != CSK_DRIVER_OK) {
-        LISA_LOGE(LOG_TAG, "Failed to initialize UART2");
+        UART_INIT_LOGE(LOG_TAG, "Failed to initialize UART2");
         return LISA_DEVICE_ERR_INIT_FAIL;
     }
 
     /* 上电 */
     if (UART_PowerControl(uart2_priv.hal_handler, CSK_POWER_FULL) != CSK_DRIVER_OK) {
-        LISA_LOGE(LOG_TAG, "Failed to power on UART2");
+        UART_INIT_LOGE(LOG_TAG, "Failed to power on UART2");
         return LISA_DEVICE_ERR_INIT_FAIL;
     }
 
@@ -1361,13 +1475,21 @@ static const lisa_uart_api_t arcs_uart_api = {
 };
 
 /* ===== 设备注册 ===== */
-/* 注意:不要轻易修改设备名称(uart0/uart1/uart2),终端(console)会依赖这些名称 */
+/* 当 console UART 后端启用时，所有 UART 使用 EARLY 级别以支持早期初始化 */
+#ifdef CONFIG_CONSOLE_UART_EARLY_INIT
+#define UART_INIT_LEVEL  LISA_DEVICE_LEVEL_EARLY
+#define UART_INIT_PRIO   LISA_DEVICE_PRIORITY_CRITICAL
+#else
+#define UART_INIT_LEVEL  LISA_DEVICE_LEVEL_NORMAL
+#define UART_INIT_PRIO   LISA_DEVICE_PRIORITY_NORMAL
+#endif
+
 #ifdef CONFIG_LISA_UART0
-LISA_DEVICE_REGISTER(uart0, &arcs_uart_api, &uart0_priv, NULL, arcs_uart0_init, LISA_DEVICE_PRIORITY_NORMAL);
+LISA_DEVICE_REGISTER(uart0, &arcs_uart_api, &uart0_priv, NULL, arcs_uart0_init, UART_INIT_LEVEL, UART_INIT_PRIO);
 #endif
 #ifdef CONFIG_LISA_UART1
-LISA_DEVICE_REGISTER(uart1, &arcs_uart_api, &uart1_priv, NULL, arcs_uart1_init, LISA_DEVICE_PRIORITY_NORMAL);
+LISA_DEVICE_REGISTER(uart1, &arcs_uart_api, &uart1_priv, NULL, arcs_uart1_init, UART_INIT_LEVEL, UART_INIT_PRIO);
 #endif
 #ifdef CONFIG_LISA_UART2
-LISA_DEVICE_REGISTER(uart2, &arcs_uart_api, &uart2_priv, NULL, arcs_uart2_init, LISA_DEVICE_PRIORITY_NORMAL);
+LISA_DEVICE_REGISTER(uart2, &arcs_uart_api, &uart2_priv, NULL, arcs_uart2_init, UART_INIT_LEVEL, UART_INIT_PRIO);
 #endif

@@ -1,0 +1,45 @@
+menuconfig WORDSEG
+    bool "Enable wordseg module"
+    default y
+    help
+        Enable the wordseg module and its related resource configuration.
+
+if WORDSEG
+
+config WORDSEG_HASH_RES_EMMC_ADDR
+    hex "emmc res offset addr"
+    default 0xd700000
+    help
+        Offset address of the algorithm resource in emmc
+
+config WORDSEG_HASH_RES_SIZE
+    int "hash res size"
+    default 3265568
+    help
+        Size of the algorithm resource in emmc
+
+config WORDSEG_DATA_RES_EMMC_ADDR
+    hex "emmc res offset addr"
+    default 0xE000000
+    help
+        Offset address of the algorithm resource in emmc
+
+config WORDSEG_DATA_RES_SIZE
+    int "data res size"
+    default 7714615
+    help
+        Size of the algorithm resource in emmc
+
+config WORDSEG_BUILD_SOURCE
+    bool "wordseg build source"
+    default n
+    help
+        Build wordseg from source instead of linking the bundled prebuilt
+        library. If the local cached source tree is missing, the build system
+        clones https://cloud.listenai.com/CSKG836746/arcs-sdk/wordseg.git to
+        modules/wordseg/source, then uses the cloned include and source
+        directories for compilation. After a successful source build, the
+        generated library and headers are copied back to
+        modules/wordseg/libwordseg.a and modules/wordseg/include.
+
+endif

@@ -1,4 +1,4 @@
-listenai_library_named(romfs)
+listenai_psram_library_named(romfs)
 
 listenai_library_sources(
     romfs.c

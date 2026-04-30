@@ -1,6 +1,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "project_version.h"
+#include "uboot_wdt_api.h"
 
 #define TAG "main"
 
@@ -14,12 +15,14 @@
 #include "service_camera.h"
 #include "service_alarm.h"
 
-#include "voice_msg.h"
+#include "pdk_msg.h"
 #include "lisa_kv.h"
+#if CONFIG_WIFI_MANAGER
 #include "wifi_manager/wifi_manager.h"
+#endif
 #include "app_datas.h"
 #include "tone.h"
-#include "voice_player_comm.h"
+#include "pdk_player_comm.h"
 #include "app_player.h"
 
 extern void listen_set_volume(int volume);
@@ -39,20 +42,20 @@ void factory_reset(void)
     sys_platform_sw_full_reset();
 }
 
-static void voice_system_network_probe_success(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
+static void pdk_system_network_probe_success(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
     service_alarm_init();
 }
 
 static void button_changed(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
-    voice_msg_button_evt_t *evt = (voice_msg_button_evt_t *)data;
+    pdk_msg_button_evt_t *evt = (pdk_msg_button_evt_t *)data;
 
-    if (evt->button_id == 2 && evt->action == VOICE_MSG_BUTTON_ACTION_REPEAT_CLICK) {
+    if (evt->button_id == 2 && evt->action == PDK_MSG_BUTTON_ACTION_REPEAT_CLICK) {
         factory_reset();
     }
 
-    if (evt->button_id == 2 && evt->action == VOICE_MSG_BUTTON_ACTION_CLICK) {
+    if (evt->button_id == 2 && evt->action == PDK_MSG_BUTTON_ACTION_CLICK) {
         struct app_datas *app_datas = get_app_datas();
         if (app_datas && app_datas->wifi_connected == 0) {
             LOGI("K3 clicked in offline mode, entering BLE config mode");
@@ -67,16 +70,16 @@ int main(int argc, char **argv)
 {
     LOGI("Application version: %s-%s", PROJECT_VERSION_STR, PROJECT_VERSION_COMMIT);
 
-    boot_watchdog_feed();
+    uboot_wdt_feed();
 
-    voice_msg_sub(VOICE_MSG_SYSTEM_NETWORK_PROBE_SUCCESS, voice_system_network_probe_success, NULL);
-    voice_msg_sub(VOICE_MSG_BUTTON_CHANGE, button_changed, NULL);
+    pdk_msg_sub(PDK_MSG_SYSTEM_NETWORK_PROBE_SUCCESS, pdk_system_network_probe_success, NULL);
+    pdk_msg_sub(PDK_MSG_BUTTON_CHANGE, button_changed, NULL);
 
     service_led_init();
     service_volume_init();
     service_brightness_init();
     service_button_init();
-    #if !CONFIG_4G_MODULE
+    #if !CONFIG_LISA_MODEM
     service_camera_init();
     #endif
 
@@ -87,7 +90,7 @@ int main(int argc, char **argv)
 #endif
     vTaskDelay(pdMS_TO_TICKS(3000));
     while (1) {
-        boot_watchdog_feed();
+        uboot_wdt_feed();
         vTaskDelay(pdMS_TO_TICKS(100));
     }
 

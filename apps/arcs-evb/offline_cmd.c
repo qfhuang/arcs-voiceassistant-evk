@@ -1,6 +1,6 @@
 #include <string.h>
 
-#include "voice_msg.h"
+#include "pdk_msg.h"
 #include "sys_init.h"
 #include "service_led.h"
 #include "tone.h"
@@ -37,7 +37,7 @@ static void offline_cmd_msg(void *unused, uint32_t msg_id, void *data, uint32_t 
 
 static int offline_cmd_init(void)
 {
-    voice_msg_sub(VOICE_MSG_RECOGNIZED_OFFLINE_COMMAND, offline_cmd_msg, NULL);
+    pdk_msg_sub(PDK_MSG_RECOGNIZED_OFFLINE_COMMAND, offline_cmd_msg, NULL);
     return 0;
 }
 

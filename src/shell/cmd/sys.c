@@ -11,6 +11,11 @@
 #include "lisa_mem.h"
 #include "chip.h"
 
+#if defined(CONFIG_APP_BOOT_API)
+#include "sys/reboot.h"
+#include "uboot_recovery_api.h"
+#endif
+
 static int reboot_cmd_handler(int argc, char **argv)
 {
     extern void sys_platform_sw_full_reset(void);
@@ -24,6 +29,24 @@ SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) |
 
 static int recovery_cmd_handler(int argc, char **argv)
 {
+#if defined(CONFIG_APP_BOOT_API)
+    int ret;
+
+    (void)argc;
+    (void)argv;
+
+    ret = uboot_recovery_request(UBOOT_RECOVERY_MODE_SOFT);
+    if (ret != 0) {
+        printf("recovery request failed: %d\n", ret);
+        return ret;
+    }
+
+    printf("recovery request saved, rebooting\n");
+    fflush(stdout);
+    vTaskDelay(pdMS_TO_TICKS(200));
+    sys_reboot(SYS_REBOOT_SOFT);
+    return 0;
+#else
     struct boot_info {
         uint32_t reboot_cnt: 8;
         uint32_t recover_reason: 8;
@@ -58,6 +81,7 @@ static int recovery_cmd_handler(int argc, char **argv)
     IP_SYSCTRL->REG_SW_RESET_CP0.all = 0xCAFE000A;
 
     return 0;
+#endif
 }
 
 SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN, recovery,

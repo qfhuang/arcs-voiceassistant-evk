@@ -1,4 +1,4 @@
-listenai_library_named(led)
+listenai_psram_library_named(led)
 
 listenai_library_sources(
     led.c

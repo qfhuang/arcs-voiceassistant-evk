@@ -95,6 +95,8 @@
 #endif
 #endif
 
+#define NET_KEEP_ALIVE_PERIOD 30000
+
 /// netif handle
 typedef struct netif_handle
 {
@@ -108,7 +110,7 @@ typedef void (*cb_fhost_tx)(uint32_t frame_id, bool acknowledged, void *arg);
 typedef struct net_if_call_fun_t
 {
     void (*net_init_done_cb)(void);
-    int (*tx_start_fn)(net_if_t *net_if, net_buf_tx_t *net_buf,
+    int (*tx_start_fn)(net_if_t *net_if, void *net_buf,
                           cb_fhost_tx cfm_cb, void *cfm_cb_arg);
     int32_t (*tx_start_from_ipc)(void *param);
     void (*rx_push_from_ipc)(void *net_buf);
@@ -578,8 +580,6 @@ net_if_t *net_if_get(int wifi_idx);
 int16_t net_if_to_idx(net_if_t *net_if);
 bool net_ip_task_avail(void);
 void net_tx_cfm(uint32_t frame_id, bool acknowledged, void *arg);
-void net_dhcps_start(struct netif * netif);
-void net_dhcps_stop(void);
 void net_wifi_init_done(void);
 ls_err_t lwip_pbuf_alloc(const struct pbuf ** pbuf, pbuf_layer layer, u16_t length, pbuf_type type);
 ls_err_t lwip_pbuf_free(struct pbuf *p, uint8_t *count);
@@ -589,7 +589,6 @@ void *net_tx_alloc_mac_buf(net_buf_tx_t *buf, uint16_t rsv_head_len);
 bool net_is_tx_buf_copy(void);
 
 char* net_get_monitor_name(void);
-void net_arp_announce(void);
 
 /**
  * @brief DHCP status callback function type
@@ -608,6 +607,10 @@ typedef void (*net_dhcp_status_cb_t)(int vif_idx, bool success, uint32_t ip_addr
  * @param arg User-defined parameter
  */
 void net_dhcp_register_status_callback(net_dhcp_status_cb_t cb, void *arg);
+
+int32_t net_enable_keep_alive(void);
+
+int32_t net_disable_keep_alive(void);
 
 #endif // NET_AL_H_
 /**

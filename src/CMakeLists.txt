@@ -2,7 +2,7 @@
 # Voice Assistant Application Build Configuration
 # =============================================================================
 
-listenai_library_named(app)
+listenai_psram_library_named(app)
 
 # Core application source files
 add_subdirectory(category)

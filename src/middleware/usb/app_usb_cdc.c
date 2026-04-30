@@ -1,149 +1,153 @@
 /*
- * Copyright (c) 2023, LISTENAI
+ * Copyright (c) 2024, LISTENAI
  *
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * USB CDC ACM class implementation using CherryUSB.
+ *
+ * Functional description:
+ *  - Receives commands (START_RECORD / STOP_RECORD / QUERY_STATUS) from host
+ *  - Streams PCM audio frames to host when recording
+ *  - Sends MD5 hash of transferred audio on stop
+ *
+ * Changes from TinyUSB version:
+ *  - tud_cdc_n_connected()    → g_cdc_dtr flag set via usbd_cdc_acm_set_dtr()
+ *  - tud_cdc_n_read()         → data delivered via usbd_cdc_acm_bulk_out_cb +
+ *                               semaphore notification to cdc_rx_task
+ *  - tud_cdc_n_write()        → usbd_ep_start_write() + TX-done semaphore
+ *  - tud_cdc_n_write_flush()  → removed (not needed with CherryUSB)
  */
 
 #include "app_usb_cdc.h"
 #include "cdc_protocol.h"
-#include "tusb.h"
+#include "usbd_core.h"
+#include "usbd_cdc_acm.h"
+
 #include "FreeRTOS.h"
 #include "queue.h"
+#include "semphr.h"
 #include "task.h"
+
 #include "sysheap.h"
+#include "sysutils.h"
 #include <string.h>
 
 #define TAG "usb_cdc"
 #include "lisa_log.h"
 
-// 如果没有mbedtls，使用简单的MD5实现
 #ifdef CONFIG_MBEDTLS
 #include "mbedtls/md5.h"
 typedef mbedtls_md5_context md5_ctx_t;
 #else
-// 简化版MD5上下文（实际应用中应使用完整的MD5库）
 typedef struct {
     uint32_t state[4];
     uint32_t count[2];
-    uint8_t buffer[64];
+    uint8_t  buffer[64];
 } md5_ctx_t;
 #endif
 
-#define CDC_AUDIO_ITF           0  // CDC instance index for audio streaming (not interface number!)
-#define CDC_TASK_STACK_SIZE     (4 * configMINIMAL_STACK_SIZE)
-#define CDC_RX_TASK_STACK_SIZE  (4096)
-#define CDC_AUDIO_QUEUE_LENGTH  50
-#define CDC_PROTO_BUF_SIZE      4096
-#define CDC_RX_BUF_SIZE         256
+/* ------------------------------------------------------------------ */
+/* Constants                                                           */
+/* ------------------------------------------------------------------ */
+#define CDC_TASK_STACK_SIZE    (4 * configMINIMAL_STACK_SIZE)
+#define CDC_RX_TASK_STACK_SIZE 4096
+#define CDC_AUDIO_QUEUE_LEN    50
+#define CDC_CTRL_QUEUE_LEN     16
+#define CDC_PROTO_BUF_SIZE     4096
+#define CDC_RX_BUF_SIZE        512
+/* TX DMA bounce buffer: one HS bulk packet (512 B) in non-cached SRAM.
+ * Large frames (e.g. 12800-byte PCM) are written in chunks via cdc_write_bytes(),
+ * avoiding a large static buffer while keeping DMA alignment correct. */
+#define CDC_TX_CHUNK_SIZE      512
 
-// Audio data structure for queue
+/* ------------------------------------------------------------------ */
+/* DMA-accessible buffers (PSRAM, 4-byte aligned)                     */
+/* ------------------------------------------------------------------ */
+USB_NOCACHE_RAM_SECTION USB_MEM_ALIGNX static uint8_t cdc_rx_buf[CDC_RX_BUF_SIZE];
+USB_NOCACHE_RAM_SECTION USB_MEM_ALIGNX static uint8_t cdc_tx_buf[CDC_TX_CHUNK_SIZE];
+
+/* ------------------------------------------------------------------ */
+/* State                                                               */
+/* ------------------------------------------------------------------ */
+typedef struct {
+    bool     recording;
+    bool     stop_pending;
+    uint32_t seq_num;
+    uint32_t total_bytes;
+    md5_ctx_t md5_ctx;
+    bool     md5_initialized;
+} cdc_internal_state_t;
+
+static QueueHandle_t   cdc_audio_queue    = NULL;
+static QueueHandle_t   cdc_ctrl_queue     = NULL;
+static TaskHandle_t    cdc_send_task_hdl  = NULL;
+static TaskHandle_t    cdc_rx_task_hdl    = NULL;
+static cdc_internal_state_t cdc_state     = {0};
+static cdc_parser_t    cdc_parser;
+__psram_bss__ static uint8_t  parser_data_buf[CDC_PROTO_BUF_SIZE];
+
+/* Semaphores for async endpoint completion */
+static SemaphoreHandle_t cdc_tx_sem  = NULL; /* given from bulk_in callback */
+static SemaphoreHandle_t cdc_rx_sem  = NULL; /* given from bulk_out callback */
+static volatile uint32_t cdc_rx_len  = 0;
+
+/* Connection flag (set via set_dtr callback) */
+static volatile bool g_cdc_dtr = false;
+
+/* Bus ID from init */
+extern uint8_t g_usb_busid;
+extern const uint8_t g_cdc_in_ep, g_cdc_out_ep;
+
 struct cdc_audio_data {
     uint8_t *data;
     uint32_t size;
 };
 
-// CDC internal state management (renamed to avoid conflict with cdc_state_t in protocol.h)
+typedef enum {
+    CDC_CTRL_FRAME = 0,
+    CDC_CTRL_STOP_EVENT,
+} cdc_ctrl_type_t;
+static app_usb_cdc_raw_cmd_handler_t raw_cmd_handler = NULL;
+
 typedef struct {
-    bool recording;             // 是否正在录音
-    uint32_t seq_num;           // 当前序列号
-    uint32_t total_bytes;       // 已发送的总字节数
-    md5_ctx_t md5_ctx;          // MD5上下文
-    bool md5_initialized;       // MD5是否已初始化
-} cdc_internal_state_t;
+    bool active;
+    uint8_t buf[5];
+    uint32_t len;
+    uint32_t expected;
+} raw_cmd_rx_state_t;
 
-static QueueHandle_t cdc_audio_queue = NULL;
-static TaskHandle_t cdc_send_task_handle = NULL;
-static TaskHandle_t cdc_rx_task_handle = NULL;
-static cdc_internal_state_t cdc_state = {0};
-static cdc_parser_t cdc_parser;
-static uint8_t parser_data_buf[CDC_PROTO_BUF_SIZE];
+static raw_cmd_rx_state_t raw_cmd_rx = {0};
+struct cdc_ctrl_msg {
+    cdc_ctrl_type_t type;
+    uint16_t len;
+    uint8_t frame[64];
+};
 
-/**
- * @brief 简化的MD5初始化函数（仅做占位，实际应使用完整MD5库）
- */
-static void simple_md5_init(md5_ctx_t *ctx)
-{
-    // 占位函数，实际应使用完整MD5实现
-    (void)ctx;
-    memset(ctx, 0, sizeof(md5_ctx_t));
-}
-
-/**
- * @brief 简化的MD5开始函数（仅做占位）
- */
-static void simple_md5_starts(md5_ctx_t *ctx)
-{
-    // 占位函数
-    (void)ctx;
-}
-
-/**
- * @brief 简化的MD5更新函数（仅做占位，实际应使用完整MD5库）
- */
-static void simple_md5_update(md5_ctx_t *ctx, const uint8_t *input, uint32_t length)
-{
-    // 这是一个占位函数，实际应用中应该：
-    // 1. 使用mbedtls的md5库（如果CONFIG_MBEDTLS启用）
-    // 2. 或者集成一个开源的MD5实现（如md5.c）
-    // 这里仅做示意
-    (void)ctx;
-    (void)input;
-    (void)length;
-}
-
-/**
- * @brief 简化的MD5完成函数（仅做占位）
- */
-static void simple_md5_finish(md5_ctx_t *ctx, uint8_t output[16])
-{
-    // 占位函数，实际应使用完整MD5实现
-    (void)ctx;
-    memset(output, 0, 16);
-}
-
-/**
- * @brief 简化的MD5释放函数（仅做占位）
- */
-static void simple_md5_free(md5_ctx_t *ctx)
-{
-    // 占位函数
-    (void)ctx;
-}
-
-/**
- * @brief MD5初始化
- */
-static void md5_init(void)
+/* ------------------------------------------------------------------ */
+/* MD5 helpers (unchanged from TinyUSB version)                       */
+/* ------------------------------------------------------------------ */
+static void md5_init_ctx(void)
 {
 #ifdef CONFIG_MBEDTLS
     mbedtls_md5_init(&cdc_state.md5_ctx);
     mbedtls_md5_starts(&cdc_state.md5_ctx);
 #else
-    simple_md5_init(&cdc_state.md5_ctx);
-    simple_md5_starts(&cdc_state.md5_ctx);
+    memset(&cdc_state.md5_ctx, 0, sizeof(cdc_state.md5_ctx));
 #endif
     cdc_state.md5_initialized = true;
 }
 
-/**
- * @brief MD5更新
- */
-static void md5_update(const uint8_t *data, uint32_t len)
+static void md5_update_data(const uint8_t *data, uint32_t len)
 {
-    if (!cdc_state.md5_initialized) {
-        return;
-    }
+    if (!cdc_state.md5_initialized) return;
 #ifdef CONFIG_MBEDTLS
     mbedtls_md5_update(&cdc_state.md5_ctx, data, len);
 #else
-    simple_md5_update(&cdc_state.md5_ctx, data, len);
+    (void)data; (void)len;
 #endif
 }
 
-/**
- * @brief MD5完成并获取结果
- */
-static void md5_finish(uint8_t output[16])
+static void md5_finish_ctx(uint8_t output[16])
 {
     if (!cdc_state.md5_initialized) {
         memset(output, 0, 16);
@@ -153,281 +157,533 @@ static void md5_finish(uint8_t output[16])
     mbedtls_md5_finish(&cdc_state.md5_ctx, output);
     mbedtls_md5_free(&cdc_state.md5_ctx);
 #else
-    simple_md5_finish(&cdc_state.md5_ctx, output);
-    simple_md5_free(&cdc_state.md5_ctx);
+    memset(output, 0, 16);
 #endif
     cdc_state.md5_initialized = false;
 }
 
-/**
- * @brief 发送协议帧到CDC
- */
-static int send_frame_to_cdc(const uint8_t *frame_data, uint32_t frame_len)
+/* ------------------------------------------------------------------ */
+/* TX: write arbitrary bytes to the CDC IN endpoint in 512-byte chunks*/
+/*                                                                     */
+/* Data is copied into the non-cached SRAM bounce buffer (cdc_tx_buf) */
+/* one chunk at a time, keeping DMA coherency correct without needing  */
+/* a large static buffer.                                              */
+/* Returns 0 on success, -1 on error or timeout.                      */
+/* ------------------------------------------------------------------ */
+static int cdc_write_bytes(const uint8_t *data, uint32_t len, uint32_t timeout_ms)
 {
-    if (!tud_cdc_n_connected(CDC_AUDIO_ITF)) {
+    while (len > 0) {
+        if (!g_cdc_dtr) {
+            LISA_LOGW(TAG, "CDC disconnected while TX");
+            return -1;
+        }
+
+        uint32_t chunk = len < CDC_TX_CHUNK_SIZE ? len : CDC_TX_CHUNK_SIZE;
+        memcpy(cdc_tx_buf, data, chunk);
+
+        /* Take semaphore BEFORE writing: blocks until the previous transfer
+         * (including any trailing ZLP) is complete.  The semaphore is given
+         * back by app_usb_cdc_bulk_in_cb() once the endpoint is free.
+         * This also serialises concurrent callers (cdc_rx_task + cdc_send_task). */
+        if (xSemaphoreTake(cdc_tx_sem, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
+            LISA_LOGW(TAG, "CDC TX timeout (%u ms)", (unsigned int)timeout_ms);
+            return -1;
+        }
+
+        int ret = usbd_ep_start_write(g_usb_busid, g_cdc_in_ep, cdc_tx_buf, chunk);
+        if (ret < 0) {
+            LISA_LOGE(TAG, "usbd_ep_start_write failed: %d", ret);
+            xSemaphoreGive(cdc_tx_sem); /* restore for next attempt */
+            return -1;
+        }
+        /* Semaphore given back by bulk_in_cb when transfer (+ ZLP) completes */
+        data += chunk;
+        len  -= chunk;
+    }
+    return 0;
+}
+
+static bool cdc_wait_tx_idle(uint32_t timeout_ms)
+{
+    if (!cdc_tx_sem) return false;
+    if (xSemaphoreTake(cdc_tx_sem, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
+        return false;
+    }
+    xSemaphoreGive(cdc_tx_sem);
+    return true;
+}
+
+static int cdc_raw_send(const uint8_t *data, uint32_t len)
+{
+    if (!g_cdc_dtr || len == 0) return -1;
+    return cdc_write_bytes(data, len, 500);
+}
+
+static int cdc_raw_send_timeout(const uint8_t *data, uint32_t len, uint32_t timeout_ms)
+{
+    if (!g_cdc_dtr || len == 0) return -1;
+    return cdc_write_bytes(data, len, timeout_ms);
+}
+
+static bool cdc_send_frame_until_deadline(const uint8_t *frame,
+                                          uint32_t len,
+                                          uint32_t per_try_timeout_ms,
+                                          uint32_t total_timeout_ms,
+                                          const char *name)
+{
+    if (!frame || len == 0) return false;
+
+    TickType_t start = xTaskGetTickCount();
+    uint32_t try_cnt = 0;
+
+    while (g_cdc_dtr) {
+        try_cnt++;
+        if (cdc_raw_send_timeout(frame, len, per_try_timeout_ms) == 0) {
+            LISA_LOGI(TAG, "%s sent on try %u", name, (unsigned int)try_cnt);
+            return true;
+        }
+
+        uint32_t elapsed_ms = (uint32_t)pdTICKS_TO_MS(xTaskGetTickCount() - start);
+        if (elapsed_ms >= total_timeout_ms) {
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(30));
+    }
+
+    LISA_LOGW(TAG, "%s send timeout (%u ms)", name, (unsigned int)total_timeout_ms);
+    return false;
+}
+
+static bool cdc_send_md5_with_timeout(const uint8_t md5_hash[16], uint32_t total_timeout_ms)
+{
+    uint8_t md5_frame[64];
+    int md5_len = cdc_proto_build_md5_frame(md5_frame, sizeof(md5_frame), md5_hash);
+    if (md5_len <= 0) return false;
+
+    return cdc_send_frame_until_deadline(md5_frame, (uint32_t)md5_len,
+                                         1200, total_timeout_ms, "MD5");
+}
+
+/* Drop queued audio frames on STOP so MD5 can be sent promptly. */
+static void cdc_drop_pending_audio(void)
+{
+    struct cdc_audio_data pending;
+    if (!cdc_audio_queue) return;
+
+    while (xQueueReceive(cdc_audio_queue, &pending, 0) == pdPASS) {
+        if (pending.data) {
+            psram_free(pending.data);
+        }
+    }
+}
+
+static int cdc_queue_ctrl_frame(const uint8_t *frame, uint16_t len, TickType_t wait_ticks)
+{
+    struct cdc_ctrl_msg msg;
+
+    if (!cdc_ctrl_queue || !frame || len == 0 || len > sizeof(msg.frame)) {
         return -1;
     }
 
-    uint32_t sent = 0;
-    while (sent < frame_len) {
-        uint32_t available = tud_cdc_n_write_available(CDC_AUDIO_ITF);
-        if (available > 0) {
-            uint32_t to_send = (frame_len - sent) > available ? available : (frame_len - sent);
-            uint32_t written = tud_cdc_n_write(CDC_AUDIO_ITF, frame_data + sent, to_send);
-            sent += written;
-            tud_cdc_n_write_flush(CDC_AUDIO_ITF);
-        } else {
-            vTaskDelay(pdMS_TO_TICKS(1));
-        }
+    msg.type = CDC_CTRL_FRAME;
+    msg.len = len;
+    memcpy(msg.frame, frame, len);
+
+    if (xQueueSend(cdc_ctrl_queue, &msg, wait_ticks) != pdPASS) {
+        LISA_LOGW(TAG, "CDC ctrl queue full, drop frame");
+        return -1;
     }
+    return 0;
+}
+
+static int cdc_queue_stop_event(TickType_t wait_ticks)
+{
+    struct cdc_ctrl_msg msg = {
+        .type = CDC_CTRL_STOP_EVENT,
+        .len = 0,
+    };
+
+    if (!cdc_ctrl_queue) return -1;
+    if (xQueueSend(cdc_ctrl_queue, &msg, wait_ticks) != pdPASS) {
+        LISA_LOGW(TAG, "CDC ctrl queue full, drop stop event");
+        return -1;
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* TX: send audio frame (header + PCM + checksum)                     */
+/*                                                                     */
+/* Streams header, PCM payload, and checksum byte sequentially via    */
+/* cdc_write_bytes() — no large intermediate buffer needed.           */
+/* ------------------------------------------------------------------ */
+static int send_audio_frame(uint32_t seq_num, const uint8_t *pcm, uint32_t pcm_len)
+{
+    if (!g_cdc_dtr) return -1;
+
+    uint8_t header_buf[11];
+    int header_len = cdc_proto_build_audio_header(header_buf, sizeof(header_buf),
+                                                   seq_num, pcm_len);
+    if (header_len <= 0) return -1;
+
+    if (cdc_write_bytes(header_buf, (uint32_t)header_len, 120) != 0) return -1;
+    if (cdc_write_bytes(pcm, pcm_len, 120) != 0) return -1;
+
+    uint8_t checksum = 0x00;
+    if (cdc_write_bytes(&checksum, 1, 120) != 0) return -1;
 
     return 0;
 }
 
-/**
- * @brief 发送音频帧到CDC（优化版：分段发送，避免拷贝）
- *
- * 音频帧保留校验和字节但固定填充为0x00，不进行实际计算，保持协议一致性
- * 数据完整性由最终的MD5校验保证
- *
- * @param seq_num 序列号
- * @param pcm_data PCM数据指针
- * @param pcm_len PCM数据长度
- * @return int 0成功，-1失败
- */
-static int send_audio_frame_to_cdc(uint32_t seq_num, const uint8_t *pcm_data, uint32_t pcm_len)
+static uint32_t raw_cmd_expected_len(uint8_t cmd)
 {
-    if (!tud_cdc_n_connected(CDC_AUDIO_ITF)) {
-        return -1;
+    switch (cmd) {
+    case 0xA1:
+    case 0xA2:
+    case 0xA3:
+        return 2;
+    case 0xA4:
+    case 0xA6:
+    case 0xA7:
+        return 1;
+    case 0xA5:
+        return 5;
+    default:
+        return 0;
     }
-
-    // 1. 构建帧头+序列号（11字节）
-    uint8_t header_buf[11];
-    int header_len = cdc_proto_build_audio_header(header_buf, sizeof(header_buf), seq_num, pcm_len);
-    if (header_len <= 0) {
-        return -1;
-    }
-
-    // 2. 发送帧头+序列号
-    if (send_frame_to_cdc(header_buf, header_len) != 0) {
-        return -1;
-    }
-
-    // 3. 直接发送PCM数据（零拷贝）
-    if (send_frame_to_cdc(pcm_data, pcm_len) != 0) {
-        return -1;
-    }
-
-    // 4. 发送固定校验位（0x00），保持协议一致性
-    uint8_t checksum = 0x00;
-    return send_frame_to_cdc(&checksum, 1);
 }
 
-/**
- * @brief 处理命令请求
- */
-static void handle_command(const cdc_frame_t *frame)
+static bool raw_cmd_is_supported(uint8_t cmd)
 {
-    if (!frame || !frame->data || frame->header.length < 1) {
-        LISA_LOGE(TAG, "Invalid command frame");
+    return raw_cmd_expected_len(cmd) != 0;
+}
+
+static void raw_cmd_dispatch(void)
+{
+    if (raw_cmd_handler != NULL && raw_cmd_rx.len == raw_cmd_rx.expected) {
+        raw_cmd_handler(raw_cmd_rx.buf, raw_cmd_rx.len);
+    }
+
+    memset(&raw_cmd_rx, 0, sizeof(raw_cmd_rx));
+}
+
+static void raw_cmd_consume_byte(uint8_t byte)
+{
+    if (!raw_cmd_rx.active) {
         return;
     }
 
-    const cdc_cmd_request_t *cmd = (const cdc_cmd_request_t *)frame->data;
-    uint8_t response_buf[64];
-    int response_len = 0;
+    if (raw_cmd_rx.len >= sizeof(raw_cmd_rx.buf)) {
+        memset(&raw_cmd_rx, 0, sizeof(raw_cmd_rx));
+        return;
+    }
 
-    LISA_LOGI(TAG, "Received command: 0x%02X", cmd->cmd_id);
+    raw_cmd_rx.buf[raw_cmd_rx.len++] = byte;
+    if (raw_cmd_rx.len == raw_cmd_rx.expected) {
+        raw_cmd_dispatch();
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Command handling (identical logic to TinyUSB version)              */
+/* ------------------------------------------------------------------ */
+static void handle_command(const cdc_frame_t *frame)
+{
+    if (!frame || !frame->data || frame->header.length < 1) return;
+
+    const cdc_cmd_request_t *cmd = (const cdc_cmd_request_t *)frame->data;
+    uint8_t resp_buf[64];
+    int     resp_len = 0;
+
+    LISA_LOGI(TAG, "CMD 0x%02X", cmd->cmd_id);
 
     switch (cmd->cmd_id) {
     case CDC_CMD_START_RECORD:
-        if (!cdc_state.recording) {
-            cdc_state.recording = true;
-            cdc_state.seq_num = 0;
+        if (!cdc_state.recording && !cdc_state.stop_pending) {
+            cdc_state.recording   = true;
+            cdc_state.seq_num     = 0;
             cdc_state.total_bytes = 0;
-            md5_init();
-            LISA_LOGI(TAG, "Recording started");
-            response_len = cdc_proto_build_cmd_response(response_buf, sizeof(response_buf),
-                                                         CDC_CMD_START_RECORD, CDC_STATUS_OK,
-                                                         NULL, 0);
+            md5_init_ctx();
+            resp_len = cdc_proto_build_cmd_response(resp_buf, sizeof(resp_buf),
+                           CDC_CMD_START_RECORD, CDC_STATUS_OK, NULL, 0);
         } else {
-            LISA_LOGW(TAG, "Already recording");
-            response_len = cdc_proto_build_cmd_response(response_buf, sizeof(response_buf),
-                                                         CDC_CMD_START_RECORD, CDC_STATUS_BUSY,
-                                                         NULL, 0);
+            resp_len = cdc_proto_build_cmd_response(resp_buf, sizeof(resp_buf),
+                           CDC_CMD_START_RECORD, CDC_STATUS_BUSY, NULL, 0);
         }
         break;
 
     case CDC_CMD_STOP_RECORD:
-        if (cdc_state.recording) {
+        if (cdc_state.stop_pending) {
+            resp_len = cdc_proto_build_cmd_response(resp_buf, sizeof(resp_buf),
+                           CDC_CMD_STOP_RECORD, CDC_STATUS_BUSY, NULL, 0);
+        } else if (cdc_state.recording) {
             cdc_state.recording = false;
-            LISA_LOGI(TAG, "Recording stopped");
-
-            // 发送MD5
-            uint8_t md5_hash[16];
-            md5_finish(md5_hash);
-            app_usb_cdc_send_md5(md5_hash);
-
-            // 发送停止响应
-            response_len = cdc_proto_build_cmd_response(response_buf, sizeof(response_buf),
-                                                         CDC_CMD_STOP_RECORD, CDC_STATUS_OK,
-                                                         NULL, 0);
+            cdc_state.stop_pending = true;
+            /* cdc_send_task handles STOP close sequence:
+             * drop pending audio -> send MD5 -> send STOP-OK response. */
+            if (cdc_queue_stop_event(pdMS_TO_TICKS(100)) != 0) {
+                cdc_state.recording = true;
+                cdc_state.stop_pending = false;
+                resp_len = cdc_proto_build_cmd_response(resp_buf, sizeof(resp_buf),
+                               CDC_CMD_STOP_RECORD, CDC_STATUS_BUSY, NULL, 0);
+            } else {
+                LISA_LOGI(TAG, "STOP event queued");
+                resp_len = 0;
+            }
         } else {
-            LISA_LOGW(TAG, "Not recording");
-            response_len = cdc_proto_build_cmd_response(response_buf, sizeof(response_buf),
-                                                         CDC_CMD_STOP_RECORD, CDC_STATUS_ERROR,
-                                                         NULL, 0);
+            resp_len = cdc_proto_build_cmd_response(resp_buf, sizeof(resp_buf),
+                           CDC_CMD_STOP_RECORD, CDC_STATUS_ERROR, NULL, 0);
         }
         break;
 
     case CDC_CMD_QUERY_STATUS:
-        LISA_LOGI(TAG, "Query status: recording=%d, seq=%lu, bytes=%lu",
-                  cdc_state.recording, cdc_state.seq_num, cdc_state.total_bytes);
-        response_len = cdc_proto_build_status_response(response_buf, sizeof(response_buf),
-                                                        cdc_state.recording ? CDC_STATE_RECORDING : CDC_STATE_IDLE,
-                                                        cdc_state.total_bytes,
-                                                        cdc_state.seq_num);
+        resp_len = cdc_proto_build_status_response(resp_buf, sizeof(resp_buf),
+                       cdc_state.recording ? CDC_STATE_RECORDING : CDC_STATE_IDLE,
+                       cdc_state.total_bytes, cdc_state.seq_num);
         break;
 
     default:
-        LISA_LOGW(TAG, "Unsupported command: 0x%02X", cmd->cmd_id);
-        response_len = cdc_proto_build_cmd_response(response_buf, sizeof(response_buf),
-                                                     cmd->cmd_id, CDC_STATUS_UNSUPPORTED,
-                                                     NULL, 0);
+        resp_len = cdc_proto_build_cmd_response(resp_buf, sizeof(resp_buf),
+                       cmd->cmd_id, CDC_STATUS_UNSUPPORTED, NULL, 0);
         break;
     }
 
-    // 发送响应
-    if (response_len > 0) {
-        send_frame_to_cdc(response_buf, response_len);
-    }
+    if (resp_len > 0) cdc_queue_ctrl_frame(resp_buf, (uint16_t)resp_len, pdMS_TO_TICKS(100));
 }
 
-/**
- * @brief CDC接收任务
- */
+/* ------------------------------------------------------------------ */
+/* Tasks                                                               */
+/* ------------------------------------------------------------------ */
 static void cdc_rx_task(void *param)
 {
     (void)param;
-    uint8_t rx_buf[CDC_RX_BUF_SIZE];
-
     LISA_LOGI(TAG, "CDC RX task started");
 
     while (1) {
-        if (tud_cdc_n_connected(CDC_AUDIO_ITF) && tud_cdc_n_available(CDC_AUDIO_ITF)) {
-            uint32_t count = tud_cdc_n_read(CDC_AUDIO_ITF, rx_buf, sizeof(rx_buf));
+        /* Wait for data from bulk_out callback */
+        if (xSemaphoreTake(cdc_rx_sem, portMAX_DELAY) != pdTRUE) continue;
+        uint32_t count = cdc_rx_len;
 
-            // 逐字节解析
-            for (uint32_t i = 0; i < count; i++) {
-                cdc_frame_t frame;
-                int ret = cdc_proto_parse_byte(&cdc_parser, rx_buf[i], &frame);
+        for (uint32_t i = 0; i < count; i++) {
+            if (raw_cmd_rx.active) {
+                raw_cmd_consume_byte(cdc_rx_buf[i]);
+                continue;
+            }
 
-                if (ret == 1) {
-                    // 帧解析完成
-                    if (frame.header.type == CDC_TYPE_CMD_REQUEST) {
-                        handle_command(&frame);
-                    }
-                } else if (ret < 0) {
-                    // 解析错误
-                    LISA_LOGW(TAG, "Frame parse error");
+            if (cdc_parser.state == CDC_PARSE_MAGIC1 &&
+                raw_cmd_is_supported(cdc_rx_buf[i])) {
+                raw_cmd_rx.active = true;
+                raw_cmd_rx.buf[0] = cdc_rx_buf[i];
+                raw_cmd_rx.len = 1;
+                raw_cmd_rx.expected = raw_cmd_expected_len(cdc_rx_buf[i]);
+                if (raw_cmd_rx.expected == raw_cmd_rx.len) {
+                    raw_cmd_dispatch();
                 }
+                continue;
+            }
+
+            cdc_frame_t frame;
+            int ret = cdc_proto_parse_byte(&cdc_parser, cdc_rx_buf[i], &frame);
+
+            if (ret == 1) {
+                if (frame.header.type == CDC_TYPE_CMD_REQUEST) {
+                    handle_command(&frame);
+                }
+            } else if (ret < 0) {
+                LISA_LOGW(TAG, "Frame parse error");
             }
         }
 
-        vTaskDelay(pdMS_TO_TICKS(10));
+        /* Re-arm RX */
+        usbd_ep_start_read(g_usb_busid, g_cdc_out_ep,
+                           cdc_rx_buf, sizeof(cdc_rx_buf));
     }
 }
 
-/**
- * @brief CDC音频发送任务（优化版：使用分段发送）
- */
 static void cdc_send_task(void *param)
 {
     (void)param;
-    struct cdc_audio_data audio_data;
-
-    LISA_LOGI(TAG, "CDC send task started (optimized mode)");
+    struct cdc_audio_data audio;
+    struct cdc_ctrl_msg ctrl;
+    LISA_LOGI(TAG, "CDC send task started");
 
     while (1) {
-        // 等待音频数据
-        if (xQueueReceive(cdc_audio_queue, &audio_data, portMAX_DELAY) != pdPASS) {
+        /* Control path has priority to guarantee STOP/MD5 closing sequence. */
+        if (xQueueReceive(cdc_ctrl_queue, &ctrl, 0) == pdPASS) {
+            if (ctrl.type == CDC_CTRL_STOP_EVENT) {
+                LISA_LOGI(TAG, "STOP closeout begin");
+                cdc_drop_pending_audio();
+
+                /* Wait for possible in-flight audio TX to finish before MD5 closeout.
+                 * If host side is not consuming data, this may time out. */
+                if (!cdc_wait_tx_idle(2000)) {
+                    LISA_LOGW(TAG, "CDC TX still busy before MD5 closeout");
+                }
+
+                /* Ensure mbedtls context is released even when link is closed. */
+                uint8_t md5_hash[16];
+                uint8_t stop_resp[64];
+                int stop_resp_len;
+                cdc_status_t stop_status = CDC_STATUS_OK;
+                md5_finish_ctx(md5_hash);
+                if (!cdc_send_md5_with_timeout(md5_hash, 15000)) {
+                    LISA_LOGW(TAG, "send MD5 failed (host may be closed)");
+                    stop_status = CDC_STATUS_ERROR;
+                }
+
+                stop_resp_len = cdc_proto_build_cmd_response(stop_resp, sizeof(stop_resp),
+                                CDC_CMD_STOP_RECORD, stop_status, NULL, 0);
+                if (stop_resp_len > 0) {
+                    if (cdc_send_frame_until_deadline(stop_resp, (uint32_t)stop_resp_len,
+                                                      800, 8000, "STOP response")) {
+                        LISA_LOGI(TAG, "STOP response sent, status=%u", (unsigned int)stop_status);
+                    } else {
+                        LISA_LOGW(TAG, "STOP response send failed, status=%u", (unsigned int)stop_status);
+                    }
+                }
+                cdc_state.stop_pending = false;
+            } else if (ctrl.type == CDC_CTRL_FRAME && ctrl.len > 0) {
+                cdc_raw_send(ctrl.frame, ctrl.len);
+            }
             continue;
         }
 
-        // 检查是否连接且正在录音
-        if (!tud_cdc_n_connected(CDC_AUDIO_ITF) || !cdc_state.recording) {
-            psram_free(audio_data.data);
+        if (xQueueReceive(cdc_audio_queue, &audio, pdMS_TO_TICKS(20)) != pdPASS) continue;
+
+        if (!audio.data || !g_cdc_dtr || !cdc_state.recording) {
+            psram_free(audio.data);
             continue;
         }
 
-        // 使用优化的分段发送（避免大缓冲区和数据拷贝）
-        if (send_audio_frame_to_cdc(cdc_state.seq_num, audio_data.data, audio_data.size) == 0) {
-            // 更新MD5
-            md5_update(audio_data.data, audio_data.size);
-
-            // 更新统计
+        if (send_audio_frame(cdc_state.seq_num, audio.data, audio.size) == 0) {
+            md5_update_data(audio.data, audio.size);
             cdc_state.seq_num++;
-            cdc_state.total_bytes += audio_data.size;
+            cdc_state.total_bytes += audio.size;
         }
-
-        // 释放缓冲区
-        psram_free(audio_data.data);
+        psram_free(audio.data);
     }
 }
 
-/**
- * @brief Initialize USB CDC audio streaming
- */
+/* ------------------------------------------------------------------ */
+/* CherryUSB CDC callbacks                                             */
+/* ------------------------------------------------------------------ */
+
+/* Called from USB ISR when bulk OUT data arrives */
+void app_usb_cdc_bulk_out_cb(uint8_t busid, uint8_t ep, uint32_t nbytes)
+{
+    (void)busid; (void)ep;
+    BaseType_t woken = pdFALSE;
+    cdc_rx_len = nbytes;
+    if (cdc_rx_sem) {
+        xSemaphoreGiveFromISR(cdc_rx_sem, &woken);
+    }
+    portYIELD_FROM_ISR(woken);
+    /* NOTE: do NOT restart read here - cdc_rx_task does it after processing */
+}
+
+/* Called from USB ISR when bulk IN transfer completes */
+void app_usb_cdc_bulk_in_cb(uint8_t busid, uint8_t ep, uint32_t nbytes)
+{
+    (void)nbytes;
+    /* If a ZLP is needed (exact multiple of MPS), send it */
+    if (nbytes && (nbytes % usbd_get_ep_mps(busid, ep)) == 0) {
+        usbd_ep_start_write(busid, ep, NULL, 0);
+        return; /* ZLP completion will trigger this callback again */
+    }
+    BaseType_t woken = pdFALSE;
+    if (cdc_tx_sem) {
+        xSemaphoreGiveFromISR(cdc_tx_sem, &woken);
+    }
+    portYIELD_FROM_ISR(woken);
+}
+
+/* Called when host sets DTR line (connection indication) */
+void usbd_cdc_acm_set_dtr(uint8_t busid, uint8_t intf, bool dtr)
+{
+    (void)busid; (void)intf;
+    g_cdc_dtr = dtr;
+    LISA_LOGI(TAG, "CDC DTR: %s", dtr ? "connected" : "disconnected");
+    if (!dtr) {
+        cdc_state.recording = false;
+        cdc_state.stop_pending = false;
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Events from app_usb.c                                               */
+/* ------------------------------------------------------------------ */
+void app_usb_cdc_on_configured(uint8_t busid)
+{
+    /* Kick off first RX read */
+    usbd_ep_start_read(busid, g_cdc_out_ep, cdc_rx_buf, sizeof(cdc_rx_buf));
+}
+
+void app_usb_cdc_on_reset(void)
+{
+    g_cdc_dtr = false;
+    cdc_state.recording = false;
+    cdc_state.stop_pending = false;
+}
+
+/* ------------------------------------------------------------------ */
+/* Public API                                                          */
+/* ------------------------------------------------------------------ */
 int app_usb_cdc_init(void)
 {
-    // 初始化协议解析器
-    if (cdc_proto_parser_init(&cdc_parser, parser_data_buf, sizeof(parser_data_buf)) != 0) {
-        LISA_LOGE(TAG, "Failed to initialize protocol parser");
+    cdc_tx_sem = xSemaphoreCreateBinary();
+    cdc_rx_sem = xSemaphoreCreateBinary();
+    if (!cdc_tx_sem || !cdc_rx_sem) {
+        LISA_LOGE(TAG, "Failed to create CDC semaphores");
         return -1;
     }
+    /* Seed TX semaphore so first send does not block immediately */
+    xSemaphoreGive(cdc_tx_sem);
 
-    // 初始化状态
+    if (cdc_proto_parser_init(&cdc_parser, parser_data_buf,
+                              sizeof(parser_data_buf)) != 0) {
+        LISA_LOGE(TAG, "Parser init failed");
+        return -1;
+    }
     memset(&cdc_state, 0, sizeof(cdc_state));
 
-    // 创建音频数据队列
-    cdc_audio_queue = xQueueCreate(CDC_AUDIO_QUEUE_LENGTH, sizeof(struct cdc_audio_data));
-    if (cdc_audio_queue == NULL) {
+    cdc_audio_queue = xQueueCreate(CDC_AUDIO_QUEUE_LEN, sizeof(struct cdc_audio_data));
+    cdc_ctrl_queue = xQueueCreate(CDC_CTRL_QUEUE_LEN, sizeof(struct cdc_ctrl_msg));
+    if (!cdc_audio_queue || !cdc_ctrl_queue) {
         LISA_LOGE(TAG, "Failed to create CDC audio queue");
         return -1;
     }
 
-    // 创建CDC发送任务
-    BaseType_t ret = xTaskCreate(cdc_send_task,
-                                 "cdc_send",
-                                 CDC_TASK_STACK_SIZE,
-                                 NULL,
-                                 configMAX_PRIORITIES - 2,
-                                 &cdc_send_task_handle);
-    if (ret != pdPASS) {
+    if (xTaskCreate(cdc_send_task, "cdc_send", CDC_TASK_STACK_SIZE,
+                    NULL, configMAX_PRIORITIES - 2,
+                    &cdc_send_task_hdl) != pdPASS) {
         LISA_LOGE(TAG, "Failed to create CDC send task");
-        vQueueDelete(cdc_audio_queue);
-        cdc_audio_queue = NULL;
         return -1;
     }
 
-    // 创建CDC接收任务
-    ret = xTaskCreate(cdc_rx_task,
-                     "cdc_rx",
-                     CDC_RX_TASK_STACK_SIZE,
-                     NULL,
-                     configMAX_PRIORITIES - 1,  // 更高优先级处理命令
-                     &cdc_rx_task_handle);
-    if (ret != pdPASS) {
+    if (xTaskCreate(cdc_rx_task, "cdc_rx", CDC_RX_TASK_STACK_SIZE,
+                    NULL, configMAX_PRIORITIES - 1,
+                    &cdc_rx_task_hdl) != pdPASS) {
         LISA_LOGE(TAG, "Failed to create CDC RX task");
-        vTaskDelete(cdc_send_task_handle);
-        vQueueDelete(cdc_audio_queue);
-        cdc_audio_queue = NULL;
-        cdc_send_task_handle = NULL;
         return -1;
     }
 
-    LISA_LOGI(TAG, "USB CDC audio initialized with protocol support");
+    LISA_LOGI(TAG, "USB CDC initialized (CherryUSB)");
     return 0;
+}
+
+int app_usb_cdc_register_raw_cmd_handler(app_usb_cdc_raw_cmd_handler_t handler)
+{
+    raw_cmd_handler = handler;
+    return 0;
+}
+
+int app_usb_cdc_send_raw(const uint8_t *data, uint32_t len)
+{
+    if (data == NULL || len == 0) {
+        return -1;
+    }
+
+    return cdc_raw_send(data, len);
 }
 
 
@@ -436,82 +692,50 @@ int app_usb_cdc_init(void)
  */
 int app_usb_cdc_audio_write(uint8_t *data, uint32_t datalen)
 {
-    if (cdc_audio_queue == NULL) {
-        LISA_LOGE(TAG, "CDC audio queue not initialized");
+    if (!cdc_audio_queue || !cdc_state.recording) return -1;
+
+    struct cdc_audio_data audio = { .size = datalen };
+    audio.data = psram_malloc(datalen);
+    if (!audio.data) {
+        LISA_LOGE(TAG, "psram_malloc failed");
         return -1;
     }
+    memcpy(audio.data, data, datalen);
 
-    // 只有在录音状态才接受数据
-    if (!cdc_state.recording) {
-        return -1;
-    }
-
-    struct cdc_audio_data audio_data = {
-        .size = datalen,
-    };
-
-    // 从PSRAM分配缓冲区
-    audio_data.data = psram_malloc(datalen);
-    if (!audio_data.data) {
-        LISA_LOGE(TAG, "Failed to allocate buffer for CDC audio");
-        return -1;
-    }
-
-    // 复制音频数据
-    memcpy(audio_data.data, data, datalen);
-
-    // 发送到队列
-    BaseType_t ret = xQueueSend(cdc_audio_queue, &audio_data, portMAX_DELAY);
-    if (ret != pdPASS) {
-        psram_free(audio_data.data);
+    if (xQueueSend(cdc_audio_queue, &audio, pdMS_TO_TICKS(10)) != pdPASS) {
+        psram_free(audio.data);
         LISA_LOGW(TAG, "CDC audio queue full, dropping frame");
         return -1;
     }
     return 0;
 }
 
-/**
- * @brief Send MD5 hash of recorded audio
- */
 int app_usb_cdc_send_md5(const uint8_t *md5)
 {
-    if (!md5) {
-        return -1;
-    }
+    if (!md5) return -1;
 
     uint8_t frame_buf[64];
-    int frame_len = cdc_proto_build_md5_frame(frame_buf, sizeof(frame_buf), md5);
-
-    if (frame_len > 0) {
+    int len = cdc_proto_build_md5_frame(frame_buf, sizeof(frame_buf), md5);
+    if (len > 0) {
         LISA_LOGI(TAG, "Sending MD5: %02X%02X%02X%02X...",
-                  md5[0], md5[1], md5[2], md5[3]);
-        return send_frame_to_cdc(frame_buf, frame_len);
+            md5[0], md5[1], md5[2], md5[3]);
+        
+        return cdc_raw_send(frame_buf, (uint32_t)len);
     }
-
     return -1;
 }
 
-/**
- * @brief Get current recording state
- */
 bool app_usb_cdc_is_recording(void)
 {
     return cdc_state.recording;
 }
 
-/**
- * @brief Get total bytes sent
- */
 uint32_t app_usb_cdc_get_total_bytes(void)
 {
     return cdc_state.total_bytes;
 }
 
-/**
- * @brief Get current sequence number
- */
 uint32_t app_usb_cdc_get_seq_num(void)
 {
     return cdc_state.seq_num;
 }
-

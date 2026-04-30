@@ -2,7 +2,7 @@
 #include "alarm.h"
 #include "lisa_log.h"
 #include "lisa_mem.h"
-#include "voice_msg.h"
+#include "pdk_msg.h"
 
 #include <string.h>
 
@@ -17,7 +17,7 @@ static void alarm_event_handler(uint64_t timestamp, const uint8_t *text)
     int cpy_len = strlen(text) > sizeof(alarm.text) - 1 ? sizeof(alarm.text) - 1 : strlen(text);
     memcpy(alarm.text, text, cpy_len);
     LOGI("service alarm, alarm triger, timestamp: %llu", timestamp);
-    voice_msg_pub(VOICE_MSG_ALARM_TRIGGER, &alarm, sizeof(struct service_alarm));
+    pdk_msg_pub(PDK_MSG_ALARM_TRIGGER, &alarm, sizeof(struct service_alarm));
 }
 
 void service_alarm_init(void)
@@ -45,7 +45,7 @@ int service_alarm_add(uint64_t timestamp, const uint8_t *text)
         alarm.timestamp = timestamp;
         int cpy_len = strlen(text) > sizeof(alarm.text) - 1 ? sizeof(alarm.text) - 1 : strlen(text);
         memcpy(alarm.text, text, cpy_len);
-        voice_msg_pub(VOICE_MSG_ALARM_CREATE, &alarm, sizeof(struct service_alarm));
+        pdk_msg_pub(PDK_MSG_ALARM_CREATE, &alarm, sizeof(struct service_alarm));
     } else {
         LOGE("Failed to add alarm - timestamp: %llu, ret: %d", (unsigned long long)timestamp, ret);
     }
@@ -60,7 +60,7 @@ int service_alarm_delete(uint64_t timestamp)
         LOGI("Alarm added - timestamp: %llu", (unsigned long long)timestamp);
         struct service_alarm alarm = {0};
         alarm.timestamp = timestamp;
-        voice_msg_pub(VOICE_MSG_ALARM_DELETE, &alarm, sizeof(struct service_alarm));
+        pdk_msg_pub(PDK_MSG_ALARM_DELETE, &alarm, sizeof(struct service_alarm));
     } else {
         LOGE("Failed to delete alarm - timestamp: %llu, ret: %d", (unsigned long long)timestamp, ret);
     }

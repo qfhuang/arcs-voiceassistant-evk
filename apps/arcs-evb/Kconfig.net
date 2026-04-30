@@ -1,0 +1,19 @@
+# Network type selection
+
+choice APP_NET_TYPE
+    prompt "Network Type"
+    default APP_NET_TYPE_WIFI
+    help
+      Select the network connection type. WiFi and 4G are mutually exclusive.
+
+config APP_NET_TYPE_WIFI
+    bool "WiFi"
+    help
+      Use WiFi for network connectivity.
+
+config APP_NET_TYPE_4G
+    bool "4G Modem "
+    help
+      Use 4G module for network connectivity.
+
+endchoice

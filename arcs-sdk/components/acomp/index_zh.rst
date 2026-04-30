@@ -4,7 +4,12 @@
 ========
 
 .. toctree::
-    :maxdepth: 2
+    :maxdepth: 1
 
     wakeup/README.md
     fd/README.rst
+    cv/README.md
+    xtts/README.md
+    translation/README.md
+    tuner/README.md
+    wsp/README.md

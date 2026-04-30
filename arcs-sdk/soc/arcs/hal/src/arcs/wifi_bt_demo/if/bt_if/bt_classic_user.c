@@ -61,7 +61,7 @@
     #error Only one dummy can be set 1!
 #endif
 #define BT_SEARCH_PERR_BY_TYPE   (1)  //1:name,2:addr 3:name&addr
-#define PEER_DEV_NAME0           "S5"
+#define PEER_DEV_NAME0           "soundcore Liberty 4"
 #define PEER_DEV_NAME1           "HUAWEI FreeBuds 4E"
 //#define PEER_DEV_NAME0           "AirPods"
 //#define PEER_DEV_NAME1           "BT_SINK"
@@ -112,6 +112,8 @@ void hfp_aud_start_ind(uint8_t conidx, uint16_t codec, uint16_t status);
 void hfp_aud_stop_ind(uint8_t conidx, uint16_t conhdl, uint16_t reason);
 static void hfp_receive_media_from_peer(uint8_t conidx, uint8_t pkt_sta, uint16_t len, uint8_t *data);
 static void hfp_send_media_cmp(uint8_t conidx, uint8_t status, uint8_t *data);
+static void hfp_status_ind(uint8_t conidx, uint8_t req_type, uint8_t status_type, uint16_t val);
+static void hfp_call_ind(uint8_t conidx, uint8_t req_type, uint8_t call_type, uint8_t call_idx);
 #endif
 
 /*
@@ -173,6 +175,8 @@ const bt_hfp_cb_t bt_hfp_cb = {
     .cb_hfp_aud_stop_ind       = NULL,//hfp_aud_stop_ind,
     .cb_hfp_media_ind          = hfp_receive_media_from_peer,
     .cb_hfp_send_media_cmp     = hfp_send_media_cmp,
+    .cb_hfp_status_ind         = hfp_status_ind,
+    .cb_hfp_call_ind           = hfp_call_ind,
 };
 
 #endif
@@ -241,6 +245,8 @@ uint8_t hfp_peer_conidx = 0xff;
 
 void bt_hfp_source_dummy_call_cb(TimerHandle_t time_id)
 {
+    bt_stack_if_env_tag_t *stack_env = bt_stack_if_get_env();
+
     if(hfp_peer_conidx != 0xff)
     {
         ///set codec type
@@ -250,7 +256,7 @@ void bt_hfp_source_dummy_call_cb(TimerHandle_t time_id)
 
         app_bt_set_asic_cvsd_en(BT_USE_ASIC_CVSD);
         ///open sco
-        app_hfp_call_add_audio(hfp_peer_conidx, BT_STACK_HFP_CODEC_TYPE);
+        app_hfp_call_add_audio(hfp_peer_conidx, stack_env->bt_call_codec_type);
     }
 
     btos_timer_stop(time_id);
@@ -365,6 +371,12 @@ void bt_stack_classic_conn_ind(uint8_t conidx, uint16_t conhdl, gap_bdaddr_t *pe
 #if BT_MUSIC_PRESENT
     stack_env->bt_music_send_cnt = 0;
 #endif
+
+#if BT_CALL_PRESENT
+    stack_env->bt_call_send_cnt = 0;
+    stack_env->bt_call_codec_type = BT_STACK_HFP_CODEC_TYPE;
+#endif
+
     CLOGD("BT classic connected..................................");
 
 #if (BT_STACK_CLASSIC_ROLE == BT_STACK_CLASSIC_SOURCE)
@@ -413,12 +425,25 @@ static void bt_stack_classic_key_req(uint8_t conidx, uint8_t key_type, uint32_t 
 void bt_stack_classic_bond_ind(uint8_t conidx, uint16_t status)
 {
     CLOG("bt_stack_classic_bond_ind:idx:%d,sta:0x%x",conidx, status);
-    
+    uint8_t info = status >> 8;
+    uint8_t value = status & 0xff;
 #if (BT_STACK_CLASSIC_ROLE == BT_STACK_CLASSIC_SOURCE)
-    if(status == 0)
+    switch(info)
     {
-        app_a2dp_connect(conidx, a2dp_cfg.a2dp_role);
+        case GAP_BT_LINK_AUTH_REQ : 
+        {
+            if(value == 0)
+            {
+                app_a2dp_connect(conidx, a2dp_cfg.a2dp_role);
+            }
+        }break;
+        case GAP_PAIRING_FAILED : 
+        {
+
+        }break;
+        default : break;
     }
+
 #endif
 }
 
@@ -441,7 +466,7 @@ void bt_stack_classic_discover_ind(gap_bdaddr_t *peer_addr, uint16_t clk_off, in
         switch(search_type)
         {
             case 1:
-                if((memcmp(&peer_name[0], name->value, sizeof(PEER_DEV_NAME0)) == 0) || (memcmp(&peer_name[1], name_buf, sizeof(PEER_DEV_NAME1)) == 0))
+                if((memcmp(&peer_name[0], name->value, sizeof(PEER_DEV_NAME0)-1) == 0) || (memcmp(&peer_name[1], name_buf, sizeof(PEER_DEV_NAME1)-1) == 0))
                 {
                     peer_found = 1;
                 }break;
@@ -452,7 +477,7 @@ void bt_stack_classic_discover_ind(gap_bdaddr_t *peer_addr, uint16_t clk_off, in
                     peer_found = 1;
                 }break;
             case 3:
-                if(((memcmp(&peer_name[0], name_buf, sizeof(PEER_DEV_NAME0)) == 0) || (memcmp(&peer_name[1], name_buf, sizeof(PEER_DEV_NAME1)) == 0))
+                if(((memcmp(&peer_name[0], name_buf, sizeof(PEER_DEV_NAME0)-1) == 0) || (memcmp(&peer_name[1], name_buf, sizeof(PEER_DEV_NAME1)-1) == 0))
                     && (memcmp(&peer_dev_addr, peer_addr, GAP_BD_ADDR_LEN) == 0))
                 {
                     peer_found = 1;
@@ -713,7 +738,9 @@ void hfp_aud_start_ind(uint8_t conidx, uint16_t codec, uint16_t status)
     CLOGD("hfp start! conidx:0x%x,codec:%d-%d,status:0x%x",conidx, codec,BT_STACK_HFP_CODEC_TYPE, status);
     if(status == 0)
     {
-        bt_stack_hfp_send_start(conidx, BT_STACK_HFP_CODEC_TYPE);
+        bt_stack_if_env_tag_t *stack_env = bt_stack_if_get_env();
+        
+        bt_stack_hfp_send_start(conidx, stack_env->bt_call_codec_type);
         
         #if BT_HFP_SOURCE_SEND_DUMMY
         //bt_hfp_source_send_dummy_data_start(conidx, 8);
@@ -803,6 +830,69 @@ static void hfp_send_media_cmp(uint8_t conidx, uint8_t status, uint8_t *data)
     }
     #endif
 }
+static void hfp_status_ind(uint8_t conidx, uint8_t req_type, uint8_t status_type, uint16_t val)
+{
+    CLOGI("hfp_status_ind,idx:0x%x,type:0x%x-0x%x,val:%d", conidx, req_type, status_type, val);
+    if(req_type == BT_HFP_STATUS_IND)
+    {
+        switch(status_type)
+        {
+            case BT_HF_CODEC_TYPE :
+                bt_stack_if_env_tag_t *stack_env = bt_stack_if_get_env();
+                stack_env->bt_call_codec_type = val;
+                break;
+            case BT_HF_NREC_CFG :
+                break;
+            default : break;
+        }
+    }
+}
+
+static void hfp_call_ind(uint8_t conidx, uint8_t req_type, uint8_t call_type, uint8_t call_idx)
+{
+    CLOGI("hfp_call_ind,idx:0x%x,req_type:0x%x,call:0x%x-%d", conidx, req_type, call_type, call_idx);
+    bt_stack_if_env_tag_t *stack_env = bt_stack_if_get_env();
+
+    if(req_type == BT_HFP_CALL_IND)
+    {
+        switch(call_type)
+        {
+            ///peer hang up call
+            case BT_HF_CALL_RELEASE :
+                app_hfp_call_remove_audio(conidx, 0x13);
+                break;
+            case BT_HF_CALL_ACTIVE :
+                break;
+            ///peer answer call
+            case BT_HF_CALL_ACCEPT :
+                {
+                    ///set codec type
+                    app_hfp_set_codec_type(conidx, BT_STACK_HFP_CODEC_TYPE);
+                    ///active call
+                    app_hfp_call_start(conidx, 0);
+
+                    app_bt_set_asic_cvsd_en(BT_USE_ASIC_CVSD);
+                    ///open sco
+                    app_hfp_call_add_audio(conidx, stack_env->bt_call_codec_type);
+                }
+                break;
+            default : break;
+        }
+
+    }
+    else if(req_type == BT_HFP_VR_REQ)
+    {
+        switch(call_type)
+        {
+            case BT_HF_VR_START :
+                break;
+            case BT_HF_VR_STOP :
+                break;
+            default : break;
+        }
+    }
+}
+
 #endif
 
 #endif

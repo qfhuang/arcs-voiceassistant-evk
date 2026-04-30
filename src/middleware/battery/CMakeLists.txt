@@ -1,6 +1,6 @@
 if(CONFIG_BATTERY_COLLECTION)
 
-listenai_library_named(battery)
+listenai_psram_library_named(battery)
 
 listenai_library_sources(
     adc_sample.c

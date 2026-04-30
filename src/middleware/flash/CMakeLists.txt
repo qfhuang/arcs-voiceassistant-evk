@@ -1,4 +1,4 @@
-listenai_library_named(flash)
+listenai_psram_library_named(flash)
 
 listenai_library_sources(
     listen_flash.c

@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "partitions": "partitions.yaml",
+  "default": [
+    "ap",
+    "algo_model",
+    "algo_wrap",
+    "cp"
+  ],
+  "images": [
+    {
+      "name": "ap",
+      "partition": "ap",
+      "path": "ap.bin"
+    },
+    {
+      "name": "algo_model",
+      "partition": "algo_model",
+      "path": "algo/model.bin"
+    },
+    {
+      "name": "algo_wrap",
+      "partition": "algo_wrap",
+      "path": "algo/wrap.json"
+    },
+    {
+      "name": "cp",
+      "partition": "cp",
+      "path": "cp.bin"
+    }
+  ]
+}

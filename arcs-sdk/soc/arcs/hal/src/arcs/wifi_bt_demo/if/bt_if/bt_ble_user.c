@@ -313,34 +313,12 @@ void bt_stack_ble_key_req(uint8_t conidx, uint8_t key_type, uint32_t key)
 void bt_stack_ble_bond_ind(uint8_t conidx, uint16_t status)
 {
     bt_stack_if_env_tag_t *stack_env = bt_stack_if_get_env();
-
-    CLOGI("bond status: %d, condix: %d", status, (conidx & GAP_ENCRYPT_REQ));
-    #if 1
-    if(status == 10) // Link encrypted
+    uint8_t info = status >> 8;
+    uint8_t value = status & 0xff;
+    CLOGI("bond info: %d, value: %d", info, value);
+    switch(info)
     {
-        //ble_gap_mtu_exch(conidx, 0);
-        if(BLE_CON_PHY & GAP_PHY_LE_2MBPS)
-        {
-            ble_gap_get_con_info(conidx, GAP_INFO_FETURES);
-        }
-    }
-    else
-    {
-        /// encrtpt request
-        if(conidx & GAP_ENCRYPT_REQ)
-        {
-            CLOGI("encrtpt request: %d", status);
-            if(1 == status) 
-            {
-            }
-            else if(0 == status) 
-            {
-                stack_env->bt_ble_encryption = 1;
-            }
-        }
-        else/// bond indicate
-        {
-            if(0 == status) 
+        case GAP_PAIRING_SUCCEED :
             {
 #if WHITE_LIST_ADD
                 bt_stack_ble_add_paired_to_wlist();
@@ -349,26 +327,49 @@ void bt_stack_ble_bond_ind(uint8_t conidx, uint16_t status)
                 ble_gap_add_paired_rpa_to_rlist();
 #endif
                 stack_env->bt_ble_encryption = 1;
-            } 
-            else if(1 == status) 
+            }
+            break;
+        case GAP_PAIRING_FAILED :
             {
-            #if (BT_STACK_NVDS_SUPPORT)
                 ble_gap_delete_bond(NULL);  //clear all
                 bt_stack_nvs_del(NVS_ID_PEER_ADDRESS);
-                CLOGI("user dis: 0x18");
+                CLOGI("bond error,user dis: 0x18");
                 ble_gap_disconnect(0, 0x18);
-            #endif
             }
-        }
-
-        if(0 == status)
-        {
-            bt_stack_ble_parameter_update_by_timer(6000);
-        }
-
+            break;
+        case GAP_IRK_EXCH :
+        case GAP_LTK_EXCH :
+            {
+                CLOGI("ltk save suc");
+            }
+            break;
+        case GAP_LINK_ENCRYPTED :
+            {
+                //ble_gap_mtu_exch(conidx, 0);
+                if(BLE_CON_PHY & GAP_PHY_LE_2MBPS)
+                {
+                    ble_gap_get_con_info(conidx, GAP_INFO_FETURES);
+                }
+            }
+            break;
+        case GAP_LINK_ENCRYPT_REQ :
+            {
+                //CLOGI("encrtpt request: %d", value);
+                if(0 == value) 
+                {
+                    stack_env->bt_ble_encryption = 1;
+                }
+            }
+            break;
+        default : break;
     }
-    #endif
+
+    if(stack_env->bt_ble_encryption == 1)
+    {
+        bt_stack_ble_parameter_update_by_timer(6000);
+    }
 }
+
 
 void bt_stack_ble_para_update_ind(uint8_t conidx, uint16_t interval, uint16_t latency, uint16_t super_to)
 {

@@ -1,3 +1,4 @@
 rsource "ebus/Kconfig"
 rsource "lisaui/Kconfig"
 rsource "lschat/Kconfig"
+rsource "wordseg/Kconfig"
