@@ -24,9 +24,12 @@
 #include "lsc_objrec.h"
 #include "lsc_session_text.h"
 
-/*缓存500ms的音频*/
-#define VOICE_CLOUD_RECORD_STREAM_BEFORE_DATA_LENGTH  (32000 + 16000)
-#define VOICE_CLOUD_RECORD_STREAM_BUFFER_SIZE (VOICE_CLOUD_RECORD_STREAM_BEFORE_DATA_LENGTH + 10240)
+/* Keep only the latest 500 ms of PCM before cloud start.
+ * 16 kHz * 16 bit * 1 ch = 32000 bytes/s, so 500 ms = 16000 bytes.
+ */
+#define VOICE_CLOUD_PCM_BYTES_PER_SECOND             (32000U)
+#define VOICE_CLOUD_RECORD_STREAM_BEFORE_DATA_LENGTH (VOICE_CLOUD_PCM_BYTES_PER_SECOND / 2U)
+#define VOICE_CLOUD_RECORD_STREAM_BUFFER_SIZE        (VOICE_CLOUD_RECORD_STREAM_BEFORE_DATA_LENGTH + 10240U)
 
 static StreamBufferHandle_t g_record_stream_buffer = NULL;
 static TaskHandle_t g_audio_send_task = NULL;
@@ -345,13 +348,13 @@ static void pdk_audio_send_task(void *pvParameters)
 {
 #define AUDIO_SEND_DATA_MAX_SIZE    (2560)
 #define AUDIO_STREAM_PCM_FRAME_SIZE (640)
-#define AUDIO_STREAM_ICO_FRAME_SIZE (1200)
-
-    short ico_encoded_len = 0;
+#define AUDIO_STREAM_ICO_FRAME_SIZE (64)
+#define AUDIO_STREAM_ICO_BATCH_SIZE (320)
     uint8_t *pcm = lisa_mem_alloc(AUDIO_STREAM_PCM_FRAME_SIZE);
     assert(pcm != NULL);
-    uint8_t *ico = lisa_mem_alloc(AUDIO_STREAM_ICO_FRAME_SIZE);
+    uint8_t *ico = lisa_mem_alloc(AUDIO_STREAM_ICO_BATCH_SIZE);
     short ico_frame_len = 0;
+    int ico_encoded_len = 0;
     assert(ico != NULL);
     int ret = 0;
     ret = ico_encode_init();
@@ -393,29 +396,32 @@ static void pdk_audio_send_task(void *pvParameters)
             LOGE("ico_codec_encode failed");
             continue;
         } else {
-            ico_frame_len <<= 1;
-            ico_encoded_len += ico_frame_len;
-            if((ico_encoded_len + 40 >= AUDIO_STREAM_ICO_FRAME_SIZE) || (bytes_available < (AUDIO_STREAM_PCM_FRAME_SIZE << 1))){
+            int send_len = ((int)ico_frame_len) << 1;
 
-                ret = session_voice_send_audio(ico, ico_encoded_len);
+            if (send_len <= 0 || send_len > AUDIO_STREAM_ICO_FRAME_SIZE) {
+                LOGE("unexpected ico frame len:%d", send_len);
+                ico_encoded_len = 0;
+                continue;
+            }
+
+            ico_encoded_len += send_len;
+
+            if (ico_encoded_len >= AUDIO_STREAM_ICO_BATCH_SIZE ||
+                bytes_available < (AUDIO_STREAM_PCM_FRAME_SIZE << 1)) {
+                ret = session_voice_send_audio(ico, (uint32_t)ico_encoded_len);
                 if ((ret != 0) && (ret != LSC_INVALID_STATE)) {
                     /* 其他错误，重试最多2次 */
-                    for(int retry = 0; retry < 2; retry++){
+                    for (int retry = 0; retry < 2; retry++) {
                         LOGW("session_voice_send_audio failed, retrying...");
                         vTaskDelay(pdMS_TO_TICKS(20));
-                        ret = session_voice_send_audio(ico, ico_encoded_len);
-                        if (ret == 0) {
-                            break;
-                        }
-                        if (ret == LSC_INVALID_STATE) {
-                            /* Session在重试过程中关闭了 */
+                        ret = session_voice_send_audio(ico, (uint32_t)ico_encoded_len);
+                        if (ret == 0 || ret == LSC_INVALID_STATE) {
                             break;
                         }
                     }
                 }
                 ico_encoded_len = 0;
             }
-
         }
     }
 }
