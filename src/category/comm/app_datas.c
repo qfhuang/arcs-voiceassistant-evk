@@ -49,10 +49,11 @@ typedef struct {
 } ini_parse_context_t;
 
 #define MAX_WAKEUP_KEYWORDS_NUM 10
+#define VOICE_WAKEUP_PROMPT "请通过\"小聆小聆\"唤醒我"
 
 static char *wakeup_keywords[MAX_WAKEUP_KEYWORDS_NUM] = {
     "xiao ao tong xue",
-    "ni hao xiao ao",
+    "ni hao bo jia man",
     "xiao ling xiao ling",
 };
 
@@ -233,8 +234,16 @@ static void app_datas_load_from_lisa_kv(void)
     r = lisa_kv_get_int(KV_KEY_WAKEUP_MODE, &work_mode);
     if (r) {
         work_mode = PDK_WORK_MODE_VOICE_WAKEUP;
+    } else if ((work_mode & PDK_WORK_MODE_VOICE_WAKEUP) == 0 ||
+               (work_mode & PDK_WORK_MODE_BUTTON_WAKEUP)) {
+        LOGI("migrate wakeup mode to voice wakeup, old mode: 0x%02x", work_mode);
+        work_mode = PDK_WORK_MODE_VOICE_WAKEUP;
+        lisa_kv_set_int(KV_KEY_WAKEUP_MODE, work_mode);
     }
     g_app_datas->pdk_work_mode = work_mode;
+    if (g_app_datas->pdk_work_mode & PDK_WORK_MODE_VOICE_WAKEUP) {
+        strcpy(g_app_datas->wakeup_prompt, VOICE_WAKEUP_PROMPT);
+    }
 }
 
 static void app_datas_load_from_default(void)
@@ -260,7 +269,7 @@ int app_datas_init(void)
     memset(g_app_datas, 0, sizeof(struct app_datas));
 
     g_app_datas->oneshot = 1;
-    strcpy(g_app_datas->wakeup_prompt, "请通过\"小聆小聆\"唤醒我");
+    strcpy(g_app_datas->wakeup_prompt, VOICE_WAKEUP_PROMPT);
 
     app_datas_load_from_romfs();
     app_datas_load_from_lisa_kv();
