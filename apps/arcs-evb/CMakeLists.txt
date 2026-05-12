@@ -76,6 +76,7 @@ if(EXISTS "${TONE_TOOL_DIR}/run.sh")
         COMMAND ${CMAKE_COMMAND} -E echo "Generating tone.h using tone_tool from ${TONE_TOOL_DIR}"
         COMMAND cd ${TONE_TOOL_DIR} && ./run.sh
         COMMAND ${CMAKE_COMMAND} -E copy ${TONE_TOOL_DIR}/ring/tone.h ${TONE_GENERATED_HEADER}
+        COMMAND ${CMAKE_COMMAND} -E copy ${TONE_TOOL_DIR}/ring/tone.bin ${CMAKE_CURRENT_SOURCE_DIR}/romfs/image/zh-CN/tone.bin
         BYPRODUCTS ${TONE_GENERATED_HEADER}
         WORKING_DIRECTORY ${TONE_TOOL_DIR}
         COMMENT "Generating tone.h using tone_tool"
@@ -114,6 +115,16 @@ listenai_add_executable(${PROJECT_NAME})
 if(TARGET generate_tone_header)
     # Ensure the generated tone.h exists before compiling app sources that include it.
     add_dependencies(${PROJECT_NAME} generate_tone_header)
+endif()
+
+if(TARGET generate_romfs_image AND TARGET generate_tone_header)
+    # ROMFS must package the tone.bin generated from tone_tool/ring in this build.
+    add_dependencies(generate_romfs_image generate_tone_header)
+endif()
+
+if(TARGET generate_romfs_image)
+    # Packing depends on the app target, so keep romfs.bin fresh for app pack targets too.
+    add_dependencies(${PROJECT_NAME} generate_romfs_image)
 endif()
 
 # ---- bin_packer: opt-in targets per packable storage ----
