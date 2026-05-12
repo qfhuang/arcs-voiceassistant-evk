@@ -3,6 +3,7 @@
 
 #include <math.h>
 #include <stdbool.h>
+#include <stdint.h>
 
 typedef enum {
     MODEL_VOICE_WAKEUP_MODE_BUTTON = 0,
@@ -10,6 +11,20 @@ typedef enum {
     MODEL_VOICE_WAKEUP_MODE_VOICE_MULTI,
     MODEL_VOICE_WAKEUP_MODE_MAX
 } model_voice_wakeup_mode_t;
+
+typedef enum {
+    MODEL_VOICE_OFFLINE_INTENT_CHAT = 0,
+    MODEL_VOICE_OFFLINE_INTENT_POSITIVE,
+    MODEL_VOICE_OFFLINE_INTENT_TASK,
+    MODEL_VOICE_OFFLINE_INTENT_QA,
+    MODEL_VOICE_OFFLINE_INTENT_EMOTION_NEGATIVE,
+    MODEL_VOICE_OFFLINE_INTENT_EMOTION_POSITIVE,
+} model_voice_offline_intent_t;
+
+typedef struct {
+    model_voice_offline_intent_t intent;
+    int tone_id;
+} model_voice_offline_intent_event_t;
 
 int model_voice_off(void);
 int model_voice_on(void);
@@ -19,6 +34,7 @@ struct model_voice_cb {
     void (*on_tts_playing)(void *arg);
     void (*on_emoji)(void *arg, const char *emoji_name);
     void (*on_mcp_emoji)(void *arg, const char *emoji_name);
+    void (*on_offline_intent)(void *arg, model_voice_offline_intent_t intent, int tone_id);
     void (*on_connected)(void *arg);
     void (*on_disconnected)(void *arg);
     void (*on_start)(void *arg);

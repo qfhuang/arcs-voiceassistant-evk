@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "lisa_ui_invoke.h"
@@ -19,6 +20,7 @@
 #include "cJSON.h"
 #include "lisa_ui_nav_scr_ids.h"
 #include "model_alarm.h"
+#include "model_offline_intent_words.h"
 #include "sysutils.h"
 #endif
 
@@ -92,6 +94,11 @@ int model_voice_wakeup_mode_set(model_voice_wakeup_mode_t mode)
         return -1;
     }
 
+    if (mode == MODEL_VOICE_WAKEUP_MODE_BUTTON) {
+        LISA_UI_LOGW("button wakeup disabled for demo stability, fallback to voice wakeup");
+        mode = MODEL_VOICE_WAKEUP_MODE_VOICE_SINGLE;
+    }
+
     LISA_UI_LOGI("voice wakeup mode set, mode: %d", mode);
 
     model_voice_ctx.wakeup_mode = mode;
@@ -107,19 +114,24 @@ int model_voice_wakeup_mode_set(model_voice_wakeup_mode_t mode)
 
         if (_invoke_mode == MODEL_VOICE_WAKEUP_MODE_BUTTON) {
             app_datas->full_duplex = false;
-            app_datas->pdk_work_mode &= ~PDK_WORK_MODE_VOICE_WAKEUP;
-            app_datas->pdk_work_mode |= PDK_WORK_MODE_BUTTON_WAKEUP;
+            app_datas->pdk_work_mode &= ~PDK_WORK_MODE_BUTTON_WAKEUP;
+            app_datas->pdk_work_mode |= PDK_WORK_MODE_VOICE_WAKEUP;
+            snprintf(app_datas->wakeup_prompt, sizeof(app_datas->wakeup_prompt), "%s", "请通过\"小聆小聆\"唤醒我");
         } else if (_invoke_mode == MODEL_VOICE_WAKEUP_MODE_VOICE_MULTI) {
             app_datas->full_duplex = true;
             app_datas->pdk_work_mode &= ~PDK_WORK_MODE_BUTTON_WAKEUP;
             app_datas->pdk_work_mode |= PDK_WORK_MODE_VOICE_WAKEUP;
+            snprintf(app_datas->wakeup_prompt, sizeof(app_datas->wakeup_prompt), "%s", "请通过\"小聆小聆\"唤醒我");
         } else if (_invoke_mode == MODEL_VOICE_WAKEUP_MODE_VOICE_SINGLE) {
             app_datas->full_duplex = false;
             app_datas->pdk_work_mode &= ~PDK_WORK_MODE_BUTTON_WAKEUP;
             app_datas->pdk_work_mode |= PDK_WORK_MODE_VOICE_WAKEUP;
+            snprintf(app_datas->wakeup_prompt, sizeof(app_datas->wakeup_prompt), "%s", "请通过\"小聆小聆\"唤醒我");
         } else {
             LISA_UI_LOGW("invalid mode to save, mode: %d", _invoke_mode);
         }
+
+        snprintf(model_voice_ctx.prompt, sizeof(model_voice_ctx.prompt), "%s", app_datas->wakeup_prompt);
 
         pdk_cloud_chat_stop();
 
@@ -278,6 +290,38 @@ static void pdk_cloud_mcp_emoji_received(void *unused, uint32_t msg_id, void *da
     LISA_UI_INVOKE_UI_ARG_PTR(emoji, len, {
         if (model_voice_ctx.cbs && model_voice_ctx.cbs->on_mcp_emoji) {
             model_voice_ctx.cbs->on_mcp_emoji(model_voice_ctx.arg, _invoke_emoji);
+        }
+    });
+}
+
+static void pdk_offline_intent_received(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
+{
+    (void)unused;
+    (void)msg_id;
+    (void)user_data;
+
+    if (data == NULL || len < sizeof(pdk_msg_cloud_recognized_command_t)) {
+        return;
+    }
+
+    const pdk_msg_cloud_recognized_command_t *cmd = (const pdk_msg_cloud_recognized_command_t *)data;
+    model_voice_offline_intent_t intent;
+    int tone_id = -1;
+    if (!model_offline_intent_words_match(cmd->command, &intent, &tone_id)) {
+        LISA_UI_LOGW("Offline intent unmatched: %s", cmd->command);
+        return;
+    }
+
+    LISA_UI_LOGI("Offline intent matched: %s, tone id: %d", cmd->command, tone_id);
+
+    model_voice_offline_intent_event_t offline_intent = {
+        .intent = intent,
+        .tone_id = tone_id,
+    };
+    LISA_UI_INVOKE_UI_ARG_BASE(offline_intent, {
+        if (model_voice_ctx.cbs && model_voice_ctx.cbs->on_offline_intent) {
+            model_voice_ctx.cbs->on_offline_intent(model_voice_ctx.arg, _invoke_offline_intent.intent,
+                                                   _invoke_offline_intent.tone_id);
         }
     });
 }
@@ -557,14 +601,10 @@ int model_voice_init(void)
 
 #ifdef LISA_UI_PLATFORM_ARCS
     struct app_datas *app_datas = get_app_datas();
-    if (app_datas->pdk_work_mode & PDK_WORK_MODE_BUTTON_WAKEUP) {
-        model_voice_ctx.wakeup_mode = MODEL_VOICE_WAKEUP_MODE_BUTTON;
+    if (app_datas->full_duplex) {
+        model_voice_ctx.wakeup_mode = MODEL_VOICE_WAKEUP_MODE_VOICE_MULTI;
     } else {
-        if (app_datas->full_duplex) {
-            model_voice_ctx.wakeup_mode = MODEL_VOICE_WAKEUP_MODE_VOICE_MULTI;
-        } else {
-            model_voice_ctx.wakeup_mode = MODEL_VOICE_WAKEUP_MODE_VOICE_SINGLE;
-        }
+        model_voice_ctx.wakeup_mode = MODEL_VOICE_WAKEUP_MODE_VOICE_SINGLE;
     }
     strncpy(model_voice_ctx.prompt, app_datas->wakeup_prompt, sizeof(model_voice_ctx.prompt) - 1);
     model_voice_ctx.prompt[sizeof(model_voice_ctx.prompt) - 1] = 0;
@@ -585,6 +625,7 @@ int model_voice_init(void)
     pdk_msg_sub(PDK_MSG_CLOUD_DISCONNECTED, pdk_cloud_disconnected, NULL);
     pdk_msg_sub(PDK_MSG_CLOUD_EMOJI, pdk_cloud_emoji_received, NULL);
     pdk_msg_sub(PDK_MSG_CLOUD_MCP_EMOJI, pdk_cloud_mcp_emoji_received, NULL);
+    pdk_msg_sub(PDK_MSG_RECOGNIZED_OFFLINE_COMMAND, pdk_offline_intent_received, NULL);
 
     pdk_msg_sub(PDK_MSG_PLAYER_TTS_PLAYING, pdk_cloud_tts_player_playing, NULL);
     pdk_msg_sub(PDK_MSG_PLAYER_TTS_STOPED, pdk_cloud_tts_player_stoped, NULL);
