@@ -29,7 +29,12 @@ static int send_tone_cmd(int tone_id)
     return ret;
 }
 
-    pdk_player_send_cmd(&cmd);
+static int get_wakeup_tone_id(void)
+{
+    static uint32_t s_wakeup_tone_seq;
+    uint32_t seed = (uint32_t)xTaskGetTickCount() + s_wakeup_tone_seq++;
+
+    return TONE_ID_0 + (seed % 3U);
 }
 
 void pdk_player_play_msg(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
@@ -62,7 +67,7 @@ void pdk_player_play_msg(void *unused, uint32_t msg_id, void *data, uint32_t len
         if (!app_datas->can_wakeup)
             return;
 
-        send_tone_cmd(TONE_ID_0);
+        send_tone_cmd(get_wakeup_tone_id());
     } break;
     case PDK_MSG_CLOUD_CLOUD_AUTH_SUCCESS:
         app_datas->auth_failed = 0;
