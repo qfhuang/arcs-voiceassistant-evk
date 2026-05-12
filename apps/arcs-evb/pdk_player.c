@@ -19,17 +19,30 @@
 // tts_event_callback 仍需要访问 tts_player（它是 app_player 回调，不在 ebus 上下文）
 extern app_player_t *tts_player;
 
-static void send_tone_cmd(int tone_id)
+static int send_tone_cmd(int tone_id)
 {
     player_cmd_t cmd = {.cmd = PLAYER_CMD_PLAY_TONE, .tone_id = tone_id};
+    int ret = pdk_player_send_cmd(&cmd);
+    if (ret != 0) {
+        LOGW("tone cmd queue failed, tone id: %d", tone_id);
+    }
+    return ret;
+}
+
     pdk_player_send_cmd(&cmd);
 }
 
 void pdk_player_play_msg(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
-    struct app_datas *app_datas = get_app_datas();
     player_cmd_t cmd = {0};
 
+    if (msg_id == PDK_MSG_WAKEUP_TIMEOUT) {
+        LISA_LOGI(TAG, "wakeup timeout, play tone id: %d", TONE_ID_36);
+        send_tone_cmd(TONE_ID_36);
+        return;
+    }
+
+    struct app_datas *app_datas = get_app_datas();
     if (app_datas == NULL) {
         LOGW("Invalid app_datas");
         return;
@@ -41,12 +54,7 @@ void pdk_player_play_msg(void *unused, uint32_t msg_id, void *data, uint32_t len
         if (!app_datas->can_wakeup)
             return;
 
-        if (app_datas->pdk_cloud_connected == 1)
-            send_tone_cmd(TONE_ID_0);
-        else if (app_datas->auth_failed)
-            send_tone_cmd(TONE_ID_7);
-        else
-            send_tone_cmd(TONE_ID_5);
+        send_tone_cmd(get_wakeup_tone_id());
     } break;
     case PDK_MSG_WAKEUP_KEYWORD: {
         if ((app_datas->pdk_work_mode & PDK_WORK_MODE_VOICE_WAKEUP) == 0)
@@ -223,6 +231,7 @@ static int pdk_player_init(void)
 {
     LISA_LOGI(TAG, "pdk_player_init");
 
+    pdk_msg_sub(PDK_MSG_WAKEUP_TIMEOUT, pdk_player_play_msg, NULL);
     pdk_msg_sub(PDK_MSG_PLATFORM_READY, pdk_player_ready, NULL);
 
     return 0;
