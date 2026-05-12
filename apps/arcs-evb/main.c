@@ -22,6 +22,7 @@
 #endif
 #include "app_datas.h"
 #include "tone.h"
+#include "app_tone.h"
 #include "pdk_player_comm.h"
 #include "app_player.h"
 
@@ -36,7 +37,7 @@ void factory_reset(void)
     LOGI("factory reset done.");
     LOGI("The system will restart after 300ms.");
     extern app_player_t *tone_player;
-    app_player_play(tone_player, app_tone_get_url(TONE_ID_11));
+    app_player_play(tone_player, app_tone_get_url(TONE_ID_39));
     vTaskDelay(2000);
     extern void sys_platform_sw_full_reset(void);
     sys_platform_sw_full_reset();
@@ -60,7 +61,7 @@ static void button_changed(void *unused, uint32_t msg_id, void *data, uint32_t l
         if (app_datas && app_datas->wifi_connected == 0) {
             LOGI("K3 clicked in offline mode, entering BLE config mode");
             extern app_player_t *tone_player;
-            app_player_play(tone_player, app_tone_get_url(TONE_ID_8));
+            app_player_play(tone_player, app_tone_get_url(TONE_ID_38));
             app_ble_adv_start(0, 1);
         }
     }

@@ -58,14 +58,14 @@ void pdk_player_play_msg(void *unused, uint32_t msg_id, void *data, uint32_t len
     } break;
     case PDK_MSG_CLOUD_CLOUD_AUTH_SUCCESS:
         app_datas->auth_failed = 0;
-        send_tone_cmd(TONE_ID_1);
+        send_tone_cmd(TONE_ID_30);
         break;
     case PDK_MSG_CLOUD_CLOUD_AUTH_FAILED:
         app_datas->auth_failed = 1;
-        send_tone_cmd(TONE_ID_7);
+        send_tone_cmd(TONE_ID_34);
         break;
     case PDK_MSG_WIFI_DISCONNECTED:
-        send_tone_cmd(TONE_ID_2);
+        send_tone_cmd(TONE_ID_32);
         break;
     case PDK_MSG_CLOUD_TTS_URL: {
         if (data == NULL) {
@@ -185,7 +185,7 @@ static void pdk_alarm_trigger(void *unused, uint32_t msg_id, void *data, uint32_
     return;
 
 play_tone:
-    send_tone_cmd(TONE_ID_6);
+    send_tone_cmd(TONE_ID_33);
 }
 
 static void pdk_player_mcp_chat_exit(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
