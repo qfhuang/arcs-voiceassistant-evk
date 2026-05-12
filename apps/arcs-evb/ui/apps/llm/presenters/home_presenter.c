@@ -29,6 +29,7 @@ struct home_nav_scr_data {
     lv_timer_t *camera_capture_timer;
     lv_timer_t *img_hide_timer;
     lv_timer_t *standby_text_timer;
+    lv_timer_t *offline_intent_timer;
     uint32_t standby_text_index;
     lv_img_dsc_t img;
     uint8_t *cap_buf;
@@ -46,10 +47,12 @@ struct home_nav_scr_data {
 
 static void img_hide_timer_cb(lv_timer_t *timer);
 static void hide_img_now(struct home_nav_scr_data *scr_data);
+static void enter_standby(struct home_nav_scr_data *scr_data);
 
 static void show_emoji_anim(struct home_nav_scr_data *d, const char *emoji_name, uint8_t imm);
 static void model_voice_on_emoji(void *arg, const char *name);
 static void model_voice_on_mcp_emoji(void *arg, const char *name);
+static void model_voice_on_offline_intent(void *arg, model_voice_offline_intent_t intent, int tone_id);
 static void model_voice_on_start(void *arg);
 static void model_voice_on_finished(void *arg);
 static void model_voice_on_tts_text_start(void *arg);
@@ -76,6 +79,7 @@ const struct model_voice_cb model_voice_cbs = {
     .on_tts_playing = model_voice_on_tts_player_playing,
     .on_emoji = model_voice_on_emoji,
     .on_mcp_emoji = model_voice_on_mcp_emoji,
+    .on_offline_intent = model_voice_on_offline_intent,
     .on_connected = model_voice_on_connected,
     .on_disconnected = model_voice_on_disconnected,
     .on_start = model_voice_on_start,
@@ -550,6 +554,92 @@ static void model_voice_on_mcp_emoji(void *arg, const char *name)
     lv_timer_resume(scr_data->anim_timer);
 }
 
+static void offline_intent_timer_cb(lv_timer_t *timer)
+{
+    struct home_nav_scr_data *scr_data = timer->user_data;
+
+    if (scr_data) {
+        scr_data->offline_intent_timer = NULL;
+        enter_standby(scr_data);
+    }
+
+    lv_timer_del(timer);
+}
+
+static void model_voice_on_offline_intent(void *arg, model_voice_offline_intent_t intent, int tone_id)
+{
+    struct home_nav_scr_data *scr_data = arg;
+    const char *content = NULL;
+    const char *emoji = NULL;
+    (void)tone_id;
+
+    if (!scr_data || !scr_data->view) {
+        return;
+    }
+
+    if (lisa_ui_nav_scr_get_top_id() != LISA_UI_NAV_SCR_ID_HOME) {
+        return;
+    }
+
+    switch (intent) {
+    case MODEL_VOICE_OFFLINE_INTENT_CHAT:
+        content = "闲聊";
+        emoji = "wakeup";
+        break;
+    case MODEL_VOICE_OFFLINE_INTENT_POSITIVE:
+        content = "正面评价";
+        emoji = "happy";
+        break;
+    case MODEL_VOICE_OFFLINE_INTENT_TASK:
+        content = "任务型";
+        emoji = "love";
+        break;
+    case MODEL_VOICE_OFFLINE_INTENT_QA:
+        content = "问答型";
+        emoji = "cute";
+        break;
+    case MODEL_VOICE_OFFLINE_INTENT_EMOTION_NEGATIVE:
+        content = "情感反馈";
+        emoji = "hug";
+        break;
+    case MODEL_VOICE_OFFLINE_INTENT_EMOTION_POSITIVE:
+        content = "情感反馈";
+        emoji = "happy";
+        break;
+    default:
+        return;
+    }
+
+    if (scr_data->camera_capture_timer) {
+        lv_timer_pause(scr_data->camera_capture_timer);
+    }
+    if (scr_data->standby_text_timer) {
+        lv_timer_pause(scr_data->standby_text_timer);
+    }
+    if (scr_data->offline_intent_timer) {
+        lv_timer_del(scr_data->offline_intent_timer);
+        scr_data->offline_intent_timer = NULL;
+    }
+
+    scr_data->finished = 1;
+    scr_data->speaking = 0;
+    scr_data->has_asr = 1;
+    scr_data->work_type = WORK_TYPE_VOICE;
+    scr_data->img_rec_running = false;
+    scr_data->img_rec_in_progress = false;
+    scr_data->img_rec_triggered = false;
+
+    lisa_ui_llm_primary_img_hide(scr_data->view);
+    lisa_ui_llm_primary_set_status_text(scr_data->view, "离线识别");
+    lisa_ui_llm_primary_set_content_text(scr_data->view, content);
+    show_emoji_anim(scr_data, emoji, 1);
+
+    scr_data->offline_intent_timer = lv_timer_create(offline_intent_timer_cb, 3000, scr_data);
+    if (scr_data->offline_intent_timer) {
+        lv_timer_set_repeat_count(scr_data->offline_intent_timer, 1);
+    }
+}
+
 static void model_voice_on_connected(void *arg)
 {
     struct home_nav_scr_data *scr_data = arg;
@@ -909,6 +999,10 @@ static int home_nav_scr_close(const struct lisa_ui_nav_scr *scr, void *data)
         if (scr_data->standby_text_timer != NULL) {
             lv_timer_del(scr_data->standby_text_timer);
             scr_data->standby_text_timer = NULL;
+        }
+        if (scr_data->offline_intent_timer != NULL) {
+            lv_timer_del(scr_data->offline_intent_timer);
+            scr_data->offline_intent_timer = NULL;
         }
         if (scr_data->cap_buf != NULL) {
             lisa_ui_free(scr_data->cap_buf);
