@@ -77,11 +77,11 @@ static cJSON *volume_control_call(const char *id, const char *name, cJSON *args)
     if (strcmp(intent, "set") == 0) {
         if (value) {
             if (strcmp(value, "max") == 0) {
-                service_volume_set(100);
+                service_volume_set(service_volume_max_get());
             } else if (strcmp(value, "min") == 0) {
                 service_volume_set(0);
             } else if (strcmp(value, "mid") == 0) {
-                service_volume_set(50);
+                service_volume_set(service_volume_max_get() / 2);
             } else {
                 int target_vol = atoi(value);
                 service_volume_set(target_vol);

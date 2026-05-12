@@ -14,6 +14,8 @@
 #include "stdio.h"
 #include "lisa_ui_fonts.h"
 
+#define SETTING_COMMON_VOLUME_MAX 100
+
 typedef struct {
     lisa_ui_llm_base_t base;
     lv_obj_t *back_btn;
@@ -56,6 +58,12 @@ static void volume_slider_event_cb(lv_event_t *e)
         lv_obj_t *slider = lv_event_get_target(e);
         int32_t value = lv_slider_get_value(slider);
         lisa_ui_setting_common_view_t *view = (lisa_ui_setting_common_view_t *)lv_event_get_user_data(e);
+        int max_volume = SETTING_COMMON_VOLUME_MAX;
+
+        if (value > max_volume) {
+            value = max_volume;
+            lv_slider_set_value(slider, value, LV_ANIM_OFF);
+        }
         
         if (view && view->volume_label && lv_obj_is_valid(view->volume_label)) {
             static char volume_text[32];
@@ -140,8 +148,8 @@ static void lisa_ui_setting_common_view_class_constructor(const lv_obj_class_t *
     view->volume_slider = lv_slider_create(container);
     lv_obj_set_width(view->volume_slider, 280);
     lv_obj_align_to(view->volume_slider, view->volume_label, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 10);
-    lv_slider_set_range(view->volume_slider, 0, 100);
-    lv_slider_set_value(view->volume_slider, 50, LV_ANIM_OFF);
+    lv_slider_set_range(view->volume_slider, 0, SETTING_COMMON_VOLUME_MAX);
+    lv_slider_set_value(view->volume_slider, SETTING_COMMON_VOLUME_MAX, LV_ANIM_OFF);
     lv_obj_add_event_cb(view->volume_slider, volume_slider_event_cb, LV_EVENT_VALUE_CHANGED, view);
     
     view->brightness_label = lv_label_create(container);
@@ -175,8 +183,13 @@ lv_obj_t *lisa_ui_setting_common_view_create(lv_obj_t *parent)
 
 void lisa_ui_setting_common_view_set_volume(lv_obj_t *obj, uint8_t volume)
 {
-    if (!obj || volume > 100) {
+    if (!obj) {
         return;
+    }
+
+    int max_volume = SETTING_COMMON_VOLUME_MAX;
+    if (volume > max_volume) {
+        volume = max_volume;
     }
     
     lisa_ui_setting_common_view_t *view = (lisa_ui_setting_common_view_t *)obj;

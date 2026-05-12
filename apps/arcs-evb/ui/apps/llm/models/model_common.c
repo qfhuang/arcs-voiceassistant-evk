@@ -16,16 +16,44 @@ struct model_common_context {
 };
 
 static struct model_common_context model_common_ctx = {
-    .volume = 70,
+    .volume = 100,
     .brightness = 70,
     .inited = 0,
 };
 
 #ifdef LISA_UI_PLATFORM_ARCS
 
+static uint8_t model_common_system_volume_to_percent(int volume)
+{
+    int max_volume = service_volume_max_get();
+    if (max_volume <= 0) {
+        return 0;
+    }
+
+    if (volume < 0) {
+        volume = 0;
+    }
+    if (volume > max_volume) {
+        volume = max_volume;
+    }
+
+    return (uint8_t)((volume * 100 + max_volume / 2) / max_volume);
+}
+
+static int model_common_percent_to_system_volume(uint8_t percent)
+{
+    int max_volume = service_volume_max_get();
+    if (percent > 100) {
+        percent = 100;
+    }
+
+    return (percent * max_volume + 50) / 100;
+}
+
 static void model_volume_set_invoke_bn(void *arg, uint32_t arg_len)
 {
-    uint8_t volume = *(uint8_t *)arg;
+    uint8_t percent = *(uint8_t *)arg;
+    int volume = model_common_percent_to_system_volume(percent);
     service_volume_set(volume);
 }
 
@@ -43,7 +71,7 @@ int model_common_init(void)
     }
 #ifdef LISA_UI_PLATFORM_ARCS
     model_common_ctx.brightness = service_brightness_get();
-    model_common_ctx.volume = service_volume_get();
+    model_common_ctx.volume = model_common_system_volume_to_percent(service_volume_get());
     model_common_ctx.inited = 1;
 #endif
 
@@ -55,7 +83,7 @@ int model_common_init(void)
 int model_common_sync_from_system(void)
 {
 #ifdef LISA_UI_PLATFORM_ARCS
-    model_common_ctx.volume = service_volume_get();
+    model_common_ctx.volume = model_common_system_volume_to_percent(service_volume_get());
     model_common_ctx.brightness = service_brightness_get();
     return 0;
 #else

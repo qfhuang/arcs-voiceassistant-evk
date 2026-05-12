@@ -9,6 +9,26 @@
 #include "pdk_player_comm.h"
 #define TAG "mcp_tool_volume"
 
+#define APP_VOLUME_MIN 0
+#define APP_VOLUME_MAX 50
+
+static int app_volume_clamp(int volume)
+{
+    if (volume < APP_VOLUME_MIN) {
+        return APP_VOLUME_MIN;
+    }
+    if (volume > APP_VOLUME_MAX) {
+        return APP_VOLUME_MAX;
+    }
+
+    return volume;
+}
+
+static int app_volume_set(int volume)
+{
+    return pdk_player_set_system_volume(app_volume_clamp(volume));
+}
+
 static cJSON *volume_control_list(const char *name)
 {
     cJSON *tool = mcp_tool_list_info_create_default(name,
@@ -52,14 +72,7 @@ static int volume_adjust(int delta)
     int current_volume = pdk_player_get_system_volume();
     int new_volume = current_volume + delta;
 
-    if (new_volume > 100) {
-        new_volume = 100;
-    } else if (new_volume < 0) {
-        new_volume = 0;
-    }
-
-
-    return pdk_player_set_system_volume(new_volume);
+    return app_volume_set(new_volume);
 }
 
 static cJSON *volume_control_call(const char *id, const char *name, cJSON *args)
@@ -90,14 +103,14 @@ static cJSON *volume_control_call(const char *id, const char *name, cJSON *args)
     if (strcmp(intent, "set") == 0) {
         if (value) {
             if (strcmp(value, "max") == 0) {
-                pdk_player_set_system_volume(100);
+                app_volume_set(APP_VOLUME_MAX);
             } else if (strcmp(value, "min") == 0) {
-                pdk_player_set_system_volume(0);
+                app_volume_set(APP_VOLUME_MIN);
             } else if (strcmp(value, "mid") == 0) {
-                pdk_player_set_system_volume(50);
+                app_volume_set(APP_VOLUME_MAX / 2);
             } else {
                 int target_vol = atoi(value);
-                pdk_player_set_system_volume(target_vol);
+                app_volume_set(target_vol);
             }
         }
     } else if (strcmp(intent, "adjustUp") == 0) {

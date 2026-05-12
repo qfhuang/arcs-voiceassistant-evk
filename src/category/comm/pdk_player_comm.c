@@ -55,7 +55,7 @@ typedef struct {
 
 static playlist_t g_playlist = {0};
 
-// 系统音量（1-100）
+// 系统音量（0-100）
 static int g_system_volume = 50;
 
 // 命令队列 + 播放任务
@@ -302,8 +302,11 @@ static void player_task_func(void *arg)
 #if CONFIG_MIDDLEWARE_TONE 
         case PLAYER_CMD_PLAY_TONE: {
             char *url = app_tone_get_url(cmd.tone_id);
-            if (url)
+            if (url) {
                 app_player_play(tone_player, url);
+            } else {
+                LOGE("Tone url is NULL, tone id: %d", cmd.tone_id);
+            }
         } break;
 #endif
 
