@@ -534,6 +534,30 @@ static const lisa_ui_anim_ext_config_t anim_ext_config_love = {
             .frame_count = sizeof(emoji_love_exit) / sizeof(emoji_love_exit[0]),
             .default_delay = 100,
             .loop = 0,
+    },
+};
+
+static const lisa_ui_anim_ext_config_t anim_ext_config_hug = {
+    .enter =
+        {
+            .frames = emoji_hug_enter,
+            .frame_count = sizeof(emoji_hug_enter) / sizeof(emoji_hug_enter[0]),
+            .default_delay = 100,
+            .loop = 0,
+        },
+    .loop =
+        {
+            .frames = emoji_hug_loop,
+            .frame_count = sizeof(emoji_hug_loop) / sizeof(emoji_hug_loop[0]),
+            .default_delay = 100,
+            .loop = -1,
+        },
+    .exit =
+        {
+            .frames = emoji_hug_exit,
+            .frame_count = sizeof(emoji_hug_exit) / sizeof(emoji_hug_exit[0]),
+            .default_delay = 100,
+            .loop = 0,
         },
 };
 
@@ -574,6 +598,11 @@ static const struct emoji_config emoji_configs[] = {
         .name = "love",
         .anim = &anim_ext_config_love,
         .idx = 1,
+    },
+    {
+        .name = "hug",
+        .anim = &anim_ext_config_hug,
+        .idx = 4,
     },
     {
         .name = "sad",
@@ -619,6 +648,11 @@ static const struct emoji_config emoji_configs[] = {
         .name = "neutral",
         .anim = &anim_ext_config_standby,
         .idx = 11,
+    },
+    {
+        .name = "wait",
+        .anim = &anim_ext_config_waiting,
+        .idx = 12,
     },
 };
 
