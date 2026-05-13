@@ -1,6 +1,7 @@
 #include <string.h>
 #include <stdbool.h>
 #include <assert.h>
+#include <stdlib.h>
 
 #include "FreeRTOS.h"
 #include "task.h"
@@ -20,19 +21,142 @@
 #include "net_al.h"
 #include "net_def.h"
 
-#define TARGET_WIFI_SSID "listenai"
-#define TARGET_WIFI_PWD "listenai"
+#define WIFI_MGR_SEARCH_AP_BUFFER_SIZE 32
+#define WIFI_SCAN_STAT_MAX_COUNT 100
 
-#define WIFI_MGR_SEARCH_AP_BUFFER_SIZE 10
-#define WIFI_MGR_AUTO_CONNECT_INTERVAL_MS 2000
- 
- #define WIFI_SAVE_AP_DELAY_MS 2000
- #define WIFI_SAVE_AP_QUEUE_LEN 1
+#define WIFI_SAVE_AP_DELAY_MS 2000
+#define WIFI_SAVE_AP_QUEUE_LEN 1
 
 static mac_manager_t *m_mac_manager;
 static wifi_mgr_sta_config_t list[WIFI_MGR_SEARCH_AP_BUFFER_SIZE] = { 0 };
 
 static QueueHandle_t s_save_ap_queue;
+
+static void wifi_test_usage(void)
+{
+    LOGI("customer test commands:");
+    LOGI("  wifi scan_stat <ssid> <count>");
+    LOGI("  wifi connect_test <ssid> <pwd> <count>");
+    LOGI("passthrough commands:");
+    LOGI("  wifi wifi_scan");
+    LOGI("  wifi wifi_connect -s <ssid> -k <pwd>");
+    LOGI("  wifi wifi_link_status");
+    LOGI("  wifi wifi_rssi");
+}
+
+static bool wifi_status_is_connected(void)
+{
+    wifi_mgr_sta_config_t sta_info = {0};
+    return wifi_mgr_sta_get_connected_info(&sta_info) == 0;
+}
+
+static int wifi_scan_stat_command(const char *ssid, int count)
+{
+    wifi_mgr_scan_info_t aps[WIFI_MGR_SEARCH_AP_BUFFER_SIZE] = {0};
+    int total_rssi = 0;
+    int match_count = 0;
+    int min_rssi = 0;
+    int max_rssi = 0;
+
+    if (ssid == NULL || ssid[0] == '\0' || count <= 0 || count > WIFI_SCAN_STAT_MAX_COUNT) {
+        LOGE("Usage: wifi scan_stat <ssid> <count(1-%d)>", WIFI_SCAN_STAT_MAX_COUNT);
+        return -1;
+    }
+
+    for (int i = 0; i < count; i++) {
+        int ap_num = wifi_mgr_scan_ap(aps, WIFI_MGR_SEARCH_AP_BUFFER_SIZE, false);
+        if (ap_num < 0) {
+            LOGE("scan %d/%d failed: %d", i + 1, count, ap_num);
+            continue;
+        }
+
+        bool found = false;
+        for (int j = 0; j < ap_num; j++) {
+            if (strcmp(aps[j].ssid, ssid) != 0) {
+                continue;
+            }
+
+            int rssi = aps[j].rssi;
+            if (match_count == 0) {
+                min_rssi = rssi;
+                max_rssi = rssi;
+            } else {
+                if (rssi < min_rssi) {
+                    min_rssi = rssi;
+                }
+                if (rssi > max_rssi) {
+                    max_rssi = rssi;
+                }
+            }
+            total_rssi += rssi;
+            match_count++;
+            found = true;
+
+            LOGI("scan %d/%d: ssid=%s rssi=%d channel=%d bssid=%s auth=%d",
+                 i + 1, count, aps[j].ssid, aps[j].rssi, aps[j].channel, aps[j].bssid, aps[j].encryption_mode);
+            break;
+        }
+
+        if (!found) {
+            LOGW("scan %d/%d: ssid=%s not found", i + 1, count, ssid);
+        }
+    }
+
+    if (match_count == 0) {
+        LOGE("scan summary: ssid=%s not found in %d scans", ssid, count);
+        return -1;
+    }
+
+    LOGI("scan summary: ssid=%s matches=%d/%d avg_rssi=%d min_rssi=%d max_rssi=%d",
+         ssid, match_count, count, total_rssi / match_count, min_rssi, max_rssi);
+    return 0;
+}
+
+static int wifi_connect_test_command(const char *ssid, const char *pwd, int count)
+{
+    int success_count = 0;
+
+    if (ssid == NULL || ssid[0] == '\0' || pwd == NULL || count <= 0 || count > WIFI_SCAN_STAT_MAX_COUNT) {
+        LOGE("Usage: wifi connect_test <ssid> <pwd> <count(1-%d)>", WIFI_SCAN_STAT_MAX_COUNT);
+        return -1;
+    }
+
+    for (int i = 0; i < count; i++) {
+        wifi_mgr_sta_config_t cfg = {0};
+        int ret;
+
+        if (wifi_status_is_connected()) {
+            (void)wifi_mgr_sta_disconnect(false);
+            vTaskDelay(pdMS_TO_TICKS(500));
+        }
+
+        strncpy(cfg.ssid, ssid, sizeof(cfg.ssid) - 1);
+        strncpy(cfg.pwd, pwd, sizeof(cfg.pwd) - 1);
+
+        LOGI("connect %d/%d: start ssid=%s", i + 1, count, cfg.ssid);
+        ret = wifi_mgr_sta_connect(&cfg, false);
+        if (ret == 0) {
+            wifi_mgr_sta_config_t sta_info = {0};
+            success_count++;
+            if (wifi_mgr_sta_get_connected_info(&sta_info) == 0) {
+                LOGI("connect %d/%d: success ssid=%s bssid=%s channel=%d rssi=%d",
+                     i + 1, count, sta_info.ssid, sta_info.bssid, sta_info.channel, sta_info.rssi);
+            } else {
+                LOGI("connect %d/%d: success", i + 1, count);
+            }
+        } else {
+            LOGE("connect %d/%d: failed ret=%d", i + 1, count, ret);
+        }
+
+        if (wifi_status_is_connected()) {
+            (void)wifi_mgr_sta_disconnect(false);
+            vTaskDelay(pdMS_TO_TICKS(500));
+        }
+    }
+
+    LOGI("connect summary: ssid=%s success=%d/%d", ssid, success_count, count);
+    return (success_count == count) ? 0 : -1;
+}
 
 static void wifi_save_ap_worker(void *arg)
 {
@@ -100,13 +224,26 @@ static void dhcp_status_callback(int vif_idx, bool success, uint32_t ip_addr, ui
 static void wifi_mgr_connection_cb(wifi_mgr_connection_info_t *connection_info, void *arg)
 {
     net_if_t *net_if;
+    (void)arg;
 
-    LOGI("mgr connection: %d", connection_info->status);
+    if (connection_info == NULL) {
+        return;
+    }
+
+    LOGI("mgr connection: status=%d reason=%d", connection_info->status, connection_info->reason);
 
     switch (connection_info->status)
     {
         case WIFI_MGR_STA_CONNECTED:
-            LOGI("WiFi connected, starting network interface");
+            if (connection_info->sta_info != NULL) {
+                LOGI("WiFi connected: ssid=%s bssid=%s channel=%d rssi=%d",
+                     connection_info->sta_info->ssid,
+                     connection_info->sta_info->bssid,
+                     connection_info->sta_info->channel,
+                     connection_info->sta_info->rssi);
+            } else {
+                LOGI("WiFi connected, starting network interface");
+            }
             net_if = net_if_get(WIFI_VIF_STA_IDX);
             net_if_up(net_if);
             if (!net_if->static_ip) {
@@ -118,10 +255,20 @@ static void wifi_mgr_connection_cb(wifi_mgr_connection_info_t *connection_info, 
             break;
 
         case WIFI_MGR_STA_CONNECT_FAILED:
-            LOGE("WiFi manager connect failed, reason: %d", connection_info->reason);
+            if (connection_info->sta_info != NULL) {
+                LOGE("WiFi manager connect failed: ssid=%s reason=%d",
+                     connection_info->sta_info->ssid, connection_info->reason);
+            } else {
+                LOGE("WiFi manager connect failed, reason: %d", connection_info->reason);
+            }
             break;
         case WIFI_MGR_STA_DISCONNECTED:
-            LOGI("WiFi disconnected, stopping network interface");
+            if (connection_info->sta_info != NULL) {
+                LOGI("WiFi disconnected: ssid=%s reason=%d",
+                     connection_info->sta_info->ssid, connection_info->reason);
+            } else {
+                LOGI("WiFi disconnected, stopping network interface");
+            }
             ls_dhcpc_stop(WIFI_VIF_STA_IDX);
             net_if_down(net_if_get(WIFI_VIF_STA_IDX));
             break;
@@ -150,15 +297,6 @@ static void user_mac_manager_init(void)
 
 static void user_wifi_manager_init(void)
 {
-    wifi_mgr_sta_config_t cfg = {
-        .ssid = TARGET_WIFI_SSID,
-        .pwd = TARGET_WIFI_PWD,
-    };
-
-    wifi_mgr_autoconn_config_t autoconn_cfg = {
-        .interval_ms = WIFI_MGR_AUTO_CONNECT_INTERVAL_MS,
-    };
-    
     wifi_mgr_init(wifi_mgr_ops_get());
     wifi_mgr_sta_enable();
 
@@ -172,19 +310,34 @@ static void user_wifi_manager_init(void)
     wifi_mgr_sta_add_connection_cb(wifi_mgr_connection_cb, NULL);
 
     /* Search and delete all saved APs */
-    int count = wifi_mgr_storage_search_ap(list, 10, SEARCH_ALL, NULL);
+    int count = wifi_mgr_storage_search_ap(list, WIFI_MGR_SEARCH_AP_BUFFER_SIZE, SEARCH_ALL, NULL);
     for (int i = 0; i < count; i++) {
         LOGI("Deleting saved AP: ssid=%s", list[i].ssid);
         wifi_mgr_storage_delete_ap(&list[i]);
     }
-
-    wifi_mgr_storage_save_ap(&cfg);
-    wifi_mgr_auto_connect_start(&autoconn_cfg);
+    LOGI("WiFi test firmware ready, no default auto-connect");
 }
 
 static int user_wifi_command(int argc, char *argv[])
 {
     char cmd_str[256] = {0};
+
+    if (argc <= 1) {
+        wifi_test_usage();
+        return 0;
+    }
+
+    if (strcmp(argv[1], "scan_stat") == 0) {
+        int count = (argc >= 4) ? atoi(argv[3]) : 0;
+        return wifi_scan_stat_command((argc >= 3) ? argv[2] : NULL, count);
+    }
+
+    if (strcmp(argv[1], "connect_test") == 0) {
+        int count = (argc >= 5) ? atoi(argv[4]) : 0;
+        return wifi_connect_test_command((argc >= 3) ? argv[2] : NULL,
+                                         (argc >= 4) ? argv[3] : NULL,
+                                         count);
+    }
 
     for (int i = 1; i < argc; i++) {
         strncat(cmd_str, argv[i], sizeof(cmd_str) - strlen(cmd_str) - 1);

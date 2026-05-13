@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-此示例演示如何在单核模式下运行完整的 WiFi 功能。
+此示例演示如何在单核模式下运行完整的 WiFi 功能，也可作为客户板 WiFi/RF 排查测试固件。
 
 在单核 WiFi 架构中，WiFi 协议栈和 LWIP 网络栈运行在同一个核心上。
 
@@ -39,7 +39,7 @@
 2. 初始化 MAC Manager
 3. 配置 WiFi 回调并初始化 WiFi
 4. 初始化文件系统和 KV 存储
-5. 配置 WiFi Manager 并启动自动连接
+5. 配置 WiFi Manager 并等待通过 Shell 手动测试
 
 ## 编译
 
@@ -55,11 +55,11 @@
 
 ## 预期输出
 
-系统启动后，终端将输出 WiFi 初始化和连接日志：
+系统启动后，终端将输出 WiFi 初始化日志：
 
 ```
 [INFO] app-wifi: custom_get_wifi_mac: 0, XX:XX:XX:XX:XX:XX
-[INFO] app-wifi: mgr connection: 1
+[INFO] app-wifi: WiFi test firmware ready, no default auto-connect
 ```
 
 ## 核心代码
@@ -105,34 +105,21 @@ static int8_t custom_get_wifi_mac(uint8_t mac_addr[6])
 
 ### 3. WiFi Manager 配置
 
-配置 WiFi Manager，设置目标 AP 和自动连接参数：
+配置 WiFi Manager，启用 STA 模式并注册连接回调：
 
 ```c
 static void user_wifi_manager_init(void)
 {
-    wifi_mgr_sta_config_t cfg = {
-        .ssid = TARGET_WIFI_SSID,  // "listenai"
-        .pwd = TARGET_WIFI_PWD,    // "listenai"
-    };
-
-    wifi_mgr_autoconn_config_t autoconn_cfg = {
-        .interval_ms = WIFI_MGR_AUTO_CONNECT_INTERVAL_MS,  // 2000ms
-    };
-    
     wifi_mgr_init(wifi_mgr_ops_get());
     wifi_mgr_sta_enable();
     wifi_mgr_sta_add_connection_cb(wifi_mgr_connection_cb, NULL);
 
-    /* 清除旧的 AP 配置 */
+    /* 清除旧的 AP 配置，避免上电自动连历史热点 */
     int count = wifi_mgr_storage_search_ap(list, 10, SEARCH_ALL, NULL);
     for (int i = 0; i < count; i++) {
         LOGI("Deleting saved AP: ssid=%s", list[i].ssid);
         wifi_mgr_storage_delete_ap(&list[i]);
     }
-
-    // 保存 AP 配置并启动自动连接
-    wifi_mgr_storage_save_ap(&cfg);
-    wifi_mgr_auto_connect_start(&autoconn_cfg);
 }
 ```
 
@@ -176,8 +163,21 @@ int main(int argc, char **argv)
 本示例提供了 `wifi` Shell 命令用于调试和控制：
 
 ```bash
-# 查看 WiFi 命令帮助
+# 查看测试命令帮助
+wifi
+
+# 统计指定热点 RSSI
+wifi scan_stat A909 10
+
+# 对指定热点重复连接测试
+wifi connect_test A909 A188888888 10
+
+# 底层 WiFi 调试命令
 wifi wifi?
+wifi wifi_scan
+wifi wifi_connect -s A909 -k A188888888
+wifi wifi_link_status
+wifi wifi_rssi
 
 # 其他 WiFi 相关命令请参考 Shell 输出
 ```
@@ -190,7 +190,7 @@ wifi wifi?
 
 ## 注意事项
 
-1. **WiFi 配置**：默认连接 SSID 为 "listenai"，密码为 "listenai"，可在 `main.c` 中修改 `TARGET_WIFI_SSID` 和 `TARGET_WIFI_PWD`
-2. **Shell 命令**：输入 `wifi wifi?` 可查看支持的 WiFi 调试命令。如需要从 Shell 中控制，请先注释 `wifi_mgr_auto_connect_start`，否则 wifi_manager 会自动连接目标 AP
-3. **同步初始化**：单核模式下 WiFi 初始化是同步的，可以在 `lisa_wifi_init()` 返回后直接初始化依赖模块
-
+1. **默认行为**：测试固件上电后不会自动连接固定热点，适合客户现场手动测试
+2. **RSSI 对比**：建议开发板和客户板在同一热点、同一距离、同一朝向下执行 `wifi scan_stat <ssid> <count>` 对比平均 RSSI
+3. **连接成功率**：建议执行 `wifi connect_test <ssid> <pwd> <count>` 统计重复连接成功率
+4. **同步初始化**：单核模式下 WiFi 初始化是同步的，可以在 `lisa_wifi_init()` 返回后直接初始化依赖模块
