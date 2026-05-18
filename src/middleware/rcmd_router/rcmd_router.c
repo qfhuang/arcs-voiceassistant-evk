@@ -2,7 +2,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "utils/dlist.h"
+#include "dlist.h"
 #include "sys_init.h"
 #include "workqueue.h"
 #include "rcmd_router.h"

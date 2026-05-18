@@ -59,6 +59,12 @@ typedef struct {
     int type;      /* 固定为1(耳机) */
 } bt_scan_result_t;
 
+/* 已保存的配对/回连设备信息 */
+typedef struct {
+    char name[64];
+    char addr[18]; /* "XX:XX:XX:XX:XX:XX" */
+} bt_paired_device_info_t;
+
 /* 回调类型 */
 typedef void (*bt_scan_result_cb_t)(const bt_scan_result_t *result);
 typedef void (*bt_scan_done_cb_t)(int count);
@@ -82,6 +88,14 @@ int bt_manager_get_connected_info(bt_device_info_t *info);
 bool bt_manager_is_connected(void);
 int bt_manager_delete_paired(const char *mac_addr);
 int bt_manager_delete_all_paired(void);
+int bt_manager_get_paired_count(void);
+int bt_manager_get_paired_info(int index, bt_paired_device_info_t *info);
+int bt_manager_set_reconnect_device_count(int count);
+int bt_manager_get_reconnect_device_count(void);
+int bt_manager_set_reconnect_timeout_s(int timeout_s);
+int bt_manager_get_reconnect_timeout_s(void);
+int bt_manager_set_reconnect_enable(bool enable);
+bool bt_manager_get_reconnect_enable(void);
 int bt_manager_set_auto_connect(bool enable);
 bool bt_manager_get_auto_connect(void);
 bool bt_manager_get_mic_support(void);

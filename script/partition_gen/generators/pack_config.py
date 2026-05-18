@@ -38,6 +38,7 @@ def render_pack_config(t: PartitionTable, storage: str, build_dir: str = ".") ->
         partitions.append({
             "file": p.file,
             "address": f"0x{p.offset:X}",
+            "size": f"0x{p.size:X}",
             "desc": p.name,
         })
     data = {

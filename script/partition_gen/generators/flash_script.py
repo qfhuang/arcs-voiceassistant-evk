@@ -20,7 +20,7 @@ def render_flash_script(t: PartitionTable, build_dir: str) -> str:
         if not p.file:
             continue
         storage = t.storages[p.storage]
-        src = f"{build_dir}/{p.file.split('/')[-1]}"
+        src = f"{build_dir}/{p.file}"
         lines.append(f"adb push {src} {storage.burn_path}/0x{p.offset:X}")
     lines.append(FOOTER)
     return "\n".join(lines) + "\n"

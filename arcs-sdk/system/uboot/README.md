@@ -62,7 +62,6 @@ uboot/
 | `CONFIG_BOOT_OTA_PACKAGE` | 启用 OTA 升级功能（TAR/TXZ 解包写分区，自动启用二阶段） | n |
 | `CONFIG_BOOT_OTA_SOURCE_TF` | 允许从 TF 卡读取 OTA 包 | n |
 | `CONFIG_BOOT_OTA_TARGET_SDRAW` | 允许 manifest `copy_to.type == "sdraw"` 把镜像写到 SD 卡裸扇区（默认在已启用 SDMMC 驱动时自动 on） | y if `LISA_SDMMC_DEVICE` |
-| `CONFIG_BOOT_CONTROL_STORE_FLASH` | 使用 Flash 存储 OTA 控制信息 | n |
 
 ### ADB Recovery
 
