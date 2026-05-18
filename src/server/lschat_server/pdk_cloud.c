@@ -15,8 +15,6 @@
 #include "pdk_cloud.h"
 #include "pdk_msg.h"
 
-#include "acomp_wakeup.h"
-
 #include "FreeRTOS.h"
 #include "task.h"
 #include "stream_buffer.h"
@@ -42,8 +40,6 @@ static uint8_t full_duplex = 0;
 
 /* 发起云端交互后延迟多少时间开始发送音频 */
 #define PCM_SEND_AFTER_CLOUD_CHAT_START_MS (0)
-
-#define VOICE_CLOUD_TTS_TEXT 0
 
 static inline uint8_t pdk_is_full_duplex(void)
 {
@@ -75,22 +71,41 @@ static void pcm_send_en_timer_cb(TimerHandle_t xTimer)
 static void stream_text_cb_handle(int evt, const char *data, void *user)
 {
     static uint8_t is_first = 1;
+    static uint32_t seq = 0;
+    static uint32_t total_len = 0;
 
     int len = data ? strlen(data) + 1 : 0;
 
     switch (evt) {
     case SSE_EVT_DATA:
         if (is_first) {
-            pdk_msg_pub(PDK_MSG_CLOUD_TTS_TEXT_START, NULL, 0);
+            seq = 0;
+            total_len = 0;
+            LOGI("cloud tts text start");
+            if (pdk_msg_pub(PDK_MSG_CLOUD_TTS_TEXT_START, NULL, 0) != 0) {
+                LOGE("pub cloud tts text start failed");
+            }
             is_first = 0;
         }
-        pdk_msg_pub(PDK_MSG_CLOUD_TTS_TEXT_UPDATE, (void *)data, len);
+        seq++;
+        if (len > 0) {
+            total_len += (uint32_t)(len - 1);
+        }
+        LOGI("cloud tts text data #%u, len=%d, total=%u, text=%.*s",
+             seq, len > 0 ? len - 1 : 0, total_len, len > 0 ? len - 1 : 0, data ? data : "");
+        if (pdk_msg_pub(PDK_MSG_CLOUD_TTS_TEXT_UPDATE, (void *)data, len) != 0) {
+            LOGE("pub cloud tts text data failed, seq=%u", seq);
+        }
         break;
     case SSE_EVT_DONE:
+        LOGI("cloud tts text done, frames=%u, total=%u", seq, total_len);
         is_first = 1;
-        pdk_msg_pub(PDK_MSG_CLOUD_TTS_TEXT_END, NULL, 0);
+        if (pdk_msg_pub(PDK_MSG_CLOUD_TTS_TEXT_END, NULL, 0) != 0) {
+            LOGE("pub cloud tts text end failed");
+        }
         break;
     case SSE_EVT_ABORT:
+        LOGW("cloud tts text abort, frames=%u, total=%u", seq, total_len);
         is_first = 1;
         break;
     default:
@@ -522,7 +537,7 @@ int pdk_cloud_init(struct voice_cloud_connect_config *config)
 
     LOGI("staging mode: %d", cfg.staging_mode);
 
-#if VOICE_CLOUD_TTS_TEXT
+#if CONFIG_SERVER_VOICE_LSCHAT_TTS_TEXT
     r = lsc_stream_text_request_thread_init();
     if (r != 0) {
         LOGE("lsc_stream_text_request_thread_init failed");
@@ -566,7 +581,7 @@ int pdk_cloud_init(struct voice_cloud_connect_config *config)
     }
     session_text_add_evt_callback(text_event_cb, SESSION_TEXT_TTS_URL, NULL);
 
-#if VOICE_CLOUD_TTS_TEXT
+#if CONFIG_SERVER_VOICE_LSCHAT_TTS_TEXT
     r |= session_voice_add_evt_callback(pdk_event_cb, SESSION_VOICE_REPLY_URL, NULL);
 #endif
 
@@ -690,7 +705,7 @@ static void session_objrec_evt_cb(session_objrec_t s, int evt, void *data, uint3
 {
     if (SESSION_OBJREC_EVT_TEXT_URL) {
         if (data) {
-#if VOICE_CLOUD_TTS_TEXT
+#if CONFIG_SERVER_VOICE_LSCHAT_TTS_TEXT
             lsc_stream_text_request_thread_async((char *)data, stream_text_cb_handle, NULL, true);
 #endif
         } else {

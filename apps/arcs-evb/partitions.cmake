@@ -77,8 +77,42 @@ math(EXPR _evb_easyflash_env_area_size
     OUTPUT_FORMAT DECIMAL
 )
 
+set(_evb_romfs_conf
+    "CONFIG_ROMFS_IMAGE_ADDR=0x0\nCONFIG_ROMFS_IMAGE_SIZE=0x0\n"
+)
+if(DEFINED PARTITION_ROMFS_OFFSET AND DEFINED PARTITION_ROMFS_SIZE)
+    math(EXPR _evb_romfs_image_addr
+        "${_evb_flash_xip_base} + ${PARTITION_ROMFS_OFFSET}"
+        OUTPUT_FORMAT HEXADECIMAL
+    )
+    math(EXPR _evb_romfs_image_size
+        "${PARTITION_ROMFS_SIZE}"
+        OUTPUT_FORMAT HEXADECIMAL
+    )
+    set(_evb_romfs_conf
+        "CONFIG_ROMFS_IMAGE_ADDR=${_evb_romfs_image_addr}\nCONFIG_ROMFS_IMAGE_SIZE=${_evb_romfs_image_size}\n"
+    )
+endif()
+
+set(_evb_tone_conf
+    "CONFIG_TONE_ACTIVE_ADDR=0x0\nCONFIG_TONE_ACTIVE_SIZE=0x0\n"
+)
+if(DEFINED PARTITION_TONE_OFFSET AND DEFINED PARTITION_TONE_SIZE)
+    math(EXPR _evb_tone_active_addr
+        "${_evb_flash_xip_base} + ${PARTITION_TONE_OFFSET}"
+        OUTPUT_FORMAT HEXADECIMAL
+    )
+    math(EXPR _evb_tone_active_size
+        "${PARTITION_TONE_SIZE}"
+        OUTPUT_FORMAT HEXADECIMAL
+    )
+    set(_evb_tone_conf
+        "CONFIG_TONE_ACTIVE_ADDR=${_evb_tone_active_addr}\nCONFIG_TONE_ACTIVE_SIZE=${_evb_tone_active_size}\n"
+    )
+endif()
+
 set(_evb_algo_resource_conf "")
-if(CONFIG_BOARD_DUAL_MIC)
+if(DEFINED PARTITION_ALGO_MODEL_OFFSET AND DEFINED PARTITION_ALGO_WRAP_OFFSET)
     _evb_require_partition_file_resource(
         "algo_model"
         _evb_wakeup_algo_addr
@@ -103,6 +137,8 @@ file(WRITE ${_evb_partitions_auto_conf}
     "CONFIG_MEM_FLASH_SIZE=${PARTITION_CP_SIZE}\n"
     "CONFIG_MEM_AP_FLASH_BASE=${_evb_mem_ap_flash_base}\n"
     "CONFIG_MEM_AP_FLASH_SIZE=${PARTITION_AP_SIZE}\n"
+    "${_evb_romfs_conf}"
+    "${_evb_tone_conf}"
     "${_evb_algo_resource_conf}"
     "CONFIG_LS_EF_START_ADDR=${_evb_easyflash_start_addr}\n"
     "CONFIG_LS_EF_ENV_AREA_SIZE=${_evb_easyflash_env_area_size}\n"

@@ -16,6 +16,8 @@
 #include "arcs_ap.h"
 #include "FreeRTOS.h"
 
+#include "sdmmc_init.h"
+
 #define LOG_TAG "sdmmc_init"
 #include <lisa_log.h>
 
@@ -92,16 +94,23 @@ int sdmmc_platform_init(void)
     return 0;
 }
 
-#if defined(CONFIG_BOOT_ADB)
-extern int boot_watchdog_feed(void) __attribute__((weak));
+static const struct sdmmc_runtime_ops *g_sdmmc_runtime_ops;
 
-static void sdmmc_boot_watchdog_feed(void)
+void sdmmc_set_runtime_ops(const struct sdmmc_runtime_ops *ops)
 {
-    if (boot_watchdog_feed != NULL) {
-        boot_watchdog_feed();
+    g_sdmmc_runtime_ops = ops;
+}
+
+/* 长循环 yield 派发：驱动不反向依赖任何 wdt 实现，由 caller 通过
+ * runtime_ops->yield 注入；未注册即 no-op。 */
+static void sdmmc_yield(void)
+{
+    if (g_sdmmc_runtime_ops != NULL && g_sdmmc_runtime_ops->yield != NULL) {
+        g_sdmmc_runtime_ops->yield();
     }
 }
 
+#if defined(CONFIG_BOOT_ADB)
 static uint32_t sdmmc_elapsed_ms(TickType_t start_ticks)
 {
     return (uint32_t)pdTICKS_TO_MS(xTaskGetTickCount() - start_ticks);
@@ -136,7 +145,7 @@ static int sdmmc_scan_card(uint32_t bus_speed)
     }
 
     while (sdmmc_elapsed_ms(start_ticks) < CONFIG_LISA_SDMMC_SCAN_TIMEOUT_MS) {
-        sdmmc_boot_watchdog_feed();
+        sdmmc_yield();
         ret = (int)gm_sdc_api_action(SD_PORT, GM_SDC_ACTION_CARD_SCAN, &bus_speed, NULL);
         if (ret == ERR_SD_NO_ERROR) {
             return 0;
@@ -149,7 +158,7 @@ static int sdmmc_scan_card(uint32_t bus_speed)
         if (sdmmc_elapsed_ms(start_ticks) >= CONFIG_LISA_SDMMC_SCAN_TIMEOUT_MS) {
             break;
         }
-        sdmmc_boot_watchdog_feed();
+        sdmmc_yield();
         vTaskDelay(pdMS_TO_TICKS(100));
     }
 

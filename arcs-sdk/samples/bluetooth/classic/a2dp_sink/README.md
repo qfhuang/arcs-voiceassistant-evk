@@ -1,4 +1,4 @@
-# Bluetooth Audio Sink Sample
+# 经典蓝牙 A2DP 音频接收示例
 
 ## 功能说明
 

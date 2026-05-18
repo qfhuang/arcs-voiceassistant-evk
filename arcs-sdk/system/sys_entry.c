@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdint.h>
 
+#include "PowerManager.h"
 #include "sdk_version.h"
 
 #if CONFIG_SYS_INIT
@@ -80,6 +81,11 @@ __attribute__((weak, noreturn)) void system_entry(void)
 
     /* 芯片底层必须要的初始化 */
     soc_init();
+
+    /* 在任何 SYS_INIT hook 之前快照 SYSRST_STATUS 并清硬件寄存器，
+     * 让应用层 HAL_PMU_GetSysResetCause() 能拿到本次复位原因。
+     * boot 阶段只读不清，清除责任在这里接管。 */
+    HAL_PMU_SnapshotResetCause();
 
 #if CONFIG_SYS_INIT
     /* 串口设备必须在此期间初始化, 否则在日志系统初始化之前, 无法使用标准输出 */

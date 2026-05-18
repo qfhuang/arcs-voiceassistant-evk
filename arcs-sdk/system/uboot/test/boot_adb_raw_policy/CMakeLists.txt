@@ -22,7 +22,6 @@ endif()
 set(PRJ_ROOT ../..)
 
 add_executable(tests
-    ${PRJ_ROOT}/src/boot_adb_disk_policy.c
     ${PRJ_ROOT}/src/adb/adb_sync_ext_disk.c
     test_boot_adb_raw_policy.c
 )

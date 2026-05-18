@@ -1,4 +1,4 @@
-# Bluetooth HFP Source Sample
+# 经典蓝牙 HFP 音频源示例
 
 ## 功能说明
 
