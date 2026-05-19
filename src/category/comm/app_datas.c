@@ -51,6 +51,7 @@ typedef struct {
 #define MAX_WAKEUP_KEYWORDS_NUM 10
 
 static char *wakeup_keywords[MAX_WAKEUP_KEYWORDS_NUM] = {
+    "xiao you xiao you",
     "xiao ao tong xue",
     "ni hao xiao ao",
     "xiao ling xiao ling",
@@ -145,7 +146,11 @@ static void app_datas_load_from_romfs(void)
 {
     int r;
 
-    r = romfs_init(&romfs, CONFIG_ROMFS_IMAGE_ADDR, CONFIG_ROMFS_IMAGE_SIZE);
+    if (CONFIG_ROMFS_IMAGE_ADDR == 0 || CONFIG_ROMFS_IMAGE_SIZE == 0) {
+        return;
+    }
+
+    r = romfs_init(&romfs, (const void *)CONFIG_ROMFS_IMAGE_ADDR, CONFIG_ROMFS_IMAGE_SIZE);
     if (r) {
         LOGW("romfs init failed");
         return;

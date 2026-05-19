@@ -361,7 +361,9 @@ static int adb_shell_open(struct adb_service *s, const uint8_t *args)
         return -1;
     }
 
-    BaseType_t xReturn = xTaskCreate(shell_task, "shell_task", 1024 * 1, ctx, CONFIG_ADB_TASK_PRIORITY - 1, &ctx->task);
+    /* 2048-word stack: `recovery exit` -> boot_control_store_set_recovery()
+     * places a 4 KB sector buffer on the stack. */
+    BaseType_t xReturn = xTaskCreate(shell_task, "shell_task", 1024 * 2, ctx, CONFIG_ADB_TASK_PRIORITY - 1, &ctx->task);
     if (xReturn != pdPASS) {
         vStreamBufferDelete(ctx->rx_stream);
         vStreamBufferDelete(ctx->tx_stream);

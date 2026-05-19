@@ -17,7 +17,9 @@
 
 #ifdef LISA_UI_PLATFORM_ARCS
 #include "pdk_msg.h"
+#if CONFIG_MIDDLEWARE_ALARM
 #include "service_alarm.h"
+#endif
 #include "app_datas.h"
 #endif
 
@@ -45,7 +47,7 @@ void model_alarm_set_ringing(bool ringing)
     g_alarm_ctx.is_ringing = ringing;
 }
 
-#ifdef LISA_UI_PLATFORM_ARCS
+#if defined(LISA_UI_PLATFORM_ARCS) && CONFIG_MIDDLEWARE_ALARM
 static void on_alarm_create_event(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
     (void)unused;
@@ -117,7 +119,7 @@ int model_alarm_init(void)
 
     LISA_UI_LOGI("Initializing alarm model");
 
-#ifdef LISA_UI_PLATFORM_ARCS
+#if defined(LISA_UI_PLATFORM_ARCS) && CONFIG_MIDDLEWARE_ALARM
     pdk_msg_sub(PDK_MSG_ALARM_CREATE, on_alarm_create_event, NULL);
     pdk_msg_sub(PDK_MSG_ALARM_TRIGGER, on_alarm_trigger_event, NULL);
 #endif
@@ -206,9 +208,11 @@ int model_alarm_get_time_info(uint64_t timestamp, alarm_time_info_t *info)
 
 int model_alarm_delete_by_timestamp(uint64_t timestamp)
 {
-#ifdef LISA_UI_PLATFORM_ARCS
+#if defined(LISA_UI_PLATFORM_ARCS) && CONFIG_MIDDLEWARE_ALARM
     int r = ls_alarm_delete_by_timestamp(timestamp);
     return r;
+#else
+    (void)timestamp;
 #endif
     return 0;
 }
@@ -227,7 +231,7 @@ alarm_data_t *model_alarm_get_all(uint32_t *cnt)
         return NULL;
     }
 
-#ifdef LISA_UI_PLATFORM_ARCS
+#if defined(LISA_UI_PLATFORM_ARCS) && CONFIG_MIDDLEWARE_ALARM
 
     if (!service_alarm_init_done()) {
         *cnt = 0;

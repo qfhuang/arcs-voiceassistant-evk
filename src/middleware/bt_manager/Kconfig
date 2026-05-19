@@ -9,4 +9,31 @@ config MIDDLEWARE_BT_MANAGER
       Provides scan, connect, disconnect, A2DP playback,
       AVRCP event handling and KV-based auto-reconnect.
 
+if MIDDLEWARE_BT_MANAGER
+
+config MIDDLEWARE_BT_MANAGER_AUTO_RECONNECT_DEFAULT
+    bool "Enable auto reconnect by default"
+    default n
+    help
+      Default auto reconnect switch state when KV does not contain
+      a saved runtime setting.
+
+config MIDDLEWARE_BT_MANAGER_RECONNECT_DEVICE_COUNT
+    int "Auto reconnect saved device count"
+    default 2
+    range 1 5
+    help
+      Maximum number of saved Bluetooth devices that bt_manager keeps
+      for periodic auto reconnect.
+
+config MIDDLEWARE_BT_MANAGER_BOOT_RECONNECT_TIME_S
+    int "Boot auto reconnect window (seconds)"
+    default 20
+    range 1 600
+    help
+      Time window used after boot to cycle through saved devices
+      for automatic reconnect.
+
+endif
+
 endmenu

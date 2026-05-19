@@ -5,12 +5,15 @@
 #include "chip.h"
 #include "nvs.h"
 #include "pdk_msg.h"
+#include "app_datas.h"
+#include "lisa_kv.h"
 #if CONFIG_APP_PLAYER
 #include "pa_manager.h"
 #endif
 #include "evs_utils.h"
 #include "remote_logger.h"
 #include "ipc_master.h"
+#include "ic_message.h"
 #include <stdbool.h>
 #if CONFIG_ACOMP_WAKEUP
 #include "wakeup_service.h"
@@ -21,6 +24,7 @@
 #endif
 #endif
 #include "pdk_player_comm.h"
+#include "listen_system.h"
 #if CONFIG_MIDDLEWARE_TONE
 #include "app_tone.h"
 
@@ -64,7 +68,7 @@
 
 
 extern int lisa_shell_init(void);
-extern int boot_watchdog_feed(void);
+extern int uboot_wdt_feed(void);
 
 #if CONFIG_FILE_SYSTEM
 static struct lsfs_mount_t sdmmc_mnt = {
@@ -121,10 +125,8 @@ int arcs_nvs_init(void)
 }
 #endif
 
-
-static int pdk_platform_init(void)
+static int pdk_platform_critic_init(void)
 {
-    int ret;
     LISA_LOGI(TAG,"Solution build time: %s %s", __DATE__, __TIME__);
     // struct ipc_master_cb_tag ipc_cb = {
     //     .wifi_tx_data_cfm   = NULL,
@@ -134,7 +136,27 @@ static int pdk_platform_init(void)
     heap_caps_malloc_extmem_enable(16);
     cJSON_InitHooks(&cjson_hooks);
 
-    ls_sys_init(8);
+    ls_sys_init(AREA_TIMEZONE);
+
+    /**
+    * AP侧先核间通信建立后再进行wifi初始化
+    * 此处先进行核间通信的建立
+    */
+
+    ic_message_init();
+    LISA_LOGI(TAG, "IC message init end");
+
+    while (!ic_message_remote_is_connected(IC_MESSAGE_ID_ACOMP));
+#if CONFIG_ACOMP
+    acomp_init();
+#endif
+}
+SYS_INIT(pdk_platform_critic_init, SYS_INIT_LEVEL_PRE_APPLICATION, 40);
+
+static int pdk_platform_init(void)
+{
+    int ret;
+
     
     // uint32_t time = xTaskGetTickCount();
     // const Config *config = config_init((const char *)0x300f0000);
@@ -153,13 +175,6 @@ static int pdk_platform_init(void)
     lisa_shell_init();
     // lisa_log_backend_add("user.shell", log_shell_backend_output, NULL);
 #endif
-    /**
-     * AP侧先核间通信建立后再进行wifi初始化
-     * 此处先进行核间通信的建立
-     */
-
-    ic_message_init();
-    LISA_LOGI(TAG, "IC message init end");
 
 #ifdef CONFIG_FILE_SYSTEM
     lisa_sdmmc_probe(lisa_device_get("sdmmc0"));
@@ -199,8 +214,8 @@ static int pdk_platform_init(void)
         LISA_LOGW(TAG," Enter USB MSC mode, application will not start.\n");
         app_usb_set_msc_enabled(false);
         while (1) {
-            boot_watchdog_feed();
-            lisa_thread_delay(100);
+            uboot_wdt_feed();
+            lisa_thread_mdelay(100);
         }
     }
 #endif
@@ -268,18 +283,12 @@ static int pdk_platform_init(void)
 #endif
 #endif
 
-#if CONFIG_ACOMP
-    acomp_init();
-#if CONFIG_ACOMP_LOGGER
-    acomp_logger_init();
-    acomp_logger_start();
-    acomp_logger_set_output_callback(remote_log_output_printf);
-#endif
-
     struct romfs *romfs = NULL;
-    if (romfs_init(&romfs, 0x30100000, 0x700000) != 0) {
-        LOGE("romfs init failed");
-        romfs = NULL;
+    if (CONFIG_ROMFS_IMAGE_ADDR != 0 && CONFIG_ROMFS_IMAGE_SIZE != 0) {
+        if (romfs_init(&romfs, (const void *)CONFIG_ROMFS_IMAGE_ADDR, CONFIG_ROMFS_IMAGE_SIZE) != 0) {
+            LOGE("romfs init failed");
+            romfs = NULL;
+        }
     }
 
     char *temp_buf = NULL;
@@ -288,6 +297,14 @@ static int pdk_platform_init(void)
         strncpy(locale, temp_buf, sizeof(locale) - 1);
         lisa_kv_free(temp_buf);
     }
+
+#if CONFIG_ACOMP
+    acomp_init();
+#if CONFIG_ACOMP_LOGGER
+    acomp_logger_init();
+    acomp_logger_start();
+    acomp_logger_set_output_callback(remote_log_output_printf);
+#endif
 
 #if CONFIG_ACOMP_WAKEUP
     wakeup_service_resources_t res = {0};
