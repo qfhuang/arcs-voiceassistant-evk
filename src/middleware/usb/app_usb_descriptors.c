@@ -6,7 +6,7 @@
  * USB descriptors for CherryUSB.
  * Keep TinyUSB-era behavior:
  *   - CONFIG_DISK_DRIVER_SDMMC=n : ADB + CDC
- *   - CONFIG_DISK_DRIVER_SDMMC=y : runtime switch by sys.usb.msc
+ *   - CONFIG_DISK_DRIVER_SDMMC=y : runtime switch by AON MSC handoff flag
  */
 
 #include "usbd_core.h"

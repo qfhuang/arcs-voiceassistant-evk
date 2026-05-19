@@ -4,12 +4,9 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * USB device initialization using CherryUSB.
- * Keep TinyUSB-era behavior:
- *   - When CONFIG_DISK_DRIVER_SDMMC is enabled:
- *       sys.usb.msc=true  -> MSC only
- *       sys.usb.msc=false -> ADB + CDC
- *   - When CONFIG_DISK_DRIVER_SDMMC is disabled:
- *       always ADB + CDC
+ * MSC mode is controlled by a soft-reset-retained AON register flag:
+ *   - flag set   -> MSC only
+ *   - flag clear -> ADB + CDC
  */
 
 #define LOG_TAG "app-usb"
@@ -36,8 +33,8 @@
 #include "task.h"
 #include "semphr.h"
 
+#include "arcs_ap.h"        /* IP_AON_CTRL */
 #include "arcs_ap_base.h"   /* USBC_BASE */
-#include "lisa_kv.h"
 
 /* ------------------------------------------------------------------ */
 /* Exported from app_usb_descriptors.c                                */
@@ -123,27 +120,30 @@ static void usbd_event_handler(uint8_t busid, uint8_t event)
 }
 
 /* ------------------------------------------------------------------ */
-/* MSC runtime switch (same behavior as old TinyUSB path)             */
+/* MSC runtime switch                                                  */
 /* ------------------------------------------------------------------ */
 #ifdef CONFIG_DISK_DRIVER_SDMMC
-#define KV_USB_MSC "sys.usb.msc"
+#define APP_USB_MSC_BOOT_HANDOFF_MAGIC 0x4D534331U /* "MSC1" */
+
+static void app_usb_msc_boot_handoff_set(bool enabled)
+{
+    IP_AON_CTRL->REG_AON_DIG_RSVD3.all = enabled ? APP_USB_MSC_BOOT_HANDOFF_MAGIC : 0U;
+}
+
+bool app_usb_msc_boot_handoff_enabled(void)
+{
+    return IP_AON_CTRL->REG_AON_DIG_RSVD3.all == APP_USB_MSC_BOOT_HANDOFF_MAGIC;
+}
 
 bool app_usb_msc_enabled(void)
 {
-    bool enabled = false;
-    lisa_kv_get_bool(KV_USB_MSC, &enabled);
-    return enabled;
+    return app_usb_msc_boot_handoff_enabled();
 }
 
 int app_usb_set_msc_enabled(bool enabled)
 {
-    int ret = lisa_kv_set_bool(KV_USB_MSC, enabled);
-    if (ret != 0) {
-        LISA_LOGE(TAG, "Failed to set %s to %d: %d", KV_USB_MSC, enabled, ret);
-        return ret;
-    }
-
-    LISA_LOGI(TAG, "Set %s to %d, reboot required to take effect", KV_USB_MSC, enabled);
+    app_usb_msc_boot_handoff_set(enabled);
+    LISA_LOGI(TAG, "Set MSC AON handoff to %d, reboot required to take effect", enabled);
     return 0;
 }
 #else
@@ -156,6 +156,11 @@ int app_usb_set_msc_enabled(bool enabled)
 {
     (void)enabled;
     return -1;
+}
+
+bool app_usb_msc_boot_handoff_enabled(void)
+{
+    return false;
 }
 #endif
 

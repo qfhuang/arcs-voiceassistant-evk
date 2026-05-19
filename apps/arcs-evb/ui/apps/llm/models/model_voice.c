@@ -15,6 +15,7 @@
 #include "lisa_kv.h"
 #include "kv.h"
 #include "img_helper.h"
+#include "sysheap.h"
 #include "async_task.h"
 #include "cJSON.h"
 #include "lisa_ui_nav_scr_ids.h"
@@ -728,12 +729,22 @@ static void async_task_img_upload(void *p, bool *should_stop)
 {
     struct voice_img_upload_msg *msg = (struct voice_img_upload_msg *)p;
 
+    uint32_t pixel_count = msg->len / 2;
+    uint8_t *rgb888 = psram_malloc(pixel_count * 3);
+    if (!rgb888) {
+        lisa_ui_free(msg);
+        LISA_UI_LOGE("Failed to allocate RGB888 buffer");
+        return;
+    }
+
+    img_helper_rgb565_to_rgb888((const uint16_t *)msg->data, rgb888, msg->w, msg->h);
+
     uint8_t *jpeg_data = NULL;
     uint32_t jpeg_len = 0;
+    int ret = img_helper_rgb888_to_jpeg(rgb888, msg->w, msg->h, &jpeg_data, &jpeg_len);
+    psram_free(rgb888);
 
-    int ret = img_helper_rgb565_to_jpeg(msg->data, msg->len, msg->w, msg->h, &jpeg_data, &jpeg_len);
     if (ret != 0 || !jpeg_data) {
-        lisa_ui_free(msg->data);
         lisa_ui_free(msg);
         LISA_UI_LOGE("Failed to encode JPEG: %d", ret);
         return;
@@ -769,7 +780,6 @@ static void async_task_img_upload(void *p, bool *should_stop)
     }
 
     img_helper_jpeg_free(jpeg_data);
-    lisa_ui_free(msg->data);
     lisa_ui_free(msg);
 }
 #endif
@@ -778,20 +788,12 @@ int model_voice_img_recognition(uint8_t *rgb565, uint32_t len, int width, int he
 {
 #ifdef LISA_UI_PLATFORM_ARCS
 
-    uint8_t *rgb565_cpy = lisa_ui_malloc(len);
-    if (rgb565_cpy == NULL) {
-        return -3;
-    }
-
-    memcpy(rgb565_cpy, rgb565, len);
-
     struct voice_img_upload_msg *msg = lisa_ui_malloc(sizeof(struct voice_img_upload_msg));
     if (msg == NULL) {
-        lisa_ui_free(rgb565_cpy);
         return -1;
     }
 
-    msg->data = rgb565_cpy;
+    msg->data = rgb565;
     msg->len = len;
     msg->w = width;
     msg->h = height;
@@ -800,7 +802,7 @@ int model_voice_img_recognition(uint8_t *rgb565, uint32_t len, int width, int he
 
     async_task_t *async_task = async_task_create("img_rec", 4096, 5, async_task_img_upload, NULL, msg);
     if (async_task == NULL) {
-        lisa_ui_free(rgb565_cpy);
+        lisa_ui_free(msg);
         return -1;
     }
 

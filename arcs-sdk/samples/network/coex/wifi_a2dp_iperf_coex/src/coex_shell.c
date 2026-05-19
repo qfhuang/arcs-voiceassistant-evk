@@ -12,6 +12,10 @@
 #include <errno.h>
 #include <limits.h>
 
+#include "FreeRTOS.h"
+#include "task.h"
+
+#include "lisa_mem.h"
 #include "shell.h"
 
 #include "ls_wf_coex.h"
@@ -347,6 +351,60 @@ static int cmd_coex(int argc, char **argv)
     return 0;
 }
 
+static int threads_cmd(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+
+    Shell *shell = shellGetCurrent();
+    uint32_t tasks = uxTaskGetNumberOfTasks();
+    TaskStatus_t *item = lisa_mem_alloc(tasks * sizeof(TaskStatus_t));
+
+    if (item) {
+        uint32_t total = 0;
+
+        tasks = uxTaskGetSystemState(item, tasks, &total);
+        if (total > 0) {
+            shellPrint(shell, "\n---------------------------------------------------------------------------------------------\n");
+            shellPrint(shell, "Name                      State  Prio  Stack  MinFree    MaxUsed    Tid    Call100US      PCT\n");
+            shellPrint(shell, "---------------------------------------------------------------------------------------------\n");
+            for (uint32_t i = 0, pct = 0; i < tasks; i++) {
+                uint32_t stack_size = (item[i].pxEndOfStack - item[i].pxStackBase + 2) * sizeof(StackType_t);
+                uint32_t min_free = item[i].usStackHighWaterMark * sizeof(StackType_t);
+                float max_used_pct = 100.0f - (float)min_free / (float)stack_size * 100.0f;
+
+                if ((pct = (uint32_t)(100.0f * item[i].ulRunTimeCounter / total))) {
+                    shellPrint(shell, "%-25s %-6c %-6u %-6u %-10u %-10.1f %-6u %-12u %5u%%\n",
+                               item[i].pcTaskName,
+                               "XRBSD"[item[i].eCurrentState],
+                               item[i].uxCurrentPriority,
+                               stack_size,
+                               min_free,
+                               max_used_pct,
+                               item[i].xTaskNumber,
+                               item[i].ulRunTimeCounter,
+                               pct);
+                } else {
+                    shellPrint(shell, "%-25s %-6c %-6u %-6u %-10u %-10.1f %-6u %-12u %5s%%\n",
+                               item[i].pcTaskName,
+                               "XRBSD"[item[i].eCurrentState],
+                               item[i].uxCurrentPriority,
+                               stack_size,
+                               min_free,
+                               max_used_pct,
+                               item[i].xTaskNumber,
+                               item[i].ulRunTimeCounter,
+                               "<1");
+                }
+            }
+            shellPrint(shell, "---------------------------------------------------------------------------------------------\n\n");
+        }
+        lisa_mem_free(item);
+    }
+
+    return 0;
+}
+
 int coex_shell_register(void)
 {
     return 0;
@@ -362,3 +420,5 @@ SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN), 
 SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN), bt_audio_volume, cmd_bt_audio_volume_shell, set bt audio volume);
 SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN), coex_slot_time, cmd_coex_slot_time_shell, set coex slot time);
 SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN), coex, cmd_coex, coexistence controls);
+SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN, threads,
+                 threads_cmd, show threads info);

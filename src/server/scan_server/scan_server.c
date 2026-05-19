@@ -7,6 +7,10 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <lisa_device.h>
+#include "lisa_gpio.h"
+#include "pinmux.h"
+
 #include "FreeRTOS.h"
 #include "task.h"
 #include "semphr.h"
@@ -24,6 +28,7 @@
 #include "language_detect/language_detect.h"
 #include "xtts/acomp_xtts.h"
 #include "translation/acomp_translation.h"
+#include "sys_init.h"
 
 #define TAG "scan_server"
 #include "lisa_log.h"
@@ -79,6 +84,7 @@ static struct {
     bool abort_flag;
     bool stop_flag;
     bool pending_enter_calibration;
+    bool multiline_clear_before_append;
     uint8_t tool_scan_mode_value;
     uint32_t multiline_timeout_ms;    /* 多行等待超时，默认 1000ms */
     scan_cutline_image_cb_t cutline_cb;        /* 切行图片回调 */
@@ -93,6 +99,7 @@ static struct {
     .abort_flag = false,
     .stop_flag = false,
     .pending_enter_calibration = false,
+    .multiline_clear_before_append = false,
     .tool_scan_mode_value = SCAN_CALIB_MODE_MULTILINE,
     .multiline_timeout_ms = 1000,     /* 默认 1s */
     .cutline_cb = NULL,
@@ -129,6 +136,7 @@ static void scan_server_enter_calibration_mode(void)
     g_scan_server.pending_enter_calibration = false;
     g_scan_server.abort_flag = false;
     g_scan_server.stop_flag = false;
+    g_scan_server.multiline_clear_before_append = false;
     g_scan_server.state = SCAN_STATE_IDLE;
     g_scan_server.error = SCAN_ERR_NONE;
 
@@ -148,6 +156,7 @@ static void scan_server_exit_calibration_mode(void)
     g_scan_server.pending_enter_calibration = false;
     g_scan_server.abort_flag = false;
     g_scan_server.stop_flag = false;
+    g_scan_server.multiline_clear_before_append = false;
     g_scan_server.state = SCAN_STATE_IDLE;
     g_scan_server.error = SCAN_ERR_NONE;
 }
@@ -176,7 +185,9 @@ static void on_scan_start(void *unused, uint32_t msg_id, void *data, uint32_t le
         return;
     }
 
-    LISA_LOGI(TAG, "Scan start requested (state=%d)", g_scan_server.state);
+    LISA_LOGI(TAG, "Scan start requested (state=%d, stop=%d, abort=%d, runtime=%d)",
+              g_scan_server.state, g_scan_server.stop_flag,
+              g_scan_server.abort_flag, g_scan_server.runtime_mode);
 
     /* 多行等待中：正常继续下一行扫描 */
     if (g_scan_server.state == SCAN_STATE_MULTILINE_WAITING) {
@@ -217,15 +228,8 @@ static void on_scan_start(void *unused, uint32_t msg_id, void *data, uint32_t le
 
     /* 正常启动扫描（IDLE 或其他非活跃状态） */
     g_scan_server.state = SCAN_STATE_SCANNING;
-    
-
-    /* 多行模式首次扫描：清空拼接缓冲区 */
-    if (g_scan_server.tool_scan_mode_value == SCAN_CALIB_MODE_MULTILINE) {
-        struct app_datas *datas = get_app_datas();
-        if (datas) {
-            datas->scan_ocr_text[0] = '\0';
-        }
-    }
+    g_scan_server.multiline_clear_before_append =
+        (g_scan_server.tool_scan_mode_value == SCAN_CALIB_MODE_MULTILINE);
 
     xSemaphoreGive(g_scan_server.state_sem);
 }
@@ -246,7 +250,9 @@ static void on_scan_stop(void *unused, uint32_t msg_id, void *data, uint32_t len
         return;
     }
 
-    LISA_LOGI(TAG, "Scan stop requested");
+    LISA_LOGI(TAG, "Scan stop requested (state=%d, stop=%d, abort=%d, runtime=%d)",
+              g_scan_server.state, g_scan_server.stop_flag,
+              g_scan_server.abort_flag, g_scan_server.runtime_mode);
     g_scan_server.stop_flag = true;
     xSemaphoreGive(g_scan_server.state_sem);
 }
@@ -491,6 +497,11 @@ static void handle_state_ocr_done(void)
     bool is_multiline = (g_scan_server.tool_scan_mode_value == SCAN_CALIB_MODE_MULTILINE);
 
     if (is_multiline) {
+        if (g_scan_server.multiline_clear_before_append) {
+            datas->scan_ocr_text[0] = '\0';
+            g_scan_server.multiline_clear_before_append = false;
+        }
+
         /* 多行模式：追加拼接到 scan_ocr_text */
         size_t cur_len = strlen(datas->scan_ocr_text);
         size_t new_len = strlen(ocr_text);
@@ -811,6 +822,7 @@ static void handle_state_done(void)
 
     g_scan_server.abort_flag = false;
     g_scan_server.stop_flag = false;
+    g_scan_server.multiline_clear_before_append = false;
     g_scan_server.error = SCAN_ERR_NONE;
 
     if (g_scan_server.pending_enter_calibration) {
@@ -963,6 +975,7 @@ static void scan_server_task(void *param)
                         sizeof(g_scan_server.error));
             g_scan_server.abort_flag = false;
             g_scan_server.stop_flag = false;
+            g_scan_server.multiline_clear_before_append = false;
             g_scan_server.error = SCAN_ERR_NONE;
             if (g_scan_server.pending_enter_calibration) {
                 scan_server_enter_calibration_mode();
@@ -1048,9 +1061,18 @@ int scan_server_init(void)
         return -1;
     }
 
+    lisa_device_t *gpio_dev = lisa_device_get(SCAN_KEY_DEVICE_NAME);
+    int level = lisa_gpio_read_pin(gpio_dev, SCAN_KEY_PIN);
+    bool boot_auto_scan = scanpen_power_boot_should_auto_scan();
+    LISA_LOGI(TAG, "auto scan check: boot_auto_scan=%d, scan_key_level=%d", boot_auto_scan, level);
+    if (boot_auto_scan && (level == 0)) {
+        LISA_LOGI(TAG, "auto scan start published");
+        pdk_msg_pub(PDK_MSG_SCAN_START, NULL, 0);
+    }
     LISA_LOGI(TAG, "Scan server initialized successfully");
     return 0;
 }
+SYS_INIT(scan_server_init, SYS_INIT_LEVEL_PRE_APPLICATION, 45);
 
 void scan_server_set_multiline_timeout(uint32_t timeout_ms)
 {

@@ -1,0 +1,36 @@
+{
+  "copy_operations": [
+    {
+      "source": "apps/arcs-evb/res/single-mic/download.bat",
+      "destination": "download.bat"
+    },
+    {
+      "source": "apps/arcs-evb/res/dual-mic-lite/ap.bin",
+      "destination": "bins/ap.bin"
+    },
+    {
+      "source": "apps/arcs-evb/res/dual-mic-lite/cp.bin",
+      "destination": "bins/cp.bin"
+    },
+    {
+      "source": "apps/arcs-evb/res/dual-mic-lite/algo/model-lite.bin",
+      "destination": "bins/algo/model-lite.bin"
+    },
+    {
+      "source": "apps/arcs-evb/res/dual-mic-lite/algo/wrap-lite.json",
+      "destination": "bins/algo/wrap-lite.json"
+    },
+    {
+      "source": "apps/arcs-evb/res/dual-mic-lite/tone.bin",
+      "destination": "bins/tone.bin"
+    },
+    {
+      "source": "apps/arcs-evb/res/dual-mic-lite/boot.bin",
+      "destination": "bins/boot.bin"
+    },
+    {
+      "source": "tools/cskburn/*",
+      "destination": "."
+    }
+  ]
+}

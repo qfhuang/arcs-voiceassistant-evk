@@ -1,6 +1,6 @@
 version: "1.0"
 app: arcs-evb
-description: "arcs-evb 单麦分区表 — 与 res/single-mic/pack_config.json 对齐"
+description: "arcs-evb 单麦(分区式 zh-CN)分区表 — 与 res/single-mic/ota_package.json 对齐"
 
 storages:
   flash:
@@ -25,28 +25,48 @@ partitions:
     subtype: ap
     storage: flash
     offset: 0x040000
-    size: 0x0C0000
+    size: 0x080000
     file: ap.bin
     description: "AP 固件"
-
-  - name: romfs
-    type: resource
-    subtype: romfs
-    storage: flash
-    offset: 0x100000
-    size: 0x380000
-    attrs: [ro]
-    file: romfs.bin
-    description: "ROMFS 资源（提示音等，构建时生成并拷入 stage 目录）"
 
   - name: cp
     type: firmware
     subtype: cp
     storage: flash
-    offset: 0x480000
+    offset: 0x0C0000
     size: 0x500000
     file: cp.bin
     description: "CP 固件"
+
+  - name: tone
+    type: resource
+    subtype: tone
+    storage: flash
+    offset: 0x5C0000
+    size: 0x040000
+    attrs: [ro]
+    file: tone.bin
+    description: "本地提示音(单麦 zh-CN)"
+
+  - name: algo_model
+    type: resource
+    subtype: algo
+    storage: flash
+    offset: 0x600000
+    size: 0x180000
+    attrs: [ro]
+    file: algo/model.bin
+    description: "单麦唤醒模型资源(zh-CN)"
+
+  - name: algo_wrap
+    type: resource
+    subtype: algo
+    storage: flash
+    offset: 0x780000
+    size: 0x010000
+    attrs: [ro]
+    file: algo/wrap.json
+    description: "单麦算法包装配置(zh-CN)"
 
   - name: easyflash
     type: data

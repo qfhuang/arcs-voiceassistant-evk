@@ -24,9 +24,11 @@
 #include "tone.h"
 #include "pdk_player_comm.h"
 #include "app_player.h"
+#include "lisa_ble_api.h"
 
 extern void listen_set_volume(int volume);
 extern uint8_t app_ble_adv_start(uint8_t adv_id, uint8_t adv_type);
+extern void evb_ble_auth_info_init(void);
 
 
 void factory_reset(void)
@@ -61,7 +63,7 @@ static void button_changed(void *unused, uint32_t msg_id, void *data, uint32_t l
             LOGI("K3 clicked in offline mode, entering BLE config mode");
             extern app_player_t *tone_player;
             app_player_play(tone_player, app_tone_get_url(TONE_ID_8));
-            app_ble_adv_start(0, 1);
+            app_ble_adv_start(0, LISA_BLE_ADV_GEN);
         }
     }
 }
@@ -71,6 +73,8 @@ int main(int argc, char **argv)
     LOGI("Application version: %s-%s", PROJECT_VERSION_STR, PROJECT_VERSION_COMMIT);
 
     uboot_wdt_feed();
+
+    evb_ble_auth_info_init();
 
     pdk_msg_sub(PDK_MSG_SYSTEM_NETWORK_PROBE_SUCCESS, pdk_system_network_probe_success, NULL);
     pdk_msg_sub(PDK_MSG_BUTTON_CHANGE, button_changed, NULL);

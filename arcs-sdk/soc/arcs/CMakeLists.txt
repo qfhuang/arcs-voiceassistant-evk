@@ -31,6 +31,9 @@ if(EXISTS ${_SOC_LD_DIR})
     # Algorithm RAM region
     listenai_add_linker_memory(FILE ${_SOC_LD_DIR}/apram-memory.ld SORT_KEY "10-soc")
 
+    # 内存布局静态校验：SRAM/WFRAM/LUNA/IPC 不重叠且在合法范围内
+    listenai_add_linker_section(FILE ${_SOC_LD_DIR}/mem-layout-check.ld SLOT COMPONENTS SORT_KEY "10-soc")
+
     # Code relocation
     listenai_code_relocate(FILES spiflash.c LOCATION SRAM_RODATA)
     listenai_code_relocate(SECTIONS .text.irq .text.xPortTaskSwitch .text.eclic_mtip_handler LOCATION SRAM_TEXT)

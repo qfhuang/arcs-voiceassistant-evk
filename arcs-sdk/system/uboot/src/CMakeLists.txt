@@ -122,6 +122,20 @@ set(BOOT_EARLY_SRAM_SOURCES
     ${BOOT_PRE_PSRAM_SOURCES}
     ${BOOT_RUNTIME_SRAM_SOURCES}
 )
+# boot_info_store 按 Kconfig.public 二选一编译：
+#   BOOT_INFO_STORE_FLASH (default with OTA/Recovery) → embed in boot_control_store sector
+#   BOOT_INFO_STORE_AON   (legacy fallback)           → REG_AON_DIG_RSVD4
+# FLASH 实现在 boot_f 直接调 boot_control_store_flash.c 的 internal hooks
+# (PSRAM shadow 上线前)，所以 boot_control_store_flash.c 也跟着钉
+# .boot_f.ramcode。
+if(DEFINED CONFIG_BOOT_INFO_STORE_FLASH)
+    list(APPEND BOOT_EARLY_SRAM_SOURCES
+        boot_info_store_flash.c
+        boot_control_store_flash.c
+    )
+else()
+    list(APPEND BOOT_EARLY_SRAM_SOURCES boot_info_store_aon.c)
+endif()
 
 # These sources run before the second-stage PSRAM runtime is fully safe to
 # execute, so keep their prologues self-contained instead of calling relocated
@@ -335,25 +349,33 @@ listenai_library_sources_ifdef(CONFIG_BOOT_OTA_TARGET_SDRAW
     boot_ota_target_sdraw.c
 )
 
-if(DEFINED CONFIG_BOOT_OTA_PACKAGE AND DEFINED CONFIG_BOOT_CONTROL_STORE_FLASH)
-    listenai_library_sources(
-        boot_control_store_flash.c
-    )
-endif()
+# boot_control_store 仅 flash 后端：boot_recovery_clear() 等 caller 在
+# boot_config.c 中无条件链接，必须有可执行实现；stub/test 后端已移除。
+listenai_library_sources(
+    boot_control_store_flash.c
+)
 
-if(DEFINED CONFIG_BOOT_OTA_PACKAGE AND DEFINED CONFIG_BOOT_CONTROL_STORE_NONE)
+# boot_info_store 按 Kconfig 二选一，详见 BOOT_EARLY_SRAM_SOURCES 上方注释。
+if(DEFINED CONFIG_BOOT_INFO_STORE_FLASH)
     listenai_library_sources(
-        boot_control_store_none.c
+        boot_info_store_flash.c
     )
-endif()
-
-if(DEFINED CONFIG_BOOT_OTA_PACKAGE AND DEFINED CONFIG_BOOT_CONTROL_STORE_TEST)
+else()
     listenai_library_sources(
-        boot_control_store_test.c
+        boot_info_store_aon.c
     )
 endif()
 
 target_link_libraries(boot_app PUBLIC arcs-hal freertos heap)
+
+# Hardware-accelerated SHA-256 (HSU) is only consumed in second-stage boot:
+# the OTA verify path and the recovery `sha256_bench` shell command. The
+# first-stage boot_f build has no FreeRTOS, so depending on it from there
+# would drag in unresolvable RTOS symbols at link time.
+if(CONFIG_BOOT_SECOND_STAGE)
+    add_subdirectory(sha256)
+    target_link_libraries(boot_app PUBLIC sha256)
+endif()
 
 if(BOOT_USES_FILE_SYNC_STORAGE)
     target_link_libraries(boot_app PUBLIC lsfs)
@@ -391,6 +413,9 @@ if(CONFIG_BOOT_SECOND_STAGE)
     listenai_code_relocate(LIBRARY heap LOCATION SRAM)
     listenai_code_relocate(LIBRARY module_boards LOCATION PSRAM)
     listenai_code_relocate(LIBRARY lisa_device LOCATION PSRAM)
+    # SHA-256 only runs once flash is back online (OTA verify / shell bench),
+    # so PSRAM is fine. SRAM is the scarce resource here.
+    listenai_code_relocate(LIBRARY sha256 LOCATION PSRAM)
 
     if(DEFINED CONFIG_BOOT_ADB)
         listenai_code_relocate(LIBRARY adb LOCATION PSRAM)
