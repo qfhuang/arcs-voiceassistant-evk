@@ -14,6 +14,9 @@
 #include <string.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <stdbool.h>
+
+#define SSE_PENDING_MAX_SIZE 8192U
 
 static inline uint8_t iscrlf(char c)
 {
@@ -30,77 +33,179 @@ static inline int strip_crlf_end(char *str, uint32_t len)
 	return len;
 }
 
-static int sse_evt_parsev2(const char *text, sse_evt_cb_t cb, void *user)
+static char *sse_find_event_end(char *text, uint32_t len, uint32_t *delimiter_len)
 {
-	if (cb == NULL) {
-		return 0;
-	}
-	int length = strlen(text);
-	char *temp_buf = lisa_mem_alloc(length + 1);
-	if (temp_buf == NULL) {
-		return 0;
-	}
-
-	memcpy(temp_buf, text, length);
-	temp_buf[length] = 0;
-
-	char *p;
-	char *next;
+	char *lf;
+	char *crlf;
 	char *end;
-	bool match_end = false;
 
-	p = (char *)temp_buf;
-	p[length] = '\0';
-	end = p + length;
+	if (text == NULL || delimiter_len == NULL) {
+		return NULL;
+	}
 
-	p = strstr(p, "event: data");
-	if (p == NULL) {
-		p = strstr(temp_buf, "event: done");
-		if (p) {
-			cb(SSE_EVT_DONE, NULL, user);
-		}
-		lisa_mem_free(temp_buf);
+	text[len] = '\0';
+	lf = strstr(text, "\n\n");
+	crlf = strstr(text, "\r\n\r\n");
+	if (lf == NULL && crlf == NULL) {
+		return NULL;
+	}
+
+	if (lf != NULL && crlf != NULL) {
+		end = (lf < crlf) ? lf : crlf;
+		*delimiter_len = (end == crlf) ? 4U : 2U;
+		return end;
+	}
+
+	if (crlf != NULL) {
+		*delimiter_len = 4U;
+		return crlf;
+	}
+
+	*delimiter_len = 2U;
+	return lf;
+}
+
+static int sse_dispatch_event(char *event, sse_evt_cb_t cb, void *user)
+{
+	char *line;
+	char *next;
+	char *data = NULL;
+	uint32_t data_len = 0;
+	bool is_data = false;
+	bool is_done = false;
+
+	if (event == NULL || cb == NULL) {
 		return 0;
 	}
 
-	while (p && !match_end) {
-		/* skip length of 'event: data' */
-		p += 11;
-		p = strstr(p, "data: ");
-		if (p == NULL) {
-			/* error */
+	line = event;
+	while (line != NULL && *line != '\0') {
+		next = strchr(line, '\n');
+		if (next != NULL) {
+			*next = '\0';
+			next++;
+		}
+		strip_crlf_end(line, strlen(line));
+
+		if (strncmp(line, "event:", 6) == 0) {
+			char *value = line + 6;
+			while (*value == ' ') {
+				value++;
+			}
+			if (strcmp(value, "data") == 0) {
+				is_data = true;
+			} else if (strcmp(value, "done") == 0) {
+				is_done = true;
+			}
+		} else if (strncmp(line, "data:", 5) == 0) {
+			data = line + 5;
+			if (*data == ' ') {
+				data++;
+			}
+			data_len = strlen(data);
+		}
+
+		line = next;
+	}
+
+	if (is_done) {
+		LISA_NLOGI("sse event done");
+		cb(SSE_EVT_DONE, NULL, user);
+		return 0;
+	}
+
+	if (is_data) {
+		if (data == NULL) {
+			data = "";
+			data_len = 0;
+		}
+		LISA_NLOGI("sse event data, len:%u, text:%.*s", data_len, (int)data_len, data);
+		cb(SSE_EVT_DATA, data, user);
+		return 0;
+	}
+
+	LISA_NLOGW("ignore unknown sse event: %s", event);
+	return 0;
+}
+
+static int sse_pending_reserve(struct lsc_stream_text_request_ctx *ctx, uint32_t need_size)
+{
+	char *new_pending;
+	uint32_t new_size;
+
+	if (ctx->pending_size >= need_size) {
+		return 0;
+	}
+
+	new_size = (ctx->pending_size == 0U) ? 512U : ctx->pending_size;
+	while (new_size < need_size) {
+		new_size <<= 1;
+	}
+	if (new_size > SSE_PENDING_MAX_SIZE) {
+		LISA_NLOGE("sse pending overflow, need:%u max:%u", need_size, SSE_PENDING_MAX_SIZE);
+		return -1;
+	}
+
+	new_pending = lisa_mem_realloc(ctx->pending, new_size);
+	if (new_pending == NULL) {
+		LISA_NLOGE("sse pending realloc failed, size:%u", new_size);
+		return -1;
+	}
+
+	ctx->pending = new_pending;
+	ctx->pending_size = new_size;
+	return 0;
+}
+
+static int sse_evt_parse_chunk(struct lsc_stream_text_request_ctx *ctx, const char *text,
+			       uint32_t text_len, bool flush)
+{
+	char *event_end;
+	uint32_t delimiter_len;
+
+	if (ctx == NULL || ctx->cb == NULL || (text == NULL && text_len > 0U)) {
+		return 0;
+	}
+
+	if (text_len > 0U) {
+		if (sse_pending_reserve(ctx, ctx->pending_len + text_len + 1U) != 0) {
+			ctx->pending_len = 0;
+			if (ctx->pending != NULL) {
+				ctx->pending[0] = '\0';
+			}
+			return -1;
+		}
+
+		memcpy(ctx->pending + ctx->pending_len, text, text_len);
+		ctx->pending_len += text_len;
+		ctx->pending[ctx->pending_len] = '\0';
+	}
+
+	while (ctx->pending_len > 0U) {
+		event_end = sse_find_event_end(ctx->pending, ctx->pending_len, &delimiter_len);
+		if (event_end == NULL) {
 			break;
 		}
 
-		/* skip length of 'data: ' */
-		p += 6;
-
-		next = strstr(p, "event: data");
-		if (next == NULL) {
-			next = strstr(p, "event: done");
-			if (next) {
-				match_end = true;
-			}
+		uint32_t event_len = (uint32_t)(event_end - ctx->pending);
+		uint32_t consumed = event_len + delimiter_len;
+		*event_end = '\0';
+		if (event_len > 0U) {
+			sse_dispatch_event(ctx->pending, ctx->cb, ctx->user);
 		}
 
-		int l = 0;
-		if (next == NULL) {
-			l = (int)end - (int)p;
-		} else {
-			l = (int)next - (int)p;
-		}
-
-		l = strip_crlf_end(p, l);
-		cb(SSE_EVT_DATA, p, user);
-		p = next;
-		(void)l;
+		memmove(ctx->pending, ctx->pending + consumed, ctx->pending_len - consumed);
+		ctx->pending_len -= consumed;
+		ctx->pending[ctx->pending_len] = '\0';
 	}
 
-	if (match_end) {
-		cb(SSE_EVT_DONE, NULL, user);
+	if (flush && ctx->pending_len > 0U) {
+		LISA_NLOGW("flush incomplete sse event, len:%u, text:%.*s",
+			   ctx->pending_len, (int)ctx->pending_len, ctx->pending);
+		sse_dispatch_event(ctx->pending, ctx->cb, ctx->user);
+		ctx->pending_len = 0;
+		ctx->pending[0] = '\0';
 	}
-
-	lisa_mem_free(temp_buf);
 
 	return 0;
 }
@@ -111,7 +216,6 @@ static void lisa_http_on_data(lisa_http_data_t *data)
 
 static int http_on_chunk_handle(lisa_http_data_t *http_data)
 {
-	LISA_NLOGD("response content: %s", (char *)http_data->buf);
 	struct lsc_stream_text_request_ctx *ctx = http_data->user;
 
 	if (ctx == NULL || ctx->cb == NULL) {
@@ -119,7 +223,13 @@ static int http_on_chunk_handle(lisa_http_data_t *http_data)
 		return 0;
 	}
 
-	sse_evt_parsev2(http_data->buf, ctx->cb, ctx->user);
+	if (http_data->buf == NULL || http_data->len <= 0) {
+		LISA_NLOGW("empty sse chunk, len:%d", http_data->len);
+		return 0;
+	}
+
+	LISA_NLOGI("sse chunk received, len:%d", http_data->len);
+	sse_evt_parse_chunk(ctx, http_data->buf, (uint32_t)http_data->len, false);
 
 	if (ctx->exit_sem && (lisa_semaphore_take(ctx->exit_sem, 0) == 0)) {
 		LISA_NLOGI("lsc stream request take exit sem, abort current request");
@@ -158,6 +268,7 @@ struct lsc_stream_text_request_ctx *lsc_stream_text_request_new(const char *url,
 	if (ctx == NULL) {
 		return NULL;
 	}
+	memset(ctx, 0, sizeof(*ctx));
 
 	ctx->url = lisa_mem_alloc(strlen(url) + 1);
 	if (ctx->url == NULL) {
@@ -204,6 +315,7 @@ int lsc_stream_text_request_start(struct lsc_stream_text_request_ctx *ctx, uint3
 	}
 
 	int err = lisa_http_perform_chunked_with_cb(http, http_on_chunk_handle);
+	sse_evt_parse_chunk(ctx, NULL, 0, true);
 	lisa_http_cleanup(http);
 
 	return err;
@@ -221,6 +333,10 @@ void lsc_stream_text_request_delete(struct lsc_stream_text_request_ctx *ctx)
 
 	if (ctx->url) {
 		lisa_mem_free(ctx->url);
+	}
+
+	if (ctx->pending) {
+		lisa_mem_free(ctx->pending);
 	}
 
 	lisa_mem_free(ctx);

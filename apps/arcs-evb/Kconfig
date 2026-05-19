@@ -8,6 +8,7 @@ rsource "../../modules/Kconfig"
 rsource "../../src/Kconfig"
 orsource "../../apps-ui/Kconfig"
 rsource "Kconfig.net"
+rsource "Kconfig.res"
 rsource "ui/Kconfig"
 
 endmenu

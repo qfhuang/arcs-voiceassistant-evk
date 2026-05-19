@@ -10,6 +10,10 @@ listenai_library_sources(
     cdc_protocol.c
 )
 
+listenai_library_sources_ifdef(CONFIG_ACMF_TUNNER_AUDIO_PLAY
+    eq_cdc_protocol.c
+)
+
 # MSC class (SD card storage)
 listenai_library_sources_ifdef(CONFIG_DISK_DRIVER_SDMMC
     app_usb_msc.c

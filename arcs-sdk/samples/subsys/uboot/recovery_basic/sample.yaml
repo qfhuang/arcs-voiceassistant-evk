@@ -42,3 +42,14 @@ tests:
     log_analyzer:
       type: "regex"
       pattern: "boot adb: start reason="
+
+  samples.subsys.uboot.recovery_basic.fast:
+    build_extra_args: "-c prj_fast.conf"
+    programmer: arcs
+    runner: uart
+    images:
+      - file: "boot.bin"
+        address: "0x0"
+    log_analyzer:
+      type: "regex"
+      pattern: "boot adb: start reason="

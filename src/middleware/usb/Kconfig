@@ -1,5 +1,5 @@
 menu "Application USB"
 
-comment "USB class behavior follows legacy TinyUSB mode (MSC-only or ADB+CDC by sys.usb.msc)."
+comment "USB class behavior follows legacy TinyUSB mode (MSC-only or ADB+CDC by AON MSC handoff flag)."
 
 endmenu

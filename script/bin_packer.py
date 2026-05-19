@@ -12,12 +12,12 @@ bin_packer.py - 多分区 bin 文件打包工具
     "output": "firmware-all.bin",          // 可选, 输出文件名 (默认生成在配置文件同目录)
     "fill": "0xFF",                        // 可选, 填充字节, 默认 0xFF
     "partitions": [
-        { "file": "boot.bin",       "address": "0x000000", "desc": "BOOT固件" },
-        { "file": "ap.bin",         "address": "0x040000", "desc": "AP固件" },
-        { "file": "tone.bin",       "address": "0x100000", "desc": "提示音" },
-        { "file": "algo/algo.bin",  "address": "0x200000", "desc": "算法模型" },
-        { "file": "algo/wrap.json", "address": "0x4d0000", "desc": "算法配置" },
-        { "file": "cp.bin",         "address": "0x800000", "desc": "CP固件" }
+        { "file": "boot.bin",       "address": "0x000000", "size": "0x040000", "desc": "BOOT固件" },
+        { "file": "ap.bin",         "address": "0x040000", "size": "0x0C0000", "desc": "AP固件" },
+        { "file": "tone.bin",       "address": "0x100000", "size": "0x100000", "desc": "提示音" },
+        { "file": "algo/algo.bin",  "address": "0x200000", "size": "0x2D0000", "desc": "算法模型" },
+        { "file": "algo/wrap.json", "address": "0x4d0000", "size": "0x330000", "desc": "算法配置" },
+        { "file": "cp.bin",         "address": "0x800000", "size": "0x500000", "desc": "CP固件" }
     ]
 }
 
@@ -57,6 +57,13 @@ def format_size(size):
     return f"{size} B"
 
 
+def format_usage(file_size, partition_size):
+    """格式化分区使用率"""
+    if not partition_size:
+        return "N/A"
+    return f"{file_size * 100 / partition_size:.2f}%"
+
+
 def load_config(config_path):
     """加载并校验配置文件"""
     with open(config_path, "r", encoding="utf-8") as f:
@@ -72,6 +79,8 @@ def load_config(config_path):
         if "file" not in part or "address" not in part:
             raise ValueError(f"分区配置缺少 'file' 或 'address': {part}")
         part["address_int"] = parse_int(part["address"])
+        if part.get("size") is not None:
+            part["size_int"] = parse_int(part["size"])
 
     config["partitions"].sort(key=lambda p: p["address_int"])
     return config
@@ -100,6 +109,7 @@ def validate_partitions(config):
 
     for i, part in enumerate(partitions):
         file_path = resolve_file_path(config, part["file"])
+        next_part = partitions[i + 1] if i + 1 < len(partitions) else None
 
         if not os.path.isfile(file_path):
             errors.append(f"文件不存在: {file_path}")
@@ -109,9 +119,31 @@ def validate_partitions(config):
         part["_resolved_path"] = file_path
         part["_file_size"] = file_size
         part_end = part["address_int"] + file_size
+        partition_size = part.get("size_int")
 
-        if i + 1 < len(partitions):
-            next_part = partitions[i + 1]
+        # 旧版 pack_config 没有 size 字段时，用下一分区地址推导容量。
+        if partition_size is None and next_part is not None:
+            partition_size = next_part["address_int"] - part["address_int"]
+        part["_partition_size"] = partition_size
+
+        if partition_size is not None:
+            if partition_size <= 0:
+                errors.append(f"分区容量无效: '{part['file']}' size=0x{partition_size:X}")
+            elif file_size > partition_size:
+                errors.append(
+                    f"分区超出容量: '{part['file']}' "
+                    f"文件大小 {format_size(file_size)} > 分区容量 {format_size(partition_size)}"
+                )
+
+        if next_part is not None:
+            if part.get("size_int") is not None:
+                partition_end = part["address_int"] + part["size_int"]
+                if partition_end > next_part["address_int"]:
+                    errors.append(
+                        f"分区容量重叠: '{part['file']}' "
+                        f"(0x{part['address_int']:X}..0x{partition_end:X}) "
+                        f"与 '{next_part['file']}' (0x{next_part['address_int']:X})"
+                    )
             if part_end > next_part["address_int"]:
                 errors.append(
                     f"分区重叠: '{part['file']}' "
@@ -138,21 +170,22 @@ def pack_bin(config, output_path, verbose=False, dry_run=False):
     base_addr = partitions[0]["address_int"]
     output_size = total_size - base_addr
 
-    print(f"{'='*70}")
+    print(f"{'='*86}")
     print(f"  Packing partitions")
-    print(f"{'='*70}")
-    print(f"  {'Partition':<25} {'Address':<12} {'Size':<12} {'Description'}")
-    print(f"  {'-'*25} {'-'*12} {'-'*12} {'-'*20}")
+    print(f"{'='*86}")
+    print(f"  {'Partition':<25} {'Address':<12} {'Size':<12} {'Usage':<9} {'Description'}")
+    print(f"  {'-'*25} {'-'*12} {'-'*12} {'-'*9} {'-'*20}")
     for part in partitions:
         size_str = format_size(part["_file_size"])
+        usage_str = format_usage(part["_file_size"], part.get("_partition_size"))
         desc = part.get("desc", "")
-        print(f"  {part['file']:<25} 0x{part['address_int']:06X}    {size_str:<12} {desc}")
-    print(f"  {'-'*25} {'-'*12} {'-'*12} {'-'*20}")
+        print(f"  {part['file']:<25} 0x{part['address_int']:06X}    {size_str:<12} {usage_str:<9} {desc}")
+    print(f"  {'-'*25} {'-'*12} {'-'*12} {'-'*9} {'-'*20}")
     print(f"  Base address: 0x{base_addr:06X}")
     print(f"  Output size: {format_size(output_size)}")
     print(f"  Fill byte: 0x{fill_byte:02X}")
     print(f"  Output file: {output_path}")
-    print(f"{'='*70}")
+    print(f"{'='*86}")
 
     if dry_run:
         print("\n  [DRY-RUN] 未生成文件")

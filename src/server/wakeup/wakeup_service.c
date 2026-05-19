@@ -366,7 +366,7 @@ static void wakeup_service_teardown_runtime(void)
 
 static void wakeup_service_event_handler(uint32_t event, void *event_data, uint32_t event_data_len, void *priv)
 {
-    wakeup_service_result_t result;
+    wakeup_service_result_t *result;
     uint32_t i;
 
     (void)priv;
@@ -375,55 +375,63 @@ static void wakeup_service_event_handler(uint32_t event, void *event_data, uint3
         return;
     }
 
-    memset(&result, 0, sizeof(result));
-    result.main_keyword = -1;
+    result = psram_malloc(sizeof(*result));
+    if (result == NULL) {
+        LOGE("psram_malloc wakeup service result failed");
+        return;
+    }
+
+    memset(result, 0, sizeof(*result));
+    result->main_keyword = -1;
 
     if (event & WAKEUP_CB_EVENT_ENGINE_RLT) {
-        result.type = WAKEUP_SERVICE_EVENT_RESULT;
+        result->type = WAKEUP_SERVICE_EVENT_RESULT;
         if (event_data != NULL) {
-            wakeup_service_copy_text(result.raw_text, sizeof(result.raw_text), (const char *)event_data);
-            wakeup_service_parse_result_json((const char *)event_data, &result);
+            wakeup_service_copy_text(result->raw_text, sizeof(result->raw_text), (const char *)event_data);
+            wakeup_service_parse_result_json((const char *)event_data, result);
         }
-        wakeup_service_dispatch(&result);
-        return;
+        goto dispatch;
     }
 
     if (event & WAKEUP_CB_EVENT_ENGINE_TIMEOUT) {
-        result.type = WAKEUP_SERVICE_EVENT_TIMEOUT;
-        wakeup_service_dispatch(&result);
-        return;
+        result->type = WAKEUP_SERVICE_EVENT_TIMEOUT;
+        goto dispatch;
     }
 
     if (event & WAKEUP_CB_EVENT_ENGINE_ANGLE) {
-        result.type = WAKEUP_SERVICE_EVENT_ANGLE;
-        result.angle_count = event_data_len / sizeof(int16_t);
-        if (result.angle_count > WAKEUP_SERVICE_ANGLE_MAX_CNT) {
-            result.angle_count = WAKEUP_SERVICE_ANGLE_MAX_CNT;
+        result->type = WAKEUP_SERVICE_EVENT_ANGLE;
+        result->angle_count = event_data_len / sizeof(int16_t);
+        if (result->angle_count > WAKEUP_SERVICE_ANGLE_MAX_CNT) {
+            result->angle_count = WAKEUP_SERVICE_ANGLE_MAX_CNT;
         }
-        for (i = 0; i < result.angle_count; i++) {
-            result.angles[i] = ((int16_t *)event_data)[i];
+        for (i = 0; i < result->angle_count; i++) {
+            result->angles[i] = ((int16_t *)event_data)[i];
         }
-        wakeup_service_dispatch(&result);
-        return;
+        goto dispatch;
     }
 
     if (event & WAKEUP_CB_EVENT_STREAM_UPDATE) {
-        result.type = WAKEUP_SERVICE_EVENT_STREAM_UPDATE;
+        result->type = WAKEUP_SERVICE_EVENT_STREAM_UPDATE;
         if (g_wakeup_state.rx_sem != NULL) {
             xSemaphoreGive(g_wakeup_state.rx_sem);
         }
-        wakeup_service_dispatch(&result);
-        return;
+        goto dispatch;
     }
 
     if (event & WAKEUP_CB_EVENT_ENGINE_SWITCH_MODE) {
-        result.type = WAKEUP_SERVICE_EVENT_SWITCH_MODE;
+        result->type = WAKEUP_SERVICE_EVENT_SWITCH_MODE;
         if (event_data != NULL) {
-            result.algo_mode = *((int *)event_data);
+            result->algo_mode = *((int *)event_data);
         }
-        wakeup_service_dispatch(&result);
-        return;
+        goto dispatch;
     }
+
+    psram_free(result);
+    return;
+
+dispatch:
+    wakeup_service_dispatch(result);
+    psram_free(result);
 }
 
 static void wakeup_service_out_stream_process(uint8_t *data, int len)

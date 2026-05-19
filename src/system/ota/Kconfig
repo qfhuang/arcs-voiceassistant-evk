@@ -1,12 +1,13 @@
 menu "Application OTA"
 
 config APP_BOOT_API
-    bool "Local boot public API"
+    bool "Boot public API"
     default n
     help
-      Link the prebuilt boot public API from src/system/ota/libuboot_api.a
-      and use the headers in src/system/ota. This keeps applications from
-      compiling against arcs-sdk/system/uboot sources.
+      Link boot public APIs for application-side OTA, recovery, and watchdog
+      requests. Applications always include headers and link the library
+      staged in src/system/ota. When BUILD_BOOT_API=y is passed to CMake, the
+      boot-api subproject regenerates these local artifacts first.
 
 config APP_OTA
     bool "APP-side OTA trigger support"

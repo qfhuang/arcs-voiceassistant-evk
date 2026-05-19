@@ -17,6 +17,7 @@ int user_usb_start(void);
 
 bool app_usb_msc_enabled(void);
 int app_usb_set_msc_enabled(bool enabled);
+bool app_usb_msc_boot_handoff_enabled(void);
 bool app_usb_runtime_msc_only(void);
 
 #ifdef __cplusplus

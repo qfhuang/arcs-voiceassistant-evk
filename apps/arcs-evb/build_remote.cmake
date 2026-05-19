@@ -20,50 +20,73 @@ endfunction()
 set(REMOTE_AP_SOURCE_DIR ${PROJECT_TOP_DIR}/apps/remote-ap)
 set(REMOTE_AP_BINARY_DIR ${CMAKE_BINARY_DIR}/remote-ap)
 set(SINGLE_MIC_RES_DIR ${CMAKE_CURRENT_SOURCE_DIR}/res/single-mic)
+set(SINGLE_MIC_ROMFS_RES_DIR ${CMAKE_CURRENT_SOURCE_DIR}/res/single-mic-romfs)
 set(LEGACY_SINGLE_MIC_RES_DIR ${CMAKE_CURRENT_SOURCE_DIR}/res/arcs-evb)
 set(LEGACY_SINGLE_MIC_TOP_RES_DIR ${PROJECT_TOP_DIR}/res/arcs-evb)
 set(DOUBLE_MIC_RES_DIR ${CMAKE_CURRENT_SOURCE_DIR}/res/dual-mic)
+set(DOUBLE_MIC_LITE_RES_DIR ${CMAKE_CURRENT_SOURCE_DIR}/res/dual-mic-lite)
 set(LEGACY_DOUBLE_MIC_TOP_RES_DIR ${PROJECT_TOP_DIR}/res/arcs-evb_double_mic)
 set(ROMFS_BINARY_FILE ${CMAKE_BINARY_DIR}/romfs.bin)
 set(PACK_AP_IMAGE ${REMOTE_AP_BINARY_DIR}/arcs.bin)
 set(PACK_CP_IMAGE ${CMAKE_BINARY_DIR}/${PROJECT_NAME}.bin)
 
+# ARCS_EVB_VARIANT 由 apps/arcs-evb/CMakeLists.txt 在 include 之前设置
+set(REMOTE_AP_VARIANT ${ARCS_EVB_VARIANT})
 set(REMOTE_AP_DUAL_MIC OFF)
-if(DEFINED CONFIG_BOARD_DUAL_MIC)
-    string(TOUPPER "${CONFIG_BOARD_DUAL_MIC}" REMOTE_AP_BOARD_DUAL_MIC_VALUE)
-    if(REMOTE_AP_BOARD_DUAL_MIC_VALUE STREQUAL "Y"
-        OR REMOTE_AP_BOARD_DUAL_MIC_VALUE STREQUAL "ON"
-        OR REMOTE_AP_BOARD_DUAL_MIC_VALUE STREQUAL "TRUE"
-        OR REMOTE_AP_BOARD_DUAL_MIC_VALUE STREQUAL "1")
-        set(REMOTE_AP_DUAL_MIC ON)
-    endif()
-endif()
+set(REMOTE_AP_NEEDS_ROMFS OFF)
+set(REMOTE_AP_EXTRA_CONFIG_ARGS)
 
-if(REMOTE_AP_DUAL_MIC)
-    set(REMOTE_AP_VARIANT dual-mic)
+if(ARCS_EVB_VARIANT STREQUAL "dual-mic" OR ARCS_EVB_VARIANT STREQUAL "dual-mic-lite")
+    set(REMOTE_AP_DUAL_MIC ON)
     set(REMOTE_AP_OVERLAY_CONF overlay_wakeup_dual.conf)
-    # 双麦: AP 独占 8MB PSRAM   
-    set(REMOTE_AP_MEM_PSRAM_SIZE 0x00800000)                     
-    set(REMOTE_AP_PSRAM_HEAP_SIZE 0x7C6800)                      
+    # 标准双麦: AP 独占 8MB PSRAM
+    set(REMOTE_AP_MEM_PSRAM_SIZE 0x00800000)
+    set(REMOTE_AP_PSRAM_HEAP_SIZE 0x7C6800)
     set(REMOTE_AP_ALGO_RESOURCE_PSRAM_BUFFER 0x760000)
-    select_existing_resource_dir(
-        REMOTE_AP_RES_DIR
-        ${DOUBLE_MIC_RES_DIR}
-        ${LEGACY_DOUBLE_MIC_TOP_RES_DIR}
-    )
+    if(ARCS_EVB_VARIANT STREQUAL "dual-mic-lite")
+        # 双麦 lite: AP/CP 共享 8MB PSRAM，AP 3MB + CP 5MB。
+        set(REMOTE_AP_MEM_PSRAM_SIZE 0x00300000)
+        set(REMOTE_AP_PSRAM_HEAP_SIZE 0x2C0000)
+        set(REMOTE_AP_ALGO_RESOURCE_PSRAM_BUFFER 0x260000)
+        list(APPEND REMOTE_AP_EXTRA_CONFIG_ARGS
+            -DCONFIG_ACOMP_WAKEUP_DUAL_MIC_LITE=y
+            -DCONFIG_ACOMP_WAKEUP_DUAL_MIC_STANDARD=n
+        )
+        select_existing_resource_dir(
+            REMOTE_AP_RES_DIR
+            ${DOUBLE_MIC_LITE_RES_DIR}
+            ${DOUBLE_MIC_RES_DIR}
+            ${LEGACY_DOUBLE_MIC_TOP_RES_DIR}
+        )
+    else()
+        select_existing_resource_dir(
+            REMOTE_AP_RES_DIR
+            ${DOUBLE_MIC_RES_DIR}
+            ${LEGACY_DOUBLE_MIC_TOP_RES_DIR}
+        )
+    endif()
 else()
-    set(REMOTE_AP_VARIANT single-mic)
+    # 单麦: AP 仅 3MB PSRAM (single-mic 与 single-mic-romfs 同配)
     set(REMOTE_AP_OVERLAY_CONF )
-    # 单麦: AP 仅 3MB PSRAM
-    set(REMOTE_AP_MEM_PSRAM_SIZE 0x00300000)                     
-    set(REMOTE_AP_PSRAM_HEAP_SIZE 0x280000)                      
-    set(REMOTE_AP_ALGO_RESOURCE_PSRAM_BUFFER 0x200000) 
-    select_existing_resource_dir(
-        REMOTE_AP_RES_DIR
-        ${SINGLE_MIC_RES_DIR}
-        ${LEGACY_SINGLE_MIC_RES_DIR}
-        ${LEGACY_SINGLE_MIC_TOP_RES_DIR}
-    )
+    set(REMOTE_AP_MEM_PSRAM_SIZE 0x00300000)
+    set(REMOTE_AP_PSRAM_HEAP_SIZE 0x280000)
+    set(REMOTE_AP_ALGO_RESOURCE_PSRAM_BUFFER 0x200000)
+    if(ARCS_EVB_VARIANT STREQUAL "single-mic-romfs")
+        set(REMOTE_AP_NEEDS_ROMFS ON)
+        select_existing_resource_dir(
+            REMOTE_AP_RES_DIR
+            ${SINGLE_MIC_ROMFS_RES_DIR}
+            ${LEGACY_SINGLE_MIC_RES_DIR}
+            ${LEGACY_SINGLE_MIC_TOP_RES_DIR}
+        )
+    else()
+        select_existing_resource_dir(
+            REMOTE_AP_RES_DIR
+            ${SINGLE_MIC_RES_DIR}
+            ${LEGACY_SINGLE_MIC_RES_DIR}
+            ${LEGACY_SINGLE_MIC_TOP_RES_DIR}
+        )
+    endif()
 endif()
 
 set(PACK_STAGED_AP_IMAGE ${REMOTE_AP_RES_DIR}/ap.bin)
@@ -90,6 +113,7 @@ if(BUILD_REMOTE)
             -DCONFIG_MEM_PSRAM_SIZE=${REMOTE_AP_MEM_PSRAM_SIZE}
             -DCONFIG_PSRAM_HEAP_SIZE=${REMOTE_AP_PSRAM_HEAP_SIZE}
             -DCONFIG_ALGO_RESOURCE_PSRAM_BUFFER=${REMOTE_AP_ALGO_RESOURCE_PSRAM_BUFFER}
+            ${REMOTE_AP_EXTRA_CONFIG_ARGS}
             $<$<BOOL:${BOARD_SEARCH_PATH}>:-DBOARD_SEARCH_PATH=${BOARD_SEARCH_PATH}>
         BUILD_COMMAND ${CMAKE_COMMAND} --build . --target arcs
         INSTALL_COMMAND ""
@@ -154,8 +178,8 @@ if(PACK_IMAGES)
         message(FATAL_ERROR "PACK_IMAGES requires staged CP image: ${PACK_STAGED_CP_IMAGE}")
     endif()
 
-    if(NOT REMOTE_AP_DUAL_MIC)
-        # 单麦需要额外打包 ROMFS 资源
+    if(REMOTE_AP_NEEDS_ROMFS)
+        # single-mic-romfs 变体需要额外打包 ROMFS 资源
         add_custom_target(
             copy_romfs_image
             ALL
@@ -175,7 +199,7 @@ if(PACK_IMAGES)
         COMMENT "Packing ${REMOTE_AP_VARIANT} EVB firmware images"
     )
 
-    if(NOT REMOTE_AP_DUAL_MIC)
+    if(REMOTE_AP_NEEDS_ROMFS)
         add_dependencies(pack_images copy_romfs_image)
     endif()
     if(COPY_BINARY)

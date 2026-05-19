@@ -25,15 +25,24 @@ partitions:
     subtype: ap
     storage: flash
     offset: 0x040000
-    size: 0x0C0000
+    size: 0x080000
     file: ap.bin
     description: "AP 固件（含双麦唤醒算法）"
+
+  - name: cp
+    type: firmware
+    subtype: cp
+    storage: flash
+    offset: 0x0C0000
+    size: 0x4B0000
+    file: cp.bin
+    description: "CP 固件"
 
   - name: tone
     type: resource
     subtype: tone
     storage: flash
-    offset: 0x100000
+    offset: 0x570000
     size: 0x100000
     attrs: [ro]
     file: tone.bin
@@ -43,7 +52,7 @@ partitions:
     type: resource
     subtype: algo
     storage: flash
-    offset: 0x200000
+    offset: 0x670000
     size: 0x2D0000
     attrs: [ro]
     file: algo/model.bin
@@ -53,20 +62,11 @@ partitions:
     type: resource
     subtype: algo
     storage: flash
-    offset: 0x4D0000
+    offset: 0x940000
     size: 0x30000
     attrs: [ro]
     file: algo/wrap.json
     description: "双麦算法包装配置"
-
-  - name: cp
-    type: firmware
-    subtype: cp
-    storage: flash
-    offset: 0x500000
-    size: 0x4B0000
-    file: cp.bin
-    description: "CP 固件"
 
   - name: easyflash
     type: data

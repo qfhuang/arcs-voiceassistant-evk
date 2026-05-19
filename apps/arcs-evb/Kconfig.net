@@ -12,8 +12,33 @@ config APP_NET_TYPE_WIFI
       Use WiFi for network connectivity.
 
 config APP_NET_TYPE_4G
-    bool "4G Modem "
+    bool "4G Modem"
     help
       Use 4G module for network connectivity.
 
 endchoice
+
+if APP_NET_TYPE_4G
+
+choice APP_4G_USB_MODE
+    prompt "4G USB Mode"
+    default APP_4G_USB_AT_MODE
+    help
+      Select how the 4G module exposes network access over USB.
+
+config APP_4G_USB_AT_MODE
+    bool "USB AT mode"
+    help
+      Use the modem USB serial AT interface for network connectivity.
+
+config APP_4G_USB_ECM_MODE
+    bool "USB ECM mode"
+    select CHERRYUSB_HOST_CDC_ECM_NETIF
+    select CHERRYUSB_HOST_LWIP_RX_PSRAM
+    help
+      Use the modem USB CDC ECM network interface. This enables the
+      CherryUSB lwIP netif binding and PSRAM-backed RX pbuf path.
+
+endchoice
+
+endif
