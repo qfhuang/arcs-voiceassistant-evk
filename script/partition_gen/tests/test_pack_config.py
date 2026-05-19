@@ -28,6 +28,16 @@ def test_pack_config_output_name_is_per_storage():
     assert data["fill"] == "0xFF"
 
 
+def test_pack_config_includes_partition_size_for_usage():
+    t = load(FIXTURES / "scanpen_minimal.yaml")
+    resolve_offsets(t)
+    out = render_pack_config(t, storage="flash")
+    data = json.loads(out)
+    sizes = {p["desc"]: p["size"] for p in data["partitions"]}
+    assert sizes["boot"] == "0x40000"
+    assert sizes["cp_a"] == "0x400000"
+
+
 def test_pack_config_base_dir_is_absolute_build_dir():
     t = load(FIXTURES / "scanpen_minimal.yaml")
     resolve_offsets(t)
@@ -52,27 +62,31 @@ def test_file_with_separator_is_included_by_default():
     assert "algo/algo_emmc.bin" in emmc_files
 
 
-def test_explicit_pack_false_overrides_heuristic():
-    import yaml
-    from tempfile import NamedTemporaryFile
-    raw = {
-        "version": "1.0",
-        "app": "x",
-        "description": "t",
-        "storages": {
-            "flash": {"size": 0x10000, "erase_size": 0x1000, "burn_path": "/RAW/NAND"}
-        },
-        "partitions": [
-            {
-                "name": "boot", "type": "bootloader", "subtype": "boot",
-                "storage": "flash", "offset": 0, "size": 0x1000,
-                "attrs": ["ro"], "file": "boot.bin", "pack": False,
-            },
-        ],
-    }
-    with NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
-        yaml.safe_dump(raw, f)
-        path = f.name
+def test_explicit_pack_false_overrides_heuristic(tmp_path):
+    path = tmp_path / "pack_false.yaml"
+    path.write_text(
+        """
+version: "1.0"
+app: x
+description: t
+storages:
+  flash:
+    size: 0x10000
+    erase_size: 0x1000
+    burn_path: /RAW/NAND
+partitions:
+  - name: boot
+    type: bootloader
+    subtype: boot
+    storage: flash
+    offset: 0
+    size: 0x1000
+    attrs: [ro]
+    file: boot.bin
+    pack: false
+""",
+        encoding="utf-8",
+    )
     t = load(path)
     resolve_offsets(t)
     data = json.loads(render_pack_config(t, storage="flash"))

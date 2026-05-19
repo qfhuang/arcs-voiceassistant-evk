@@ -202,10 +202,22 @@ typedef enum _pmu_sleep_trigger {
 
 
 /**
- * @brief Get the system reset cause.
+ * @brief Snapshot REG_SYSRST_STATUS into RAM and clear the hardware bits.
  *
- * This function retrieves the system reset cause from the AON status register
- * and then clears the reset cause.
+ * Must be called once during SystemInit (after SystemInit_Copy so globals
+ * are valid). Subsequent HAL_PMU_GetSysResetCause() calls read the cached
+ * snapshot; the hardware register is cleared so the next reset cycle
+ * starts from a clean state.
+ */
+void HAL_PMU_SnapshotResetCause(void);
+
+
+/**
+ * @brief Get the system reset cause captured at SystemInit.
+ *
+ * Returns the reset source latched into the SDK snapshot by
+ * HAL_PMU_SnapshotResetCause(). The underlying hardware register has
+ * already been cleared by then.
  *
  * @return The reset source as defined in pmu_rstsrc_t.
  */

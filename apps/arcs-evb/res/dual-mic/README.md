@@ -23,7 +23,7 @@
 - 开发阶段如需烧录最新 CP 构建产物，可将 `<cp.file>` 替换为 `build/arcs-evb.bin`。
 - `easyflash` 由运行时初始化，`nvds` 为底层 NVDS/RF 校准数据，通常无需手动预置烧录。
 
-> 整包镜像 `build/arcs-evb-all.bin` 的布局以 `partitions.yaml` 为准，构建时由 `PACK_IMAGES=y` 生成。
+> 整包镜像 `build/arcs-evb-all.bin` 的布局以 `partitions.yaml` 为准，构建时由 `PACK_IMAGES=y` 生成；如同时开启 `COPY_BINARY=y`，会先同步当前版型最新编译的 `ap.bin` 和 `cp.bin` 到 `apps/arcs-evb/res/dual-mic/`。
 
 ## 烧录
 

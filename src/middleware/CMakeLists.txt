@@ -5,7 +5,9 @@
 listenai_include_directories(./)
 
 add_subdirectory(acmf)
-add_subdirectory(alarm)
+if(CONFIG_MIDDLEWARE_ALARM)
+    add_subdirectory(alarm)
+endif()
 # add_subdirectory(audio)
 # add_subdirectory(ble)
 add_subdirectory(libc)

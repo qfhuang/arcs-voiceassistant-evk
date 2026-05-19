@@ -94,12 +94,12 @@ python3 script/bin_packer.py res/res_pack_a/pack_config.json -v
     "output": "res_pack_a-all.bin",
     "fill": "0xFF",
     "partitions": [
-        { "file": "boot.bin",       "address": "0x000000", "desc": "BOOT固件" },
-        { "file": "ap.bin",         "address": "0x040000", "desc": "AP固件" },
-        { "file": "tone.bin",       "address": "0x100000", "desc": "提示音" },
-        { "file": "algo/model.bin", "address": "0x200000", "desc": "算法模型" },
-        { "file": "algo/wrap.json", "address": "0x4d0000", "desc": "算法配置" },
-        { "file": "cp.bin",         "address": "0x800000", "desc": "CP固件" }
+        { "file": "boot.bin",       "address": "0x000000", "size": "0x040000", "desc": "BOOT固件" },
+        { "file": "ap.bin",         "address": "0x040000", "size": "0x0C0000", "desc": "AP固件" },
+        { "file": "tone.bin",       "address": "0x100000", "size": "0x100000", "desc": "提示音" },
+        { "file": "algo/model.bin", "address": "0x200000", "size": "0x2D0000", "desc": "算法模型" },
+        { "file": "algo/wrap.json", "address": "0x4d0000", "size": "0x330000", "desc": "算法配置" },
+        { "file": "cp.bin",         "address": "0x800000", "size": "0x500000", "desc": "CP固件" }
     ]
 }
 ```
@@ -119,6 +119,7 @@ python3 script/bin_packer.py res/res_pack_a/pack_config.json -v
 |------|------|------|
 | `file` | 是 | 文件路径，相对于 `base_dir` |
 | `address` | 是 | Flash 起始地址，支持十六进制（如 `"0x040000"`） |
+| `size` | 否 | 分区容量，支持十六进制；用于显示 `Usage` 并校验文件是否超出分区 |
 | `desc` | 否 | 分区描述，仅用于显示 |
 
 ## 路径解析规则
@@ -177,7 +178,8 @@ res/res_pack_a/
 工具在打包前会自动执行以下检查：
 
 1. **文件存在性** — 所有分区文件必须存在
-2. **地址重叠** — 检测分区之间是否有地址空间重叠
-3. **配置完整性** — 每个分区必须包含 `file` 和 `address` 字段
+2. **分区容量** — 配置 `size` 时校验文件大小不能超过分区容量
+3. **地址重叠** — 检测分区之间是否有地址空间重叠
+4. **配置完整性** — 每个分区必须包含 `file` 和 `address` 字段
 
 校验失败时打包会终止并输出错误详情。

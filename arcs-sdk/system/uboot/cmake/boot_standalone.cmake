@@ -134,7 +134,6 @@ _boot_standalone_bool_from_configs(
     BOOT_ADB_BACKEND_CHERRYUSB
     ${_BOOT_STANDALONE_CONFIG_SCAN_FILES}
 )
-
 if(NOT DEFINED BOARD)
     set(BOARD arcs_evb CACHE STRING "Target board")
 endif()
@@ -307,6 +306,11 @@ if(DEFINED CONFIG_BOOT_DISPLAY)
     endforeach()
 endif()
 
+listenai_add_linker_memory(
+    FILE ${BOOT_STANDALONE_UBOOT_ROOT}/linker/boot-wifi-memory.ld
+    SORT_KEY "05-boot"
+)
+
 listenai_add_linker_section(
     FILE ${BOOT_STANDALONE_UBOOT_ROOT}/linker/boot-components.ld
     SLOT COMPONENTS
@@ -337,7 +341,9 @@ listenai_compile_definitions(
     CONFIG_MEM_ILM_SIZE=0x4000
     CONFIG_MEM_DLM_BASE=0x00100000
     CONFIG_MEM_DLM_SIZE=0x2000
-    CONFIG_MEM_INTERRUPT_STACK_SIZE=0x2000
+    CONFIG_MEM_IPC_BASE=0x2004E000
+    CONFIG_MEM_IPC_SIZE=0x2000
+    CONFIG_MEM_INTERRUPT_STACK_SIZE=0x1800
     CONFIG_MEM_HEAP_SIZE=512
 )
 

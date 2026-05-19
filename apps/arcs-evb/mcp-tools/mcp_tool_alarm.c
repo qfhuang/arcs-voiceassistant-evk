@@ -403,10 +403,10 @@ static cJSON *alarm_control_call(const char *id, const char *name, cJSON *args)
             uint64_t timestamp = parse_datetime_to_timestamp(datetime_string);
 
             /* 检查时间是否有效 */
-            struct timeval tm;
-            gettimeofday(&tm, NULL);
+            struct timeval tm = {0};
+            int time_ret = gettimeofday(&tm, NULL);
 
-            if (timestamp < (uint64_t)tm.tv_sec) {
+            if (time_ret == 0 && timestamp < (uint64_t)tm.tv_sec) {
                 int64_t time_diff = (int64_t)tm.tv_sec - (int64_t)timestamp;
                 LISA_LOGI(TAG, "timestamp in past: %llu < %lld, diff=%lld seconds", timestamp, (long long)tm.tv_sec, time_diff);
                 
