@@ -21,9 +21,9 @@ void* os_mem_alloc_ext(unsigned int size, int type)
     switch(type)
     {
         case OS_MEM_IRAM:
-            return psram_malloc(size);
+            return psram_malloc_align(64,size);
         case OS_MEM_ERAM:
-            return psram_malloc(size);
+            return psram_malloc_align(64,size);
         default:
             return NULL;
     }

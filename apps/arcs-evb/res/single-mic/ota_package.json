@@ -3,7 +3,9 @@
   "partitions": "partitions.yaml",
   "default": [
     "ap",
-    "romfs",
+    "tone",
+    "algo_model",
+    "algo_wrap",
     "cp"
   ],
   "images": [
@@ -13,9 +15,19 @@
       "path": "ap.bin"
     },
     {
-      "name": "romfs",
-      "partition": "romfs",
-      "path": "romfs.bin"
+      "name": "tone",
+      "partition": "tone",
+      "path": "tone.bin"
+    },
+    {
+      "name": "algo_model",
+      "partition": "algo_model",
+      "path": "algo/model.bin"
+    },
+    {
+      "name": "algo_wrap",
+      "partition": "algo_wrap",
+      "path": "algo/wrap.json"
     },
     {
       "name": "cp",

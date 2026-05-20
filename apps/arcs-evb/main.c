@@ -6,14 +6,18 @@
 #define TAG "main"
 
 #include "lisa_log.h"
+#if CONFIG_MIDDLEWARE_ALARM
 #include "alarm_aiui.h"
+#endif
 
 #include "service_led.h"
 #include "service_volume.h"
 #include "service_brightness.h"
 #include "service_button.h"
 #include "service_camera.h"
+#if CONFIG_MIDDLEWARE_ALARM
 #include "service_alarm.h"
+#endif
 
 #include "pdk_msg.h"
 #include "lisa_kv.h"
@@ -24,9 +28,11 @@
 #include "tone.h"
 #include "pdk_player_comm.h"
 #include "app_player.h"
+#include "lisa_ble_api.h"
 
 extern void listen_set_volume(int volume);
 extern uint8_t app_ble_adv_start(uint8_t adv_id, uint8_t adv_type);
+extern void evb_ble_auth_info_init(void);
 
 
 void factory_reset(void)
@@ -42,10 +48,12 @@ void factory_reset(void)
     sys_platform_sw_full_reset();
 }
 
+#if CONFIG_MIDDLEWARE_ALARM
 static void pdk_system_network_probe_success(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
     service_alarm_init();
 }
+#endif
 
 static void button_changed(void *unused, uint32_t msg_id, void *data, uint32_t len, void *user_data)
 {
@@ -61,7 +69,7 @@ static void button_changed(void *unused, uint32_t msg_id, void *data, uint32_t l
             LOGI("K3 clicked in offline mode, entering BLE config mode");
             extern app_player_t *tone_player;
             app_player_play(tone_player, app_tone_get_url(TONE_ID_8));
-            app_ble_adv_start(0, 1);
+            app_ble_adv_start(0, LISA_BLE_ADV_GEN);
         }
     }
 }
@@ -72,7 +80,11 @@ int main(int argc, char **argv)
 
     uboot_wdt_feed();
 
+    evb_ble_auth_info_init();
+
+#if CONFIG_MIDDLEWARE_ALARM
     pdk_msg_sub(PDK_MSG_SYSTEM_NETWORK_PROBE_SUCCESS, pdk_system_network_probe_success, NULL);
+#endif
     pdk_msg_sub(PDK_MSG_BUTTON_CHANGE, button_changed, NULL);
 
     service_led_init();

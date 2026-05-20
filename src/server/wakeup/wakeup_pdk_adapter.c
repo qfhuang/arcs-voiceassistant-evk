@@ -57,6 +57,13 @@ static void wakeup_pdk_adapter_result_cb(const wakeup_service_result_t *result, 
         return;
     }
 
+#if CONFIG_CATEGORY_EBIKE
+    if (result->type == WAKEUP_SERVICE_EVENT_RESULT || result->type == WAKEUP_SERVICE_EVENT_SWITCH_MODE) {
+        LOGI("ignore wakeup service event: %d", result->type);
+        return;
+    }
+#endif
+
     switch (result->type) {
     case WAKEUP_SERVICE_EVENT_RESULT:
         // LOGI("wakeup result: %s", result->raw_text);

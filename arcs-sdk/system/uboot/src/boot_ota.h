@@ -76,9 +76,12 @@ typedef struct {
     uint32_t          part_base;       /* NOR: flash 物理地址；SDRAW: 字节偏移 */
     uint32_t          part_size;       /* 目标区域大小 */
     uint32_t          file_size;       /* 实际文件大小 (输出) */
-    uint8_t           expected_md5[16];/* manifest 中声明的 MD5 */
+    uint8_t           expected_md5[16];    /* manifest "md5" 字段；仅在 has_md5 为真时有效 */
+    uint8_t           expected_sha256[32]; /* manifest "sha256" 字段；仅在 has_sha256 为真时有效 */
+    bool              has_md5;         /* manifest 是否声明了 MD5 */
+    bool              has_sha256;      /* manifest 是否声明了 SHA-256 (优先选 SHA-256 路径) */
     bool              matched;         /* 包内是否找到该文件 */
-    bool              verified;        /* 是否已经完成并通过 MD5 校验 */
+    bool              verified;        /* 是否已经完成并通过 hash 校验 */
     bool              written;         /* 是否已经完整写入 */
 } ota_file_t;
 

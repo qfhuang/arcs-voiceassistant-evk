@@ -54,13 +54,13 @@ static void alarm_aiui_unknown_intent_handle(uint64_t timestamp, const uint8_t *
 
 static void alarm_aiui_create_intent_handle(uint64_t timestamp, const uint8_t *text)
 {
-	struct timeval tm;
-	gettimeofday(&tm, NULL);
+	struct timeval tm = {0};
+	int time_ret = gettimeofday(&tm, NULL);
 	int cnt = ls_alarm_count_get();
-	LISA_LOGD(TAG, "alarm_aiui_create_intent_handle, curr time:%lld, timestamp:%lld,cnt:%d", tm.tv_sec,
-			timestamp, cnt);
+	LISA_LOGD(TAG, "alarm_aiui_create_intent_handle, curr time:%lld, timestamp:%lld,cnt:%d", (long long)tm.tv_sec,
+			(long long)timestamp, cnt);
 
-	if (timestamp < tm.tv_sec) {
+	if (time_ret == 0 && timestamp < (uint64_t)tm.tv_sec) {
 		LISA_LOGD(TAG, "invalid timestamp");
 		return;
 	}

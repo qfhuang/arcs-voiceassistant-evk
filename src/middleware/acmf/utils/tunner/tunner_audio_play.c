@@ -40,6 +40,7 @@
 #define TUNNER_RX_STALL_MS             500
 #define TUNNER_RX_STALL_MS_DIRECT      2500
 #define TUNNER_WRITE_TIMEOUT_MS        500
+#define TUNNER_PARAM_OVERRIDE_BYTES    512
 
 typedef struct {
     SemaphoreHandle_t lock;
@@ -63,6 +64,8 @@ typedef struct {
     uint32_t pending_len;
     uint32_t direct_pending_len;
     uint32_t output_pending_len;
+    uint32_t param_override_len;
+    bool param_override_valid;
     TickType_t last_rx_tick;
     uint16_t inflight_output[TUNNER_STREAM_NUM_DESCS * 2];
     uint16_t inflight_head;
@@ -76,6 +79,7 @@ __psram_bss__ static uint8_t g_tunner_pcm_cache[TUNNER_LOCAL_CACHE_BYTES];
 __psram_bss__ static uint8_t g_tunner_pending[TUNNER_STREAM_BUFFER_SIZE];
 __psram_bss__ static uint8_t g_tunner_direct_pending[TUNNER_DIRECT_TAIL_BYTES];
 __psram_bss__ static uint8_t g_tunner_output_pending[TUNNER_OUTPUT_CACHE_BYTES];
+__psram_bss__ static uint8_t g_tunner_param_override[TUNNER_PARAM_OVERRIDE_BYTES];
 
 static void tunner_audio_inflight_reset(void);
 
@@ -338,6 +342,15 @@ static int tunner_audio_prepare_tuner(uint32_t sample_rate)
     if (ret != 0) {
         LISA_LOGE(TAG, "acomp_tuner_set_volume failed: %d", ret);
         goto err_stop;
+    }
+
+    if (g_tunner_audio.param_override_valid) {
+        ret = acomp_tuner_set_param(g_tunner_param_override,
+                                    g_tunner_audio.param_override_len);
+        if (ret != 0) {
+            LISA_LOGE(TAG, "acomp_tuner_set_param failed: %d", ret);
+            goto err_stop;
+        }
     }
 
     ret = acomp_tuner_enable(1);
@@ -895,6 +908,53 @@ int tunner_audio_play_init(void)
     }
 
     return 0;
+}
+
+int tunner_audio_play_set_param(const void *param, uint32_t len)
+{
+    int ret;
+
+    if (param == NULL || len == 0 || len > sizeof(g_tunner_param_override)) {
+        return -1;
+    }
+
+    ret = tunner_audio_play_init();
+    if (ret != 0) {
+        return ret;
+    }
+
+    if (xSemaphoreTake(g_tunner_audio.lock, portMAX_DELAY) != pdPASS) {
+        return -1;
+    }
+
+    memcpy(g_tunner_param_override, param, len);
+    g_tunner_audio.param_override_len = len;
+    g_tunner_audio.param_override_valid = true;
+
+    if (g_tunner_audio.tuner_inited) {
+        ret = acomp_tuner_set_param(g_tunner_param_override,
+                                    g_tunner_audio.param_override_len);
+    } else {
+        ret = 0;
+    }
+
+    xSemaphoreGive(g_tunner_audio.lock);
+    return ret;
+}
+
+uint32_t tunner_audio_play_get_sample_rate(void)
+{
+    uint32_t sample_rate;
+
+    if (g_tunner_audio.tuner_sample_rate != 0) {
+        sample_rate = g_tunner_audio.tuner_sample_rate;
+    } else if (g_tunner_audio.audio_sample_rate != 0) {
+        sample_rate = g_tunner_audio.audio_sample_rate;
+    } else {
+        sample_rate = 16000;
+    }
+
+    return sample_rate;
 }
 
 int tunner_audio_play_prepare(uint32_t sample_rate)

@@ -372,14 +372,26 @@ static int ls_alarm_insert(struct ls_alarm *alarm)
 	DL_INSERT_INORDER(g_alarm_head, alarm, ls_alarm_cmp);
 
 	/* get current utc time */
-	gettimeofday(&tm, NULL);
-	uint64_t current_timestamp = tm.tv_sec;
+	memset(&tm, 0, sizeof(tm));
+	int time_ret = gettimeofday(&tm, NULL);
+	uint64_t current_timestamp = (uint64_t)tm.tv_sec;
 
 	/* start the timer use first alarm node timestamp */
 	node = ls_alarm_get_next_alarm();
-	LISA_LOGI(TAG, "ls alarm insert, node->timestamp:%lld, current_timestamp:%lld", node->timestamp, current_timestamp);
-	LISA_LOGI(TAG, "ls alarm insert, alarm->timestamp:%lld", alarm->timestamp);
-	ls_alarm_timer_start(node->timestamp - current_timestamp);
+	LISA_LOGI(TAG, "ls alarm insert, node->timestamp:%lld, current_timestamp:%lld", (long long)node->timestamp, (long long)current_timestamp);
+	LISA_LOGI(TAG, "ls alarm insert, alarm->timestamp:%lld", (long long)alarm->timestamp);
+	if (time_ret == 0 && current_timestamp > 0) {
+		if (node->timestamp > current_timestamp) {
+			ls_alarm_timer_start(node->timestamp - current_timestamp);
+		} else {
+			/* 闹钟已到期或刚到期，立即触发 */
+			ls_alarm_timer_start(1);
+		}
+	} else {
+		/* gettimeofday 失败或时间无效，使用默认超时 60 秒后重新检查 */
+		LISA_LOGW(TAG, "ls alarm insert, gettimeofday failed or invalid, use default 60s timeout");
+		ls_alarm_timer_start(60);
+	}
 
 	/* add alarm to nvs */
 	ls_alarm_add_to_nvs(alarm->timestamp, alarm->text);
@@ -442,13 +454,16 @@ static uint64_t ls_alarm_convert_timestamp_from_string(const uint8_t *str)
 
 static bool ls_alarm_timestamp_is_valid(uint64_t timestamp)
 {
-	struct timeval tm;
-	gettimeofday(&tm, NULL);
-	bool valid = timestamp > tm.tv_sec;
+	struct timeval tm = {0};
+	if (gettimeofday(&tm, NULL) != 0) {
+		LISA_LOGW(TAG, "ls alarm gettimeofday failed, skip timestamp validation");
+		return true;
+	}
+	bool valid = timestamp > (uint64_t)tm.tv_sec;
 	if (!valid) {
 		LISA_LOGI(TAG,
 				"ls alarm timestamp is invalid, current timestamp:%lld, alarm timestamp:%lld",
-				timestamp, tm.tv_sec);
+				(long long)timestamp, (long long)tm.tv_sec);
 	}
 
 	return valid;
@@ -514,15 +529,20 @@ int ls_alarm_insert_by_timestamp_string(
 static void ls_alarm_timer_callback_handle(struct lisa_timer *timer)
 {
 	struct ls_alarm *node, *temp;
-	struct timeval tm;
+	struct timeval tm = {0};
 
-	gettimeofday(&tm, NULL);
+	if (gettimeofday(&tm, NULL) != 0 || tm.tv_sec == 0) {
+		/* 时间获取失败，60 秒后重试 */
+		LISA_LOGW(TAG, "ls_alarm_timer_callback_handle, gettimeofday failed, retry after 60s");
+		ls_alarm_timer_start(60);
+		return;
+	}
 
-	LISA_LOGI(TAG, "ls_alarm_timer_callback_handle, current time: %lld", tm.tv_sec);
+	LISA_LOGI(TAG, "ls_alarm_timer_callback_handle, current time: %lld", (long long)tm.tv_sec);
 	node = ls_alarm_get_next_alarm();
 	while (node != NULL) {
-		if (tm.tv_sec >= node->timestamp) {
-			LISA_LOGI(TAG, "ls_alarm_timer_callback_handle, node->timestamp: %lld, cb: %p", node->timestamp, node->cb);
+		if ((uint64_t)tm.tv_sec >= node->timestamp) {
+			LISA_LOGI(TAG, "ls_alarm_timer_callback_handle, node->timestamp: %lld, cb: %p", (long long)node->timestamp, node->cb);
 			if (node->cb) {
 				node->cb(node, NULL);
 			}
@@ -536,9 +556,9 @@ static void ls_alarm_timer_callback_handle(struct lisa_timer *timer)
 
 	node = ls_alarm_get_next_alarm();
 	if (node) {
-		LISA_LOGI(TAG, "ls_alarm_timer_callback_handle, node->timestamp:%lld", node->timestamp);
-		if (node->timestamp > tm.tv_sec) {
-			uint32_t next_timer_period = node->timestamp - tm.tv_sec;
+		LISA_LOGI(TAG, "ls_alarm_timer_callback_handle, node->timestamp:%lld", (long long)node->timestamp);
+		if (node->timestamp > (uint64_t)tm.tv_sec) {
+			uint32_t next_timer_period = node->timestamp - (uint64_t)tm.tv_sec;
 			ls_alarm_timer_start(next_timer_period);
 		} else {
 			LISA_LOGW(TAG, "ls_alarm_timer_callback_handle, node->timestamp invalid");

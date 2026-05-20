@@ -4,6 +4,8 @@
 #include <stdint.h>
 
 #define VENDOR_WIFI_MAC_ID  0x01
+#define VENDOR_SN_ID        0x02
+#define VENDOR_BT_MAC_ID    0x03
 #define VENDOR_TAG          0x4C495341  /* 'LISA' in hex */
 
 #define VENDOR_ITEM_NUM     16

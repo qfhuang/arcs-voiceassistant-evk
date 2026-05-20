@@ -1,0 +1,18 @@
+choice SINGLE_WAKEUP_SERVICE_AUDIO_IN_TYPE
+    prompt "single wakeup algorithm audio input type"
+    depends on ACOMP_WAKEUP_ALGORITHM_TYPE_SINGLE_MIC
+    default SINGLE_WAKEUP_SERVICE_AUDIO_IN_TYPE_DUAL_MIC
+    help
+        Use dual microphone audio input(mic0 for mic, mic1 for ref) for wakeup service.
+
+    config SINGLE_WAKEUP_SERVICE_AUDIO_IN_TYPE_SINGLE_MIC
+        bool "Single mic"
+        help
+            Use single microphone audio input and play echo for wakeup service.
+
+    config SINGLE_WAKEUP_SERVICE_AUDIO_IN_TYPE_DUAL_MIC
+        bool "Dual mic"
+        help
+            Use dual microphone audio input(mic0 for mic, mic1 for ref) for wakeup service.
+
+endchoice

@@ -1,0 +1,86 @@
+version: "1.0"
+app: arcs-evb
+description: "arcs-evb 双麦 lite 分区表 — 使用低算力双麦唤醒算法资源"
+
+storages:
+  flash:
+    size: 0x1000000
+    erase_size: 0x1000
+    burn_path: /RAW/NAND
+
+partitions:
+  # ---- Flash (16 MB) ----
+  - name: boot
+    type: bootloader
+    subtype: boot
+    storage: flash
+    offset: 0x000000
+    size: 0x040000
+    attrs: [ro]
+    file: boot.bin
+    description: "引导固件"
+
+  - name: ap
+    type: firmware
+    subtype: ap
+    storage: flash
+    offset: 0x040000
+    size: 0x0C0000
+    file: ap.bin
+    description: "AP 固件（双麦 lite 唤醒算法）"
+
+  - name: cp
+    type: firmware
+    subtype: cp
+    storage: flash
+    offset: 0x100000
+    size: 0x4B0000
+    file: cp.bin
+    description: "CP 固件"
+
+  - name: tone
+    type: resource
+    subtype: tone
+    storage: flash
+    offset: 0x5B0000
+    size: 0x100000
+    attrs: [ro]
+    file: tone.bin
+    description: "本地提示音"
+
+  - name: algo_model
+    type: resource
+    subtype: algo
+    storage: flash
+    offset: 0x6B0000
+    size: 0x177000
+    attrs: [ro]
+    file: algo/model-lite.bin
+    description: "双麦 lite DOA 唤醒模型资源"
+
+  - name: algo_wrap
+    type: resource
+    subtype: algo
+    storage: flash
+    offset: 0x980000
+    size: 0x1000
+    attrs: [ro]
+    file: algo/wrap-lite.json
+    description: "双麦 lite 算法包装配置"
+
+  - name: easyflash
+    type: data
+    subtype: settings
+    storage: flash
+    offset: 0xF00000
+    size: 0x002000
+    attrs: [rw]
+    description: "EasyFlash ENV 存储区"
+
+  - name: nvds
+    type: factory
+    subtype: calib
+    storage: flash
+    offset: 0xFF8000
+    size: 0x008000
+    description: "底层 NVDS / RF 校准数据区"

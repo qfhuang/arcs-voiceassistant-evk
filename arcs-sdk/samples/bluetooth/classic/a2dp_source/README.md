@@ -1,4 +1,4 @@
-# Bluetooth Audio Source Sample
+# 经典蓝牙 A2DP 音频发送示例
 
 ## 功能说明
 

@@ -5,8 +5,11 @@ listenai_library_sources(
     service_volume.c
     service_button.c
     service_camera.c
-    service_alarm.c
 )
+
+if(CONFIG_MIDDLEWARE_ALARM)
+    listenai_library_sources(service_alarm.c)
+endif()
 
 listenai_include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}

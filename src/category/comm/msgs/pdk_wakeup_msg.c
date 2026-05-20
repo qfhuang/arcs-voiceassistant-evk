@@ -36,13 +36,13 @@ static bool start_voice_cloud(struct app_datas *app_datas)
         return false;
     }
 
-    const char *keywords[] = {"小奥同学", "你好小奥"};
+    const char *keywords[] = {"小优小优", "小奥同学", "你好小奥"};
     struct pdk_cloud_chat_config chat_config = {
         .full_duplex = app_datas->full_duplex,
         .timeout_ms = app_datas->full_duplex_timeout_ms,
         .oneshot = app_datas->oneshot,
         .words = (char **)keywords,
-        .words_cnt = 2,
+        .words_cnt = 3,
     };
 
     return pdk_cloud_chat_start(&chat_config) == 0;

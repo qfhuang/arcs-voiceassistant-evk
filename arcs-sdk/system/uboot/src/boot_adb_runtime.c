@@ -11,6 +11,7 @@
 #endif
 #if CONFIG_ADB_SYNC
 #include "adb_sync.h"
+#include "boot_adb_disk_policy.h"
 #endif
 #include "arcs_ap.h"
 #include "boot_recovery_adb_gate.h"
@@ -324,6 +325,7 @@ boot_adb_runtime_result_t boot_adb_runtime_start(uint32_t boot_info_raw)
     }
 
 #if CONFIG_ADB_SYNC
+    boot_adb_disk_policy_register();
     sync_prepare_ret = adb_sync_prepare();
     if (sync_prepare_ret != 0) {
         printk("boot adb: sync-prepare reserve unavailable ret=%d\n",

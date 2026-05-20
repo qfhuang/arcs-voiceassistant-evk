@@ -11,3 +11,48 @@ config MEM_AP_FLASH_BASE
 config MEM_AP_FLASH_SIZE
     hex "AP flash size"
     default 0x000C0000
+
+menu "PDK service auto initialization"
+
+config PDK_AUTO_INIT_WIFI
+    bool "Automatically initialize Wi-Fi in platform init"
+    depends on WIFI
+    default y
+    help
+      Keep enabled for legacy applications that expect Wi-Fi to be brought up
+      during platform initialization. Disable it when an application needs to
+      start its primary user flow first and initialize Wi-Fi later.
+
+config PDK_AUTO_INIT_BLUETOOTH
+    bool "Automatically initialize Bluetooth in platform init"
+    depends on LISA_BLUETOOTH
+    default y
+    help
+      Keep enabled for applications that expect Bluetooth to be ready during
+      platform initialization. Disable it for application-controlled BLE startup.
+
+config PDK_AUTO_INIT_APP_PLAYER
+    bool "Automatically initialize app player in platform init"
+    depends on APP_PLAYER
+    default y
+    help
+      Keep enabled for applications that need playback services at boot. Disable
+      it when playback can be initialized after the primary UI is ready.
+
+config PDK_AUTO_INIT_TONE
+    bool "Automatically initialize tone resources in platform init"
+    depends on MIDDLEWARE_TONE
+    default y
+    help
+      Keep enabled for applications that need tone playback immediately at boot.
+      Disable it when tone resources can be initialized later.
+
+config PDK_AUTO_INIT_WAKEUP
+    bool "Automatically initialize wakeup service in platform init"
+    depends on ACOMP_WAKEUP
+    default y
+    help
+      Keep enabled for voice-first applications. Disable it when wakeup is an
+      on-demand scene and should not block the primary startup path.
+
+endmenu

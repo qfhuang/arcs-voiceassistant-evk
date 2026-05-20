@@ -1,10 +1,6 @@
 {
   "copy_operations": [
     {
-      "source": "apps/arcs-evb/res/single-mic/download.bat",
-      "destination": "download.bat"
-    },
-    {
       "source": "apps/arcs-evb/res/single-mic/boot.bin",
       "destination": "bins/boot.bin"
     },
@@ -17,16 +13,20 @@
       "destination": "bins/cp.bin"
     },
     {
-      "source": "apps/arcs-evb/res/single-mic/romfs.bin",
-      "destination": "bins/romfs.bin"
+      "source": "apps/arcs-evb/res/single-mic/tone.bin",
+      "destination": "bins/tone.bin"
+    },
+    {
+      "source": "apps/arcs-evb/res/single-mic/algo/model.bin",
+      "destination": "bins/algo/model.bin"
+    },
+    {
+      "source": "apps/arcs-evb/res/single-mic/algo/wrap.json",
+      "destination": "bins/algo/wrap.json"
     },
     {
       "source": "apps/arcs-evb/res/single-mic/res-info.md",
       "destination": "res-info.md"
-    },
-    {
-      "source": "tools/romfs.py",
-      "destination": "romfs.py"
     },
     {
       "source": "tools/cskburn/*",
