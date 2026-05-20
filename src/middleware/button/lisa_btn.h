@@ -73,6 +73,13 @@ typedef struct {
     uint8_t iomux_func;         /* IOMUX复用功能 */
 } lisa_btn_adc_pin_t;
 
+/* ===== ADC按键条目配置 ===== */
+typedef struct {
+    uint8_t adc_channel;            /* ADC通道号 */
+    lisa_btn_adc_pin_t pin;         /* 引脚配置 */
+    lisa_btn_adc_range_t range;     /* 电压范围 */
+} lisa_btn_adc_button_t;
+
 /* ===== ADC按键配置 ===== */
 typedef struct {
     const char *adc_dev_name;   /* ADC设备名称 (如"adc0") */
@@ -92,11 +99,7 @@ typedef struct {
     /* 一对一模式配置 */
     struct {
         uint8_t button_count;   /* 按键数量 */
-        struct {
-            uint8_t adc_channel;    /* ADC通道号 */
-            lisa_btn_adc_pin_t pin; /* 引脚配置 */
-            lisa_btn_adc_range_t range; /* 电压范围 */
-        } *buttons;             /* 按键配置数组 */
+        const lisa_btn_adc_button_t *buttons; /* 按键配置数组 */
     } one_to_one;
     
     lisa_btn_time_config_t time_config; /* 时间配置 */

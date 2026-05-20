@@ -9,14 +9,27 @@ if(DEFINED CONFIG_FILES)
     list(APPEND _arcs_evb_config_files ${CONFIG_FILES})
 endif()
 
-list(REMOVE_ITEM _arcs_evb_config_files dual_mic.conf net_4g.conf)
+list(REMOVE_ITEM _arcs_evb_config_files dual_mic.conf dual_mic_lite.conf net_4g.conf)
 
-if(CONFIG_BOARD_DUAL_MIC)
+if(CONFIG_BOARD_DUAL_MIC_LITE)
+    list(APPEND _arcs_evb_config_files dual_mic_lite.conf)
+elseif(CONFIG_BOARD_DUAL_MIC)
     list(APPEND _arcs_evb_config_files dual_mic.conf)
 endif()
 
 if(CONFIG_APP_NET_TYPE_4G)
     list(APPEND _arcs_evb_config_files net_4g.conf)
+endif()
+
+# CONFIG_APP_MULTI_LANGUAGE 可以通过 -DCONFIG_APP_MULTI_LANGUAGE=y 直接传入，
+# 或者在 apps/arcs-evb/prj.conf 中开启。变体选择发生在 Kconfig 解析之前，
+# 因此 prj.conf 中的值需要在这里手动抓取。
+if(NOT CONFIG_APP_MULTI_LANGUAGE)
+    file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/prj.conf _arcs_evb_prj_ml
+         REGEX "^CONFIG_APP_MULTI_LANGUAGE=y")
+    if(_arcs_evb_prj_ml)
+        set(CONFIG_APP_MULTI_LANGUAGE y)
+    endif()
 endif()
 
 if(_arcs_evb_config_files)
@@ -36,8 +49,12 @@ if(NOT DEFINED BOARD)
     message(STATUS "Using default BOARD: ${BOARD}")
 endif()
 
-if(CONFIG_BOARD_DUAL_MIC)
+if(CONFIG_BOARD_DUAL_MIC_LITE)
+    set(ARCS_EVB_VARIANT dual-mic-lite)
+elseif(CONFIG_BOARD_DUAL_MIC)
     set(ARCS_EVB_VARIANT dual-mic)
+elseif(CONFIG_APP_MULTI_LANGUAGE)
+    set(ARCS_EVB_VARIANT single-mic-romfs)
 else()
     set(ARCS_EVB_VARIANT single-mic)
 endif()
@@ -107,9 +124,15 @@ message(STATUS "Building tone module from project directory: ${CMAKE_CURRENT_SOU
 add_subdirectory(services)
 add_subdirectory(mcp-tools)
 add_subdirectory(misc)
-add_subdirectory(romfs)
+if(ARCS_EVB_VARIANT STREQUAL "single-mic-romfs")
+    add_subdirectory(romfs)
+endif()
 add_subdirectory(ui)
 listenai_add_executable(${PROJECT_NAME})
+
+if(TARGET chryusb AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(chryusb PRIVATE $<$<COMPILE_LANGUAGE:C>:-Wno-cpp>)
+endif()
 
 if(TARGET generate_tone_header)
     # Ensure the generated tone.h exists before compiling app sources that include it.
@@ -126,6 +149,8 @@ _evb_add_partition_pack_targets(${PROJECT_NAME} ${PROJECT_NAME})
 target_sources(
     ${PROJECT_NAME} PRIVATE
     main.c
+    ble_netcfg_adv.c
+    ble_netcfg_auth.c
     pdk_player.c
     offline_cmd.c
 )
@@ -145,4 +170,18 @@ option(BUILD_REMOTE "Build remote AP firmware" OFF)
 
 if(BUILD_REMOTE OR PACK_IMAGES)
     include(build_remote.cmake)
+endif()
+
+# Boot 固件编译。放在 build_remote.cmake 之后，便于 BUILD_BOOT+COPY_BINARY+PACK_IMAGES 时挂接打包依赖。
+option(BUILD_BOOT "Build boot firmware" OFF)
+
+if(BUILD_BOOT)
+    include(build_boot.cmake)
+endif()
+
+# Boot public API 库编译，生成 src/system/ota/libuboot_api.a 及公开头文件。
+option(BUILD_BOOT_API "Build boot public API library" OFF)
+
+if(BUILD_BOOT_API)
+    include(build_boot_api.cmake)
 endif()

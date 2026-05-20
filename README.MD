@@ -36,7 +36,7 @@ ARCS PDK 处于 ARCS SDK 之上、最终产品固件之下：
 
 ```
 voiceassistant/              # 项目根目录
-├── apps/                    # 产品方案工程，定制方案开发目录
+├── apps/                    # 产品方案工程，应用层代码，定制方案开发目录
 ├── src/                     # PDK 核心代码（消息框架、品类适配、中间件、系统服务）
 ├── modules/                 # 独立模块（事件总线、大模型 SDK、UI 组件库）
 ├── arcs-sdk/                # ARCS SDK（子模块）

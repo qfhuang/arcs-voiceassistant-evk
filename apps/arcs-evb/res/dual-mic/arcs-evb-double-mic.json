@@ -1,7 +1,7 @@
 {
   "copy_operations": [
     {
-      "source": "apps/arcs-evb/res/single-mic/download.bat",
+      "source": "apps/arcs-evb/res/single-mic-romfs/download.bat",
       "destination": "download.bat"
     },
     {

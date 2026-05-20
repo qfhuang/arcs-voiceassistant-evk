@@ -28,6 +28,9 @@ struct lsc_stream_text_request_ctx {
 	sse_evt_cb_t cb;            /**< 流式数据回调的地址，@see sse_evt_cb_t */
 	void *user;                 /**< 用户参数 */
 	lisa_semaphore_t *exit_sem; /**< 用于打断流式数据请求，该参数为NULL时，表示不需要打断 */
+	char *pending;              /**< 跨 HTTP chunk 缓存未完整解析的 SSE 数据 */
+	uint32_t pending_len;       /**< pending 已使用长度 */
+	uint32_t pending_size;      /**< pending 总容量 */
 };
 
 /**

@@ -22,11 +22,18 @@
 #define WAKEUP_AUDIO_IN_BUFFER_COUNT 12
 #define WAKEUP_AUDIO_IN_BUFFER_SAMPLES ACOMP_WAKEUP_AUDIO_INPUT_SAMPLE_CNT
 
+
+#if defined(CONFIG_ACOMP_WAKEUP_ALGORITHM_TYPE_DUAL_MIC) || \
+    defined(CONFIG_SINGLE_WAKEUP_SERVICE_AUDIO_IN_TYPE_DUAL_MIC)
 typedef struct {
     short mic0;
     short mic1;
 } wakeup_audio_in_mic_t;
-
+#else
+typedef struct {
+    short mic0;
+} wakeup_audio_in_mic_t;
+#endif
 typedef struct {
     short ref0;
 } wakeup_audio_in_ref_t;
@@ -155,7 +162,16 @@ int wakeup_audio_in_start(void)
     lisa_audio_record_config_t record_config = {
         .format = {
             .sample_rate = LISA_AUDIO_RATE_16K,
+    #if defined(CONFIG_ACOMP_WAKEUP_ALGORITHM_TYPE_DUAL_MIC) || \
+        defined(CONFIG_SINGLE_WAKEUP_SERVICE_AUDIO_IN_TYPE_DUAL_MIC)
             .channels = LISA_AUDIO_CH_STEREO,
+    #else
+        #if CONFIG_LISA_AUDIO_RECORD_MIC0_ENABLE
+            .channels = LISA_AUDIO_CH_LEFT,
+        #else
+            .channels = LISA_AUDIO_CH_RIGHT,
+        #endif
+    #endif
             .sample_bits = LISA_AUDIO_BIT_16,
         },
         .gain = {
@@ -203,12 +219,24 @@ int wakeup_audio_in_start(void)
 
 #if CONFIG_ACMF
     if (!ctx->acmf_registered) {
-#if defined(CONFIG_ACOMP_WAKEUP_ALGORITHM_TYPE_DUAL_MIC)
+        acmf_init();
+#if CONFIG_ACMF_CARD_ADC
+        if (acmf_card_find("adc") == NULL) {
+            acmf_card_adc_init();
+        }
+#endif
+#if CONFIG_ACMF_CARD_DAC
+        if (acmf_card_find("dac") == NULL) {
+            acmf_card_dac_init();
+        }
+#endif
+
+#if defined(CONFIG_ACOMP_WAKEUP_ALGORITHM_TYPE_DUAL_MIC) || defined(CONFIG_SINGLE_WAKEUP_SERVICE_AUDIO_IN_TYPE_DUAL_MIC)
         acmf_config_t fmt = {.sample_rate = 16000, .channels = 2, .bits_per_sample = 16};
 #else
         acmf_config_t fmt = {.sample_rate = 16000, .channels = 1, .bits_per_sample = 16};
 #endif
-        acmf_handle_t *adc = acmf_handle_open(ACMF_DEFAULT, ACMF_CAP_INPUT, &fmt);
+        acmf_handle_t *adc = acmf_handle_open("adc", ACMF_CAP_INPUT, &fmt);
         if (adc == NULL) {
             LOGE("Failed to open ACMF adc handle");
             ctx->active = false;

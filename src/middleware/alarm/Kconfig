@@ -1,0 +1,7 @@
+config MIDDLEWARE_ALARM
+    bool "Enable Alarm Module"
+    default n
+    help
+      Enable alarm middleware module for managing alarms.
+      This module provides alarm creation, deletion, storage
+      and timer-based triggering functionality.

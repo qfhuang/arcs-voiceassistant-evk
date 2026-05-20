@@ -177,15 +177,4 @@ void soc_init(void)
 
     extern void scatload_psram(void);
     scatload_psram();
-
-    /* --- Watchdog --- */
-#if CONFIG_WATCHDOG_ENABLE
-    extern void boot_watchdog_init(void);
-    boot_watchdog_init();
-#elif CONFIG_BOOT_WITH_WATCHDOG
-    extern void boot_watchdog_init(void);
-    extern void boot_watchdog_enable(int enable);
-    boot_watchdog_init();
-    boot_watchdog_enable(0);
-#endif
 }

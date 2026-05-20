@@ -13,6 +13,20 @@ config ACMF_TUNNER_AUDIO_PLAY
       Auto-selected by ACMF_CARD_DAC_USE_TUNNER, can also be enabled
       independently for direct external use (e.g. scan_xtts).
 
+config EQ_PARAM_BIN_ADDRESS
+    hex "EQ parameter resource address"
+    default 0x0
+    help
+      Flash XIP address of the packed EQ parameter resource.
+      Scanpen overrides this from apps/scanpen/res/partitions.yaml.
+
+config EQ_PARAM_BIN_LENGTH
+    int "EQ parameter resource length"
+    default 0
+    help
+      Length of the packed EQ parameter resource in bytes.
+      Scanpen overrides this from apps/scanpen/res/partitions.yaml.
+
 if ACMF
 
 config ACMF_MAX_CARDS

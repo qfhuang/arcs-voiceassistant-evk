@@ -20,6 +20,7 @@
 
 #include "app_usb_cdc.h"
 #include "cdc_protocol.h"
+#include "eq_cdc_protocol.h"
 #include "usbd_core.h"
 #include "usbd_cdc_acm.h"
 
@@ -178,9 +179,6 @@ static int cdc_write_bytes(const uint8_t *data, uint32_t len, uint32_t timeout_m
             return -1;
         }
 
-        uint32_t chunk = len < CDC_TX_CHUNK_SIZE ? len : CDC_TX_CHUNK_SIZE;
-        memcpy(cdc_tx_buf, data, chunk);
-
         /* Take semaphore BEFORE writing: blocks until the previous transfer
          * (including any trailing ZLP) is complete.  The semaphore is given
          * back by app_usb_cdc_bulk_in_cb() once the endpoint is free.
@@ -189,6 +187,9 @@ static int cdc_write_bytes(const uint8_t *data, uint32_t len, uint32_t timeout_m
             LISA_LOGW(TAG, "CDC TX timeout (%u ms)", (unsigned int)timeout_ms);
             return -1;
         }
+
+        uint32_t chunk = len < CDC_TX_CHUNK_SIZE ? len : CDC_TX_CHUNK_SIZE;
+        memcpy(cdc_tx_buf, data, chunk);
 
         int ret = usbd_ep_start_write(g_usb_busid, g_cdc_in_ep, cdc_tx_buf, chunk);
         if (ret < 0) {
@@ -465,8 +466,18 @@ static void cdc_rx_task(void *param)
         uint32_t count = cdc_rx_len;
 
         for (uint32_t i = 0; i < count; i++) {
+            if (eq_cdc_protocol_rx_active()) {
+                eq_cdc_protocol_rx_byte(cdc_rx_buf[i]);
+                continue;
+            }
+
             if (raw_cmd_rx.active) {
                 raw_cmd_consume_byte(cdc_rx_buf[i]);
+                continue;
+            }
+
+            if (cdc_parser.state == CDC_PARSE_MAGIC1 &&
+                eq_cdc_protocol_try_start(cdc_rx_buf[i])) {
                 continue;
             }
 
@@ -644,6 +655,7 @@ int app_usb_cdc_init(void)
         LISA_LOGE(TAG, "Parser init failed");
         return -1;
     }
+    eq_cdc_protocol_init();
     memset(&cdc_state, 0, sizeof(cdc_state));
 
     cdc_audio_queue = xQueueCreate(CDC_AUDIO_QUEUE_LEN, sizeof(struct cdc_audio_data));

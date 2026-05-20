@@ -68,3 +68,7 @@ listenai_library_sources_ifdef(CONFIG_SQLITE_SHELL
 listenai_library_sources_ifdef(CONFIG_LISA_HTTP
     http_speed_test.c
 )
+
+listenai_library_sources_ifdef(CONFIG_VENDOR_STORAGE_ENABLE
+    vendor.c
+)

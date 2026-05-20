@@ -52,6 +52,14 @@ typedef enum {
     UBOOT_OTA_FAILURE_DETAIL_SDRAW_NOT_AVAILABLE,
     UBOOT_OTA_FAILURE_DETAIL_SDRAW_WRITE_FAILED,
     UBOOT_OTA_FAILURE_DETAIL_SDRAW_READ_FAILED,
+    /* SHA-256 path used when manifest provides a "sha256" field. Detail codes
+     * mirror the MD5 ones to keep host-side reason mapping symmetric.
+     * Appended after SDRAW_* to preserve numeric values of all earlier codes
+     * (this enum is part of the public OTA API). */
+    UBOOT_OTA_FAILURE_DETAIL_IMAGE_SHA256_NOT_VERIFIED,
+    UBOOT_OTA_FAILURE_DETAIL_IMAGE_SHA256_MISMATCH,
+    /* Manifest schema error: image entry has neither "md5" nor "sha256". */
+    UBOOT_OTA_FAILURE_DETAIL_IMAGE_HASH_MISSING,
     UBOOT_OTA_FAILURE_DETAIL_UNKNOWN,
 } uboot_ota_failure_detail_t;
 

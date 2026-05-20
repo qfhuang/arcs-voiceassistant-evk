@@ -28,12 +28,19 @@ if VENDOR_STORAGE_ENABLE
         default 4096
         help
           Set the size of the vendor storage in bytes.
+          Will be overridden by the partition table on apps that use
+          partition_gen (e.g. scanpen exports CONFIG_VENDOR_STORAGE_SIZE
+          via apps/scanpen/partitions.cmake).
 
     config VENDOR_STORAGE_OFFSET
-        int "Vendor storage offset"
+        hex "Vendor storage offset"
         default 0x3E000
         help
-          Set the offset for the vendor storage in bytes.
+          Flash offset (relative to the chip base) used to store the
+          vendor storage block. Must be aligned to the flash erase
+          sector boundary. On scanpen this value is overridden by the
+          partition-derived fragment (vendor_storage partition in
+          apps/scanpen/res/partitions.yaml).
 endif
 
 endmenu

@@ -19,6 +19,7 @@
 - 通过 `bt_inquiry`、`bt_connect`、`bt_connect_index` 手动控制蓝牙扫描与连接
 - 通过 `bt_audio_start`、`bt_audio_stop`、`bt_audio_volume` 手动控制 A2DP Source 推流
 - 通过 `coex status` 统一查看 WiFi / iperf / BT / audio 当前状态
+- 通过 `threads` 查看 FreeRTOS 线程、栈和运行时间占比信息
 
 ## 硬件与测试环境
 
@@ -108,6 +109,7 @@ iperf3 -s
 ### 共存状态
 
 - `coex status`：统一输出 WiFi、iperf、BT、audio 当前状态
+- `threads`：输出 FreeRTOS 任务名、状态、优先级、栈大小、最小剩余栈、最大栈使用率、任务 ID、运行计数和占比
 
 ## 推荐共存实验
 

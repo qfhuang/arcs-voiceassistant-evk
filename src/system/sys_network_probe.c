@@ -39,13 +39,13 @@ static void network_probe_task(void *pvParameters)
             vTaskDelay(pdMS_TO_TICKS(5 * 1000));
         }
 
-        pdk_msg_pub(PDK_MSG_SYSTEM_NETWORK_PROBE_SUCCESS, NULL, 0);
         struct timeval tv = {
             .tv_sec = time.sec,
             .tv_usec = time.nsec / 1000,
         };
         LOGI("time sync done, tv_sec:%ld, tv_usec:%ld", tv.tv_sec, tv.tv_usec);
         settimeofday(&tv, NULL);
+        pdk_msg_pub(PDK_MSG_SYSTEM_NETWORK_PROBE_SUCCESS, NULL, 0);
     }
 }
 

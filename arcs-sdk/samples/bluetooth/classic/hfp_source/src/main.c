@@ -24,6 +24,7 @@
 #include "lisa_audio.h"
 #include "fs/user_fs.h"
 #include "bt_audio_interface_virtual.h"
+#include "bt_avrcp.h"
 
 #define WIFI_MGR_SEARCH_AP_BUFFER_SIZE 10
 #define WIFI_MGR_AUTO_CONNECT_INTERVAL_MS 2000
@@ -37,6 +38,36 @@
 static TaskHandle_t audio_task_handle = NULL;
 static bool g_audio_start = false;
 static bt_audio_format_t g_audio_format = {0};
+
+static const char *avrcp_key_name(uint8_t key_id)
+{
+    switch (key_id) {
+    case BT_AVRCP_KEY_ID_PLAY:
+        return "PLAY";
+    case BT_AVRCP_KEY_ID_PAUSE:
+        return "PAUSE";
+    case BT_AVRCP_KEY_ID_STOP:
+        return "STOP";
+    case BT_AVRCP_KEY_ID_FORWARD:
+        return "FORWARD";
+    case BT_AVRCP_KEY_ID_BACKWARD:
+        return "BACKWARD";
+    case BT_AVRCP_KEY_ID_VOLUME_UP:
+        return "VOLUME_UP";
+    case BT_AVRCP_KEY_ID_VOLUME_DOWN:
+        return "VOLUME_DOWN";
+    case BT_AVRCP_KEY_ID_MUTE:
+        return "MUTE";
+    default:
+        return "UNKNOWN";
+    }
+}
+
+static void bt_avrcp_key_cb(uint8_t conidx, uint8_t key_id)
+{
+    LOGI("AVRCP key: conidx=%u key_id=0x%02x (%s)",
+         conidx, key_id, avrcp_key_name(key_id));
+}
 
 lisa_device_t *audio_dev;
 #define LISA_AUDIO_DEVICE_NAME "audio0"
@@ -353,9 +384,10 @@ static int cmd_bt_audio_start(int argc, char *argv[])
     err = vintf_profile_open(&info);
     if (err != BT_AUDIO_OK) {
         LOGE("vintf_profile_open failed: %d", err);
+        return -1;
     }
     
-    LOGI("Virtual interface opened successfully");
+    LOGI("Virtual interface open requested");
 
     return 0;
 }
@@ -415,6 +447,7 @@ int main(int argc, char **argv)
 
     vTaskDelay(pdMS_TO_TICKS(50));
     lisa_bluetooth_register_discovery_callback(bt_stack_classic_discover_ind);
+    lisa_bt_classic_register_avrcp_cb(bt_avrcp_key_cb);
 
     audio_dev = lisa_device_get(LISA_AUDIO_DEVICE_NAME);
 

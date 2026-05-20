@@ -113,6 +113,7 @@ int vendor_storage_write(uint32_t id, void *pbuf, uint32_t size)
         return -1;
     }
 
+    free(vendor_buf);
     return 0;
 }
 
