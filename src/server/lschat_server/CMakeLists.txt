@@ -22,5 +22,5 @@ listenai_library_sources(
 
 listenai_library_sources_ifdef(CONFIG_MCP_TOOL_CAMERA_ENABLE pdk_img_upload.c)
 
-add_subdirectory(wakeup)
+listenai_add_subdirectory_ifdef(CONFIG_ACOMP_WAKEUP wakeup)
 add_subdirectory(mcp)

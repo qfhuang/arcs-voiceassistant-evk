@@ -10,4 +10,5 @@ rsource "bt_manager/Kconfig"
 rsource "mic_checker/Kconfig"
 rsource "sleep/Kconfig"
 rsource "partition_manager/Kconfig"
+rsource "alarm/Kconfig"
 endmenu

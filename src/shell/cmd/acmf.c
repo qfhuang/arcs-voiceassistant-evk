@@ -2,7 +2,10 @@
 #include "stdio.h"
 #include "stdlib.h"
 #include "string.h"
+#include <math.h>
 
+#include "FreeRTOS.h"
+#include "task.h"
 #include "shell.h"
 #include "acmf.h"
 #include "acmf_bt.h"
@@ -16,17 +19,30 @@
 #include <unistd.h>
 #endif
 
-#include "../../../arcs-sdk/samples/bluetooth/classic/hfp_source/src/audio_pcm.h"
-#include "../../../arcs-sdk/samples/bluetooth/classic/hfp_source/src/audio_pcm_8k.h"
+#include "acmf_bt.h"
+#include "bt_manager.h"
+#include "bt_audio_interface_virtual.h"
 
 #define TAG "shell-acmf"
 #include "lisa_log.h"
+
+extern bt_audio_error_t bt_vintf_set_encode_mode(bool encode_pcm);
 
 /* Default format for shell commands */
 #define SHELL_FMT_RATE 16000
 #define SHELL_FMT_CH   1
 #define SHELL_FMT_BITS 16
-#define HFP_FRAME_SAMPLES ((SHELL_FMT_RATE * 15) / 2000)
+#define DUPLEX_FMT_RATE 8000
+#define DUPLEX_FMT_CH   1
+#define DUPLEX_FMT_BITS 16
+#define DUPLEX_FRAME_SAMPLES ((DUPLEX_FMT_RATE * 15) / 2000)
+#define DIRECT_BT_TONE_FREQ_HZ 1000
+#define DIRECT_BT_A2DP_FRAME_MS 10
+#define DIRECT_BT_HFP_FRAME_NUM 15
+#define DIRECT_BT_HFP_FRAME_DEN 2000
+#define DIRECT_BT_OPEN_TIMEOUT_MS 5000
+#define DIRECT_BT_WAIT_POLL_MS 20
+#define DIRECT_BT_TASK_STACK_SIZE 4096
 
 static const acmf_config_t s_shell_fmt = {
     .sample_rate = SHELL_FMT_RATE,
@@ -34,11 +50,22 @@ static const acmf_config_t s_shell_fmt = {
     .bits_per_sample = SHELL_FMT_BITS,
 };
 
+static const acmf_config_t s_duplex_fmt = {
+    .sample_rate = DUPLEX_FMT_RATE,
+    .channels = DUPLEX_FMT_CH,
+    .bits_per_sample = DUPLEX_FMT_BITS,
+};
+
 /* 1KHz sine wave LUT at 16kHz sample rate (one period = 16 samples)
  * Amplitude: ~0.9 * 32767 ≈ 29491 to avoid clipping */
 static const int16_t s_sine_1khz[16] = {
     0, 11585, 21063, 27246, 29491, 27246, 21063, 11585,
     0, -11585, -21063, -27246, -29491, -27246, -21063, -11585,
+};
+
+/* 1KHz sine wave LUT at 8kHz sample rate (one period = 8 samples) */
+static const int16_t s_sine_1khz_8k[8] = {
+    0, 20853, 29491, 20853, 0, -20853, -29491, -20853,
 };
 
 /* ======== Capture state for rec/loopback ======== */
@@ -57,6 +84,30 @@ static struct {
     volatile bool callback_busy;
     lisa_device_t *speaker_dev;
 } s_duplex;
+
+typedef enum {
+    DIRECT_BT_MODE_NONE = 0,
+    DIRECT_BT_MODE_A2DP,
+    DIRECT_BT_MODE_HFP,
+} direct_bt_mode_t;
+
+static struct {
+    TaskHandle_t task_handle;
+    volatile bool running;
+    volatile bool task_done;
+    volatile bool callback_busy;
+    volatile bool open_complete;
+    volatile bool open_failed;
+    volatile int task_ret;
+    int duration_sec;
+    direct_bt_mode_t mode;
+    bt_audio_format_t format;
+    lisa_device_t *speaker_dev;
+    bool speaker_started;
+    int speaker_write_fail;
+    volatile int downlink_samples;
+    volatile int uplink_frames;
+} s_direct_bt;
 
 static lisa_audio_rate_t convert_sample_rate(uint32_t rate)
 {
@@ -102,6 +153,317 @@ static lisa_audio_bits_t convert_bits(uint8_t bits)
         default:
             return LISA_AUDIO_BIT_16;
     }
+}
+
+static int parse_duration_arg(int argc, char **argv, int default_sec, int max_sec)
+{
+    int duration = default_sec;
+
+    if (argc >= 2) {
+        duration = atoi(argv[1]);
+        if (duration <= 0 || duration > max_sec) {
+            printf("Invalid duration, using %ds\n", default_sec);
+            duration = default_sec;
+        }
+    }
+
+    return duration;
+}
+
+static void direct_bt_reset_state(void)
+{
+    memset(&s_direct_bt, 0, sizeof(s_direct_bt));
+}
+
+static void direct_bt_fill_tone(int16_t *buffer, int frames,
+                                uint32_t sample_rate, uint8_t channels, float *phase)
+{
+    const float amplitude = 29491.0f;
+    const float phase_step = (2.0f * 3.14159265358979323846f * DIRECT_BT_TONE_FREQ_HZ) /
+                             (float)sample_rate;
+    const float phase_wrap = 2.0f * 3.14159265358979323846f;
+
+    for (int i = 0; i < frames; i++) {
+        int16_t sample = (int16_t)(amplitude * sinf(*phase));
+
+        for (uint8_t ch = 0; ch < channels; ch++) {
+            buffer[i * channels + ch] = sample;
+        }
+
+        *phase += phase_step;
+        if (*phase >= phase_wrap) {
+            *phase -= phase_wrap;
+        }
+    }
+}
+
+static void direct_bt_hfp_capture_cb(const void *data, size_t len, void *user_data)
+{
+    (void)user_data;
+
+    if (!s_direct_bt.speaker_started || !s_direct_bt.speaker_dev || !data || len == 0) {
+        return;
+    }
+
+    s_direct_bt.callback_busy = true;
+
+    int samples = (int)(len / sizeof(int16_t));
+    int ret = lisa_audio_play_write(s_direct_bt.speaker_dev, data, (uint32_t)samples);
+    if (ret > 0) {
+        s_direct_bt.downlink_samples += ret;
+    } else if (ret < 0 && s_direct_bt.speaker_write_fail == 0) {
+        s_direct_bt.speaker_write_fail = ret;
+        printf("Direct HFP speaker write failed: %d\n", ret);
+    }
+
+    s_direct_bt.callback_busy = false;
+}
+
+static void direct_bt_audio_task(void *arg)
+{
+    direct_bt_mode_t mode = (direct_bt_mode_t)(uintptr_t)arg;
+    uint32_t sample_rate = s_direct_bt.format.sample_rate;
+    uint8_t channels = s_direct_bt.format.channels;
+    uint8_t bits_per_sample = s_direct_bt.format.bits_per_sample;
+    int duration_sec = s_direct_bt.duration_sec;
+    uint32_t total_frames = sample_rate * (uint32_t)duration_sec;
+    uint32_t sent_frames = 0;
+    uint32_t frame_samples = 0;
+    uint32_t bytes_per_frame = 0;
+    size_t frame_bytes = 0;
+    uint8_t *pcm = NULL;
+    float phase = 0.0f;
+
+    if (sample_rate == 0 || channels == 0 || bits_per_sample != 16U) {
+        printf("Direct BT unsupported format: %uHz/%uch/%ubit\n",
+               (unsigned int)sample_rate, channels, bits_per_sample);
+        s_direct_bt.task_ret = -1;
+        s_direct_bt.task_done = true;
+        s_direct_bt.running = false;
+        s_direct_bt.task_handle = NULL;
+        vTaskDelete(NULL);
+        return;
+    }
+
+    if (mode == DIRECT_BT_MODE_HFP) {
+        frame_samples = (sample_rate * DIRECT_BT_HFP_FRAME_NUM) / DIRECT_BT_HFP_FRAME_DEN;
+    } else {
+        frame_samples = sample_rate * DIRECT_BT_A2DP_FRAME_MS / 1000U;
+    }
+    if (frame_samples == 0) {
+        frame_samples = 1;
+    }
+
+    bytes_per_frame = channels * (uint32_t)(bits_per_sample / 8U);
+    frame_bytes = (size_t)frame_samples * bytes_per_frame;
+    pcm = lisa_mem_alloc(frame_bytes);
+    if (!pcm) {
+        printf("Direct BT alloc failed: %u bytes\n",
+               (unsigned int)frame_bytes);
+        s_direct_bt.task_ret = -1;
+        s_direct_bt.task_done = true;
+        s_direct_bt.running = false;
+        s_direct_bt.task_handle = NULL;
+        vTaskDelete(NULL);
+        return;
+    }
+
+    s_direct_bt.running = true;
+    s_direct_bt.task_ret = 0;
+
+    while (s_direct_bt.running && sent_frames < total_frames) {
+        uint32_t frames = total_frames - sent_frames;
+        size_t write_bytes = 0;
+
+        if (frames > frame_samples) {
+            frames = frame_samples;
+        }
+
+        write_bytes = (size_t)frames * bytes_per_frame;
+        direct_bt_fill_tone((int16_t *)pcm, (int)frames, sample_rate, channels, &phase);
+
+        int ret = vintf_playback_write(pcm, write_bytes);
+        if (ret < 0) {
+            printf("Direct BT write failed: %d\n", ret);
+            s_direct_bt.task_ret = ret;
+            break;
+        }
+
+        sent_frames += frames;
+    }
+
+    s_direct_bt.uplink_frames = (int)sent_frames;
+    s_direct_bt.running = false;
+    s_direct_bt.task_done = true;
+    s_direct_bt.task_handle = NULL;
+
+    lisa_mem_free(pcm);
+    vTaskDelete(NULL);
+}
+
+static void direct_bt_open_complete_handler(bt_audio_format_t format)
+{
+    s_direct_bt.format = format;
+    s_direct_bt.open_complete = true;
+
+    if (s_direct_bt.mode == DIRECT_BT_MODE_HFP) {
+        lisa_audio_play_config_t play_config = {
+            .format = {
+                .sample_rate = convert_sample_rate(format.sample_rate),
+                .channels = convert_channels(format.channels),
+                .sample_bits = convert_bits(format.bits_per_sample),
+            },
+            .gain = {
+                .analog_gain = -10,
+                .digital_gain = -10,
+            },
+            .buffer_count = 3,
+            .buffer_samples = (uint16_t)(format.sample_rate * 16 / 1000),
+        };
+
+        s_direct_bt.speaker_dev = lisa_device_get("audio0");
+        if (!s_direct_bt.speaker_dev) {
+            printf("Direct HFP failed to get audio0\n");
+            s_direct_bt.open_failed = true;
+            return;
+        }
+
+        int ret = lisa_audio_play_config(s_direct_bt.speaker_dev, &play_config);
+        if (ret != 0) {
+            printf("Direct HFP speaker config failed: %d\n", ret);
+            s_direct_bt.open_failed = true;
+            return;
+        }
+
+        ret = lisa_audio_play_start(s_direct_bt.speaker_dev);
+        if (ret != 0) {
+            printf("Direct HFP speaker start failed: %d\n", ret);
+            s_direct_bt.open_failed = true;
+            return;
+        }
+
+        s_direct_bt.speaker_started = true;
+    }
+
+    if (xTaskCreate(direct_bt_audio_task,
+                    (s_direct_bt.mode == DIRECT_BT_MODE_HFP) ? "hfp_vintf" : "a2dp_vintf",
+                    DIRECT_BT_TASK_STACK_SIZE,
+                    (void *)(uintptr_t)s_direct_bt.mode,
+                    8,
+                    &s_direct_bt.task_handle) != pdPASS) {
+        printf("Direct BT create task failed\n");
+        s_direct_bt.open_failed = true;
+    }
+}
+
+static int direct_bt_wait_open(void)
+{
+    int waited_ms = 0;
+
+    while (!s_direct_bt.open_complete && !s_direct_bt.open_failed &&
+           waited_ms < DIRECT_BT_OPEN_TIMEOUT_MS) {
+        lisa_thread_mdelay(DIRECT_BT_WAIT_POLL_MS);
+        waited_ms += DIRECT_BT_WAIT_POLL_MS;
+    }
+
+    if (s_direct_bt.open_failed) {
+        return -1;
+    }
+
+    if (!s_direct_bt.open_complete) {
+        printf("Direct BT open timeout\n");
+        return -1;
+    }
+
+    return 0;
+}
+
+static void direct_bt_cleanup(void)
+{
+    s_direct_bt.running = false;
+
+    if (s_direct_bt.task_handle) {
+        int timeout = 0;
+        while (s_direct_bt.task_handle && timeout++ < 250) {
+            lisa_thread_mdelay(DIRECT_BT_WAIT_POLL_MS);
+        }
+    }
+
+    (void)vintf_profile_close();
+
+    for (int i = 0; i < 100 && s_direct_bt.callback_busy; i++) {
+        lisa_thread_mdelay(1);
+    }
+
+    if (s_direct_bt.speaker_started && s_direct_bt.speaker_dev) {
+        lisa_audio_play_stop(s_direct_bt.speaker_dev);
+    }
+
+    s_direct_bt.speaker_dev = NULL;
+    s_direct_bt.speaker_started = false;
+}
+
+static int direct_bt_run(direct_bt_mode_t mode, int duration_sec)
+{
+    vintf_open_info_t info;
+    bt_audio_error_t err;
+
+    if (!bt_manager_is_connected()) {
+        printf("Bluetooth is not connected\n");
+        return -1;
+    }
+
+    if (s_direct_bt.task_handle || s_direct_bt.running) {
+        printf("Direct BT test is busy\n");
+        return -1;
+    }
+
+    direct_bt_reset_state();
+    s_direct_bt.mode = mode;
+    s_direct_bt.duration_sec = duration_sec;
+
+    memset(&info, 0, sizeof(info));
+    info.type = (mode == DIRECT_BT_MODE_A2DP) ? VINTF_PROFILE_PLAYBACK : VINTF_PROFILE_CAPTURE;
+    info.open_complete_callback = direct_bt_open_complete_handler;
+    info.audio_data_callback = (mode == DIRECT_BT_MODE_HFP) ? direct_bt_hfp_capture_cb : NULL;
+
+    if (mode == DIRECT_BT_MODE_A2DP) {
+        err = bt_vintf_set_encode_mode(true);
+        if (err != BT_AUDIO_OK) {
+            printf("Direct BT set encode mode failed: %d\n", err);
+            direct_bt_reset_state();
+            return -1;
+        }
+    }
+
+    err = vintf_profile_open(&info);
+    if (err != BT_AUDIO_OK) {
+        printf("Direct BT open failed: %d\n", err);
+        direct_bt_reset_state();
+        return -1;
+    }
+
+    if (direct_bt_wait_open() != 0) {
+        direct_bt_cleanup();
+        direct_bt_reset_state();
+        return -1;
+    }
+
+    while (!s_direct_bt.task_done) {
+        lisa_thread_mdelay(DIRECT_BT_WAIT_POLL_MS);
+    }
+
+    direct_bt_cleanup();
+
+    printf("Direct %s done: uplink_frames=%d, downlink_samples=%d, ret=%d\n",
+           (mode == DIRECT_BT_MODE_A2DP) ? "A2DP" : "HFP",
+           s_direct_bt.uplink_frames,
+           s_direct_bt.downlink_samples,
+           s_direct_bt.task_ret);
+
+    err = s_direct_bt.task_ret;
+    direct_bt_reset_state();
+    return (err < 0) ? -1 : 0;
 }
 
 static void rec_capture_cb(const acmf_capture_event_t *event, void *user_data)
@@ -215,7 +577,7 @@ static int acmf_play_handler(int argc, char **argv)
             duration = 5;
         }
     }
-
+    acmf_bt_set_profile(ACMF_BT_PROFILE_A2DP);
     acmf_handle_t *handle = acmf_handle_open(ACMF_DEFAULT, ACMF_CAP_OUTPUT, &s_shell_fmt);
     if (!handle) {
         printf("Failed to open output handle\n");
@@ -346,6 +708,17 @@ static int acmf_play_file_handler(int argc, char **argv)
 SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
                  acmf_play_file, acmf_play_file_handler, play PCM file <path> [rate] [channels] [count]);
 #endif
+/* ======== vintf_a2dp [duration_sec] ======== */
+static int vintf_a2dp_handler(int argc, char **argv)
+{
+    int duration = parse_duration_arg(argc, argv, 5, 30);
+
+    printf("Starting direct A2DP test for %ds...\n", duration);
+    return direct_bt_run(DIRECT_BT_MODE_A2DP, duration);
+}
+
+SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
+                 vintf_a2dp, vintf_a2dp_handler, direct A2DP source test without ACMF [duration_sec]);
 
 /* ======== acmf_duplex [duration_sec] ======== */
 static int acmf_duplex_handler(int argc, char **argv)
@@ -366,13 +739,20 @@ static int acmf_duplex_handler(int argc, char **argv)
         }
     }
 
-    in_handle = acmf_handle_open("bluetooth", ACMF_CAP_INPUT, &s_shell_fmt);
+    if (!bt_manager_is_connected()) {
+        printf("Bluetooth is not connected\n");
+        return -1;
+    }
+
+    acmf_bt_set_profile(ACMF_BT_PROFILE_HFP);
+
+    in_handle = acmf_handle_open("bluetooth", ACMF_CAP_INPUT, &s_duplex_fmt);
     if (!in_handle) {
         printf("Failed to open bluetooth input handle\n");
         return -1;
     }
 
-    out_handle = acmf_handle_open("bluetooth", ACMF_CAP_OUTPUT, &s_shell_fmt);
+    out_handle = acmf_handle_open("bluetooth", ACMF_CAP_OUTPUT, &s_duplex_fmt);
     if (!out_handle) {
         printf("Failed to open bluetooth output handle\n");
         ret = -1;
@@ -388,16 +768,16 @@ static int acmf_duplex_handler(int argc, char **argv)
 
     lisa_audio_play_config_t play_config = {
         .format = {
-            .sample_rate = convert_sample_rate(SHELL_FMT_RATE),
-            .channels = convert_channels(SHELL_FMT_CH),
-            .sample_bits = convert_bits(SHELL_FMT_BITS),
+            .sample_rate = convert_sample_rate(DUPLEX_FMT_RATE),
+            .channels = convert_channels(DUPLEX_FMT_CH),
+            .sample_bits = convert_bits(DUPLEX_FMT_BITS),
         },
         .gain = {
             .analog_gain = -10,
             .digital_gain = -10,
         },
         .buffer_count = 3,
-        .buffer_samples = (uint16_t)(SHELL_FMT_RATE * 16 / 1000),
+        .buffer_samples = (uint16_t)(DUPLEX_FMT_RATE * 16 / 1000),
     };
 
     ret = lisa_audio_play_config(speaker_dev, &play_config);
@@ -427,24 +807,18 @@ static int acmf_duplex_handler(int argc, char **argv)
         goto cleanup;
     }
 
-    int chunk_samples = HFP_FRAME_SAMPLES;
+    int chunk_samples = DUPLEX_FRAME_SAMPLES;
     if (chunk_samples <= 0 || chunk_samples > 512) {
-        chunk_samples = 120;
+        chunk_samples = 60;
     }
-
-    const uint8_t *audio_data = audio_pcm;
-    uint32_t audio_data_len = audio_pcm_len;
-    if (SHELL_FMT_RATE == 8000) {
-        audio_data = audio_pcm_8k;
-        audio_data_len = audio_pcm_8k_len;
-    }
-
-    uint32_t offset = 0;
+    const int lut_len = sizeof(s_sine_1khz_8k) / sizeof(s_sine_1khz_8k[0]);
+    int16_t chunk[512];
+    int phase = 0;
 
     printf("Duplex sample %ds @ %uHz/%uch, write chunk=%d samples...\n",
-           duration, SHELL_FMT_RATE, SHELL_FMT_CH, chunk_samples);
+           duration, DUPLEX_FMT_RATE, DUPLEX_FMT_CH, chunk_samples);
 
-    int total_samples = SHELL_FMT_RATE * duration;
+    int total_samples = DUPLEX_FMT_RATE * duration;
 
     while (written < total_samples) {
         int n = total_samples - written;
@@ -452,22 +826,18 @@ static int acmf_duplex_handler(int argc, char **argv)
             n = chunk_samples;
         }
 
-        uint32_t n_bytes = (uint32_t)(n * sizeof(int16_t));
-        if (offset + n_bytes > audio_data_len) {
-            offset = 0;
+        for (int i = 0; i < n; i++) {
+            chunk[i] = s_sine_1khz_8k[phase % lut_len];
+            phase++;
         }
 
         ret = acmf_handle_write(out_handle,
-                                (const int16_t *)&audio_data[offset],
+                                chunk,
                                 n);
         if (ret < 0) {
             printf("Write failed: %d\n", ret);
             ret = -1;
             break;
-        }
-        offset += (uint32_t)(ret * sizeof(int16_t));
-        if (offset >= audio_data_len) {
-            offset = 0;
         }
         written += ret;
     }
@@ -501,6 +871,18 @@ cleanup:
 
 SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
                  acmf_duplex, acmf_duplex_handler, open input+output and continuously write tone [duration_sec]);
+
+/* ======== vintf_hfp [duration_sec] ======== */
+static int vintf_hfp_handler(int argc, char **argv)
+{
+    int duration = parse_duration_arg(argc, argv, 5, 30);
+
+    printf("Starting direct HFP test for %ds...\n", duration);
+    return direct_bt_run(DIRECT_BT_MODE_HFP, duration);
+}
+
+SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
+                 vintf_hfp, vintf_hfp_handler, direct HFP full-duplex test without ACMF [duration_sec]);
 
 /* ======== acmf_loopback [duration_sec] ======== */
 static int acmf_loopback_handler(int argc, char **argv)

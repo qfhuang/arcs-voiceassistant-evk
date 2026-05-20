@@ -1,3 +1,4 @@
+rsource "wakeup/Kconfig"
 
 config SCAN_SERVER
     bool "Enable Scan Server"
@@ -31,6 +32,10 @@ config SERVER_VOICE_LSCHAT
     default n
 
 if SERVER_VOICE_LSCHAT
+
+config SERVER_VOICE_LSCHAT_TTS_TEXT
+    bool "Enable LSChat TTS text events"
+    default n
 
 config MCP_TOOL_EMOJI_ENABLE
     bool "Enable emoji tool"
