@@ -109,6 +109,15 @@ struct app_player_s {
     bool is_stream_mode;            /**< 流式播放模式标志 */
     bool pa_is_on;                  /**< PA使用标志：true=此实例正在使用PA */
 
+#ifdef CONFIG_LISA_HTTP_DIAG
+    char *http_current_url;         /**< 当前HTTP播放URL，用于弱网恢复 */
+    uint32_t http_current_throw_time; /**< 当前HTTP播放throw_time参数 */
+    uint32_t http_last_good_pos_ms; /**< 最近一次有效播放位置 */
+    uint32_t http_recovery_count;   /**< 当前URL自动恢复次数 */
+    bool http_recovery_pending;     /**< 自动恢复任务已投递 */
+    bool http_recovery_in_progress; /**< 正在执行自动恢复 */
+#endif
+
     callback_queue_t *cb_queue;     /**< 回调事件队列 */
     lisa_thread_t *cb_thread;       /**< 回调处理线程 */
 

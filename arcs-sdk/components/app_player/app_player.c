@@ -65,6 +65,11 @@ static SemaphoreHandle_t s_player_list_lock = NULL;
 #define APP_PLAYER_HTTP_DIAG_TASK_PRIO       (5)
 #define APP_PLAYER_HTTP_DIAG_TASK_STACK_SIZE (3072)
 #define APP_PLAYER_HTTP_DIAG_INTERVAL_MS     (1000U)
+#define APP_PLAYER_HTTP_RECOVERY_TASK_PRIO       (5)
+#define APP_PLAYER_HTTP_RECOVERY_TASK_STACK_SIZE (4096)
+#define APP_PLAYER_HTTP_RECOVERY_STALL_SECONDS   (5U)
+#define APP_PLAYER_HTTP_RECOVERY_MAX_COUNT       (2U)
+#define APP_PLAYER_HTTP_RECOVERY_SEEK_BACK_MS    (1000U)
 
 typedef struct {
     bool active;
@@ -86,6 +91,13 @@ typedef struct {
 static app_player_http_diag_t s_http_diag;
 static TaskHandle_t s_http_diag_task = NULL;
 static bool s_http_diag_backend_registered = false;
+
+typedef struct {
+    app_player_t *player;
+    uint32_t play_seq;
+    uint32_t seek_ms;
+    char url[];
+} app_player_http_recovery_req_t;
 
 static bool app_player_is_http_url(const char *url)
 {
@@ -116,6 +128,61 @@ static const char *app_player_url_scheme_get(const char *url)
 static void app_player_http_diag_reset_locked(void)
 {
     memset(&s_http_diag, 0, sizeof(s_http_diag));
+}
+
+static void app_player_http_recovery_clear(app_player_t *player)
+{
+    if (player == NULL) {
+        return;
+    }
+
+    if (player->http_current_url != NULL) {
+        lisa_mem_free(player->http_current_url);
+        player->http_current_url = NULL;
+    }
+    player->http_current_throw_time = 0U;
+    player->http_last_good_pos_ms = 0U;
+    player->http_recovery_count = 0U;
+    player->http_recovery_pending = false;
+    player->http_recovery_in_progress = false;
+}
+
+static int app_player_http_recovery_track_url(app_player_t *player, const char *url, uint32_t throw_time_ms)
+{
+    char *url_copy = NULL;
+
+    if (player == NULL) {
+        return -1;
+    }
+
+    if (!app_player_is_http_url(url)) {
+        app_player_http_recovery_clear(player);
+        return 0;
+    }
+
+    if (player->http_current_url != NULL && strcmp(player->http_current_url, url) == 0) {
+        player->http_current_throw_time = throw_time_ms;
+        return 0;
+    }
+
+    url_copy = lisa_mem_alloc(strlen(url) + 1U);
+    if (url_copy == NULL) {
+        LISA_LOGW(TAG, "http recovery: no memory to save url");
+        app_player_http_recovery_clear(player);
+        return -1;
+    }
+    strcpy(url_copy, url);
+
+    if (player->http_current_url != NULL) {
+        lisa_mem_free(player->http_current_url);
+    }
+    player->http_current_url = url_copy;
+    player->http_current_throw_time = throw_time_ms;
+    player->http_last_good_pos_ms = 0U;
+    player->http_recovery_count = 0U;
+    player->http_recovery_pending = false;
+    player->http_recovery_in_progress = false;
+    return 0;
 }
 
 static bool app_player_diag_log_contains(const uint8_t *log, uint32_t len, const char *needle)
@@ -228,6 +295,121 @@ static void app_player_http_diag_stop(const app_player_t *player, const char *re
               snapshot.total_recv_eof);
 }
 
+static void app_player_http_recovery_task(void *arg)
+{
+    app_player_http_recovery_req_t *req = (app_player_http_recovery_req_t *)arg;
+    app_player_t *player;
+    app_player_play_opt_t opt;
+    uint32_t seek_ms;
+    int ret;
+
+    if (req == NULL) {
+        vTaskDelete(NULL);
+        return;
+    }
+
+    player = req->player;
+    seek_ms = req->seek_ms;
+    if (seek_ms > APP_PLAYER_HTTP_RECOVERY_SEEK_BACK_MS) {
+        seek_ms -= APP_PLAYER_HTTP_RECOVERY_SEEK_BACK_MS;
+    }
+
+    LISA_LOGW(TAG,
+              "http recovery start: play_seq=%u, player=%s, seek=%ums, url=%s",
+              req->play_seq,
+              player ? player->name : "null",
+              seek_ms,
+              req->url);
+
+    if (player != NULL) {
+        app_player_http_diag_stop(player, "recovering");
+
+        opt.url = req->url;
+        opt.throw_time_ms = player->http_current_throw_time;
+        ret = app_player_play_ex(player, &opt);
+        if (ret == APP_PLAYER_OK) {
+            if (seek_ms > 0U) {
+                ret = app_player_seek(player, seek_ms);
+                if (ret != APP_PLAYER_OK) {
+                    LISA_LOGW(TAG,
+                              "http recovery seek failed: play_seq=%u, player=%s, seek=%ums, ret=%d",
+                              req->play_seq,
+                              player->name,
+                              seek_ms,
+                              ret);
+                }
+            }
+        } else {
+            LISA_LOGW(TAG,
+                      "http recovery replay failed: play_seq=%u, player=%s, ret=%d",
+                      req->play_seq,
+                      player->name,
+                      ret);
+        }
+
+        PLAYER_MUTEX_LOCK(player->operation_lock, LISA_OS_WAIT_FOREVER);
+        player->http_recovery_pending = false;
+        player->http_recovery_in_progress = false;
+        PLAYER_MUTEX_UNLOCK(player->operation_lock);
+    }
+
+    lisa_mem_free(req);
+    vTaskDelete(NULL);
+}
+
+static void app_player_http_recovery_request(app_player_t *player, uint32_t play_seq)
+{
+    app_player_http_recovery_req_t *req;
+    size_t url_len;
+    uint32_t seek_ms;
+
+    if (player == NULL) {
+        return;
+    }
+
+    PLAYER_MUTEX_LOCK(player->operation_lock, LISA_OS_WAIT_FOREVER);
+    if (player->http_current_url == NULL ||
+        player->http_recovery_pending ||
+        player->http_recovery_in_progress ||
+        player->http_recovery_count >= APP_PLAYER_HTTP_RECOVERY_MAX_COUNT) {
+        PLAYER_MUTEX_UNLOCK(player->operation_lock);
+        return;
+    }
+
+    url_len = strlen(player->http_current_url);
+    seek_ms = player->http_last_good_pos_ms;
+    req = lisa_mem_alloc(sizeof(*req) + url_len + 1U);
+    if (req == NULL) {
+        LISA_LOGW(TAG, "http recovery request failed: no memory");
+        PLAYER_MUTEX_UNLOCK(player->operation_lock);
+        return;
+    }
+
+    req->player = player;
+    req->play_seq = play_seq;
+    req->seek_ms = seek_ms;
+    strcpy(req->url, player->http_current_url);
+
+    player->http_recovery_count++;
+    player->http_recovery_pending = true;
+    player->http_recovery_in_progress = true;
+    PLAYER_MUTEX_UNLOCK(player->operation_lock);
+
+    if (xTaskCreate(app_player_http_recovery_task,
+                    "app_http_recov",
+                    APP_PLAYER_HTTP_RECOVERY_TASK_STACK_SIZE / sizeof(StackType_t),
+                    req,
+                    APP_PLAYER_HTTP_RECOVERY_TASK_PRIO,
+                    NULL) != pdPASS) {
+        PLAYER_MUTEX_LOCK(player->operation_lock, LISA_OS_WAIT_FOREVER);
+        player->http_recovery_pending = false;
+        player->http_recovery_in_progress = false;
+        PLAYER_MUTEX_UNLOCK(player->operation_lock);
+        lisa_mem_free(req);
+        LISA_LOGW(TAG, "create app_http_recov task failed");
+    }
+}
+
 static void app_player_http_diag_task(void *arg)
 {
     uint32_t last_play_seq = 0U;
@@ -236,6 +418,8 @@ static void app_player_http_diag_task(void *arg)
     uint32_t last_timeout_retries = 0U;
     uint32_t last_read_retries = 0U;
     uint32_t last_connect_retries = 0U;
+    uint32_t last_pos_ms = 0U;
+    uint32_t stall_seconds = 0U;
 
     (void)arg;
 
@@ -260,6 +444,8 @@ static void app_player_http_diag_task(void *arg)
             last_timeout_retries = snapshot.total_timeout_retries;
             last_read_retries = snapshot.total_read_retries;
             last_connect_retries = snapshot.total_connect_retries;
+            last_pos_ms = 0U;
+            stall_seconds = 0U;
             continue;
         }
 
@@ -270,6 +456,8 @@ static void app_player_http_diag_task(void *arg)
             last_timeout_retries = 0U;
             last_read_retries = 0U;
             last_connect_retries = 0U;
+            last_pos_ms = 0U;
+            stall_seconds = 0U;
         }
 
         bytes_per_sec = snapshot.total_bytes - last_bytes;
@@ -295,6 +483,47 @@ static void app_player_http_diag_task(void *arg)
                   connect_retries_per_sec,
                   snapshot.total_bytes,
                   snapshot.total_packets);
+
+        app_player_t *player = __find_player_by_id(snapshot.player_id);
+        if (player != NULL) {
+            uint32_t pos_ms = 0U;
+            bool got_pos = (app_player_get_position(player, &pos_ms) == APP_PLAYER_OK);
+            bool retry_growing = (timeout_retries_per_sec > 0U) ||
+                                 (read_retries_per_sec > 0U) ||
+                                 (connect_retries_per_sec > 0U);
+            bool no_http_data = (bytes_per_sec == 0U);
+            bool pos_stalled = got_pos && (pos_ms <= last_pos_ms);
+            bool is_playing = (app_player_get_state(player) == APP_PLAYER_STATE_PLAYING);
+
+            if (got_pos && pos_ms > last_pos_ms) {
+                PLAYER_MUTEX_LOCK(player->operation_lock, LISA_OS_WAIT_FOREVER);
+                player->http_last_good_pos_ms = pos_ms;
+                PLAYER_MUTEX_UNLOCK(player->operation_lock);
+            }
+
+            if (is_playing && got_pos && no_http_data && retry_growing && pos_stalled) {
+                stall_seconds++;
+            } else {
+                stall_seconds = 0U;
+            }
+
+            last_pos_ms = got_pos ? pos_ms : 0U;
+
+            if (stall_seconds >= APP_PLAYER_HTTP_RECOVERY_STALL_SECONDS) {
+                LISA_LOGW(TAG,
+                          "http recovery trigger: play_seq=%u, player=%s, stall=%us, pos=%ums, total=%uB, retry(timeout=%u, read=%u, connect=%u)",
+                          snapshot.play_seq,
+                          snapshot.player_name,
+                          stall_seconds,
+                          pos_ms,
+                          snapshot.total_bytes,
+                          snapshot.total_timeout_retries,
+                          snapshot.total_read_retries,
+                          snapshot.total_connect_retries);
+                stall_seconds = 0U;
+                app_player_http_recovery_request(player, snapshot.play_seq);
+            }
+        }
     }
 }
 
@@ -1101,6 +1330,17 @@ int app_player_play_ex(app_player_t *player, const app_player_play_opt_t *opt)
 
     PLAYER_MUTEX_LOCK(player->operation_lock, LISA_OS_WAIT_FOREVER);
 
+#ifdef CONFIG_LISA_HTTP_DIAG
+    if (app_player_http_recovery_track_url(player, opt->url, opt->throw_time_ms) != 0) {
+        LISA_LOGW(TAG, "Play: http recovery tracking disabled for this url");
+    }
+    if (app_player_is_http_url(opt->url) && !player->http_recovery_in_progress) {
+        player->http_last_good_pos_ms = 0U;
+        player->http_recovery_count = 0U;
+        player->http_recovery_pending = false;
+    }
+#endif
+
 #ifdef CONFIG_APP_PLAYER_AUDIO_FOCUS
     // 检查当前播放状态，如果已经在播放/准备中，先停止
     PlayerState lisa_state = lisa_player_get_state(player->hld);
@@ -1905,6 +2145,10 @@ int app_player_destroy(app_player_t *player)
         PLAYER_MUTEX_DELETE(player->focus_cb_lock);
         player->focus_cb_lock = NULL;
     }
+#endif
+
+#ifdef CONFIG_LISA_HTTP_DIAG
+    app_player_http_recovery_clear(player);
 #endif
 
     // 销毁实例操作互斥锁
