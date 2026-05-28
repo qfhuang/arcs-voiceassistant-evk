@@ -7,6 +7,8 @@
 
 #include <stdio.h>
 #include <string.h>
+#include "FreeRTOS.h"
+#include "task.h"
 #include "lisa_mem.h"
 #include "lisa_log.h"
 #include "app_player_internal.h"
@@ -58,6 +60,278 @@ static player_instance_node_t *s_player_list_head = NULL;
  * @brief 全局实例链表锁
  */
 static SemaphoreHandle_t s_player_list_lock = NULL;
+
+#ifdef CONFIG_LISA_HTTP_DIAG
+#define APP_PLAYER_HTTP_DIAG_TASK_PRIO       (5)
+#define APP_PLAYER_HTTP_DIAG_TASK_STACK_SIZE (3072)
+#define APP_PLAYER_HTTP_DIAG_INTERVAL_MS     (1000U)
+
+typedef struct {
+    bool active;
+    uint32_t play_seq;
+    uint32_t player_id;
+    char player_name[16];
+    uint32_t start_tick;
+    uint32_t total_bytes;
+    uint32_t total_packets;
+    uint32_t total_connected;
+    uint32_t total_first_frame_bytes;
+    uint32_t total_timeout_retries;
+    uint32_t total_read_retries;
+    uint32_t total_connect_retries;
+    uint32_t total_recv_errors;
+    uint32_t total_recv_eof;
+} app_player_http_diag_t;
+
+static app_player_http_diag_t s_http_diag;
+static TaskHandle_t s_http_diag_task = NULL;
+static bool s_http_diag_backend_registered = false;
+
+static bool app_player_is_http_url(const char *url)
+{
+    if (url == NULL) {
+        return false;
+    }
+
+    return (strncmp(url, "http://", 7U) == 0) || (strncmp(url, "https://", 8U) == 0);
+}
+
+static const char *app_player_url_scheme_get(const char *url)
+{
+    if (url == NULL) {
+        return "null";
+    }
+
+    if (strncmp(url, "https://", 8U) == 0) {
+        return "https";
+    }
+
+    if (strncmp(url, "http://", 7U) == 0) {
+        return "http";
+    }
+
+    return "other";
+}
+
+static void app_player_http_diag_reset_locked(void)
+{
+    memset(&s_http_diag, 0, sizeof(s_http_diag));
+}
+
+static bool app_player_diag_log_contains(const uint8_t *log, uint32_t len, const char *needle)
+{
+    size_t needle_len;
+    uint32_t i;
+
+    if (log == NULL || needle == NULL) {
+        return false;
+    }
+
+    needle_len = strlen(needle);
+    if (needle_len == 0U || len < needle_len) {
+        return false;
+    }
+
+    for (i = 0; i + needle_len <= len; ++i) {
+        if (memcmp(log + i, needle, needle_len) == 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static void app_player_diag_log_backend(const uint8_t *log, uint32_t len, void *data)
+{
+    (void)data;
+
+    if (log == NULL || len == 0U) {
+        return;
+    }
+
+    taskENTER_CRITICAL();
+    if (s_http_diag.active) {
+        if (app_player_diag_log_contains(log, len, "recv timeout and retry") ||
+            app_player_diag_log_contains(log, len, "ssl recv timeout and retry")) {
+            s_http_diag.total_timeout_retries++;
+        }
+        if (app_player_diag_log_contains(log, len, "[http_retry] read_failed and retry") ||
+            app_player_diag_log_contains(log, len, "[http_retry] read eof but not end")) {
+            s_http_diag.total_read_retries++;
+        }
+        if (app_player_diag_log_contains(log, len, "connect socket retry by http") ||
+            app_player_diag_log_contains(log, len, "connect socket retry by ssl") ||
+            app_player_diag_log_contains(log, len, "check audio retry") ||
+            app_player_diag_log_contains(log, len, "connect retry socket")) {
+            s_http_diag.total_connect_retries++;
+        }
+    }
+    taskEXIT_CRITICAL();
+}
+
+static void app_player_http_diag_start(const app_player_t *player, const char *url)
+{
+    uint32_t next_seq;
+
+    if (player == NULL || !app_player_is_http_url(url)) {
+        return;
+    }
+
+    taskENTER_CRITICAL();
+    next_seq = s_http_diag.play_seq + 1U;
+    app_player_http_diag_reset_locked();
+    s_http_diag.active = true;
+    s_http_diag.play_seq = next_seq;
+    s_http_diag.player_id = player->id;
+    s_http_diag.start_tick = xTaskGetTickCount();
+    snprintf(s_http_diag.player_name, sizeof(s_http_diag.player_name), "%s", player->name);
+    taskEXIT_CRITICAL();
+
+    LISA_LOGI(TAG, "http diag start: play_seq=%u, player=%s, scheme=%s, url=%s",
+              next_seq, player->name, app_player_url_scheme_get(url), url);
+}
+
+static void app_player_http_diag_stop(const app_player_t *player, const char *reason)
+{
+    app_player_http_diag_t snapshot;
+    uint32_t elapsed_ms;
+
+    taskENTER_CRITICAL();
+    snapshot = s_http_diag;
+    if (player != NULL && snapshot.active && snapshot.player_id != player->id) {
+        taskEXIT_CRITICAL();
+        return;
+    }
+    s_http_diag.active = false;
+    taskEXIT_CRITICAL();
+
+    if (!snapshot.active || snapshot.play_seq == 0U) {
+        return;
+    }
+
+    elapsed_ms = (snapshot.start_tick == 0U) ? 0U :
+                 (uint32_t)((xTaskGetTickCount() - snapshot.start_tick) * portTICK_PERIOD_MS);
+    LISA_LOGI(TAG,
+              "http diag stop: play_seq=%u, player=%s, reason=%s, elapsed=%ums, total=%uB, packets=%u, connected=%u, first_frame=%uB, retry(timeout=%u, read=%u, connect=%u), recv_err=%u, eof=%u",
+              snapshot.play_seq,
+              snapshot.player_name,
+              reason ? reason : "unknown",
+              elapsed_ms,
+              snapshot.total_bytes,
+              snapshot.total_packets,
+              snapshot.total_connected,
+              snapshot.total_first_frame_bytes,
+              snapshot.total_timeout_retries,
+              snapshot.total_read_retries,
+              snapshot.total_connect_retries,
+              snapshot.total_recv_errors,
+              snapshot.total_recv_eof);
+}
+
+static void app_player_http_diag_task(void *arg)
+{
+    uint32_t last_play_seq = 0U;
+    uint32_t last_bytes = 0U;
+    uint32_t last_packets = 0U;
+    uint32_t last_timeout_retries = 0U;
+    uint32_t last_read_retries = 0U;
+    uint32_t last_connect_retries = 0U;
+
+    (void)arg;
+
+    while (1) {
+        app_player_http_diag_t snapshot;
+        uint32_t bytes_per_sec;
+        uint32_t packets_per_sec;
+        uint32_t timeout_retries_per_sec;
+        uint32_t read_retries_per_sec;
+        uint32_t connect_retries_per_sec;
+
+        vTaskDelay(pdMS_TO_TICKS(APP_PLAYER_HTTP_DIAG_INTERVAL_MS));
+
+        taskENTER_CRITICAL();
+        snapshot = s_http_diag;
+        taskEXIT_CRITICAL();
+
+        if (!snapshot.active || snapshot.play_seq == 0U) {
+            last_play_seq = snapshot.play_seq;
+            last_bytes = snapshot.total_bytes;
+            last_packets = snapshot.total_packets;
+            last_timeout_retries = snapshot.total_timeout_retries;
+            last_read_retries = snapshot.total_read_retries;
+            last_connect_retries = snapshot.total_connect_retries;
+            continue;
+        }
+
+        if (snapshot.play_seq != last_play_seq) {
+            last_play_seq = snapshot.play_seq;
+            last_bytes = 0U;
+            last_packets = 0U;
+            last_timeout_retries = 0U;
+            last_read_retries = 0U;
+            last_connect_retries = 0U;
+        }
+
+        bytes_per_sec = snapshot.total_bytes - last_bytes;
+        packets_per_sec = snapshot.total_packets - last_packets;
+        timeout_retries_per_sec = snapshot.total_timeout_retries - last_timeout_retries;
+        read_retries_per_sec = snapshot.total_read_retries - last_read_retries;
+        connect_retries_per_sec = snapshot.total_connect_retries - last_connect_retries;
+
+        last_bytes = snapshot.total_bytes;
+        last_packets = snapshot.total_packets;
+        last_timeout_retries = snapshot.total_timeout_retries;
+        last_read_retries = snapshot.total_read_retries;
+        last_connect_retries = snapshot.total_connect_retries;
+
+        LISA_LOGI(TAG,
+                  "http diag 1s: play_seq=%u, player=%s, http=%uB/s, packets=%u/s, retry(timeout=%u/s, read=%u/s, connect=%u/s), total=%uB/%upkts",
+                  snapshot.play_seq,
+                  snapshot.player_name,
+                  bytes_per_sec,
+                  packets_per_sec,
+                  timeout_retries_per_sec,
+                  read_retries_per_sec,
+                  connect_retries_per_sec,
+                  snapshot.total_bytes,
+                  snapshot.total_packets);
+    }
+}
+
+void lisaplayer_http_connected_hook(void)
+{
+    taskENTER_CRITICAL();
+    if (s_http_diag.active) {
+        s_http_diag.total_connected++;
+    }
+    taskEXIT_CRITICAL();
+}
+
+void lisaplayer_http_received_hook(int recv_len)
+{
+    taskENTER_CRITICAL();
+    if (s_http_diag.active) {
+        if (recv_len > 0) {
+            s_http_diag.total_bytes += (uint32_t)recv_len;
+            s_http_diag.total_packets++;
+        } else if (recv_len == 0) {
+            s_http_diag.total_recv_eof++;
+        } else {
+            s_http_diag.total_recv_errors++;
+        }
+    }
+    taskEXIT_CRITICAL();
+}
+
+void lisaplayer_http_recv1frame_hook(int frame_len)
+{
+    taskENTER_CRITICAL();
+    if (s_http_diag.active && frame_len > 0 && s_http_diag.total_first_frame_bytes == 0U) {
+        s_http_diag.total_first_frame_bytes = (uint32_t)frame_len;
+    }
+    taskEXIT_CRITICAL();
+}
+#endif
 
 // 注意：callback_event_t, callback_queue_t, callback_map_t, app_player_s 结构体
 // 已移到 app_player_internal.h
@@ -229,6 +503,28 @@ int app_player_init(const app_player_config_t *config)
     }
 
     lisa_player_set_loglev(2);
+
+#ifdef CONFIG_LISA_HTTP_DIAG
+    if (!s_http_diag_backend_registered) {
+        if (lisa_log_backend_add("app_player_diag", app_player_diag_log_backend, NULL) == 0) {
+            s_http_diag_backend_registered = true;
+        } else {
+            LISA_LOGW(TAG, "register app_player_diag log backend failed");
+        }
+    }
+
+    if (s_http_diag_task == NULL) {
+        if (xTaskCreate(app_player_http_diag_task,
+                        "app_http_diag",
+                        APP_PLAYER_HTTP_DIAG_TASK_STACK_SIZE / sizeof(StackType_t),
+                        NULL,
+                        APP_PLAYER_HTTP_DIAG_TASK_PRIO,
+                        &s_http_diag_task) != pdPASS) {
+            LISA_LOGW(TAG, "create app_http_diag task failed");
+            s_http_diag_task = NULL;
+        }
+    }
+#endif
 
 #ifdef CONFIG_APP_PLAYER_AUDIO_FOCUS
     // 初始化焦点管理器（如果配置了焦点通道）
@@ -438,6 +734,12 @@ static void __app_player_upper_callback_handler(app_player_t *player, PlayerEvt 
         case PLAYER_EVT_STOPED:
         case PLAYER_EVT_PLAYBACK_COMPLETE:
         case PLAYER_EVT_ERROR: {
+#ifdef CONFIG_LISA_HTTP_DIAG
+            app_player_http_diag_stop(player,
+                                      evt == PLAYER_EVT_PAUSED ? "paused" :
+                                      evt == PLAYER_EVT_STOPED ? "stopped" :
+                                      evt == PLAYER_EVT_PLAYBACK_COMPLETE ? "completed" : "error");
+#endif
             // 播放结束、暂停、错误时关闭PA（延迟关闭，避免频繁开关）
             // 只有当PA确实被此实例打开时才关闭
             if (player->pa_is_on) {
@@ -837,14 +1139,28 @@ int app_player_play_ex(app_player_t *player, const app_player_play_opt_t *opt)
             player->pending_throw_time = opt->throw_time_ms;
             LISA_LOGI(TAG, "Saved pending URL for %s: %s", player->name, opt->url);
         }
+#ifdef CONFIG_LISA_HTTP_DIAG
+        app_player_http_diag_stop(player, "focus_pending");
+#endif
         PLAYER_MUTEX_UNLOCK(player->operation_lock);
         return APP_PLAYER_OK;
+    }
+#endif
+
+#ifdef CONFIG_LISA_HTTP_DIAG
+    if (app_player_is_http_url(opt->url)) {
+        app_player_http_diag_start(player, opt->url);
+    } else {
+        app_player_http_diag_stop(player, "non_http");
     }
 #endif
 
     // 调用 core 层播放（PA控制由PLAYING事件回调处理）
     int ret = app_player_core_play(player, opt->url, opt->throw_time_ms);
     if (ret != 0) {
+#ifdef CONFIG_LISA_HTTP_DIAG
+        app_player_http_diag_stop(player, "play_failed");
+#endif
         LISA_LOGE(TAG, "Play failed: app_player_core_play error %d", ret);
         PLAYER_MUTEX_UNLOCK(player->operation_lock);
         return APP_PLAYER_ERR_IO;
