@@ -14,6 +14,7 @@ listenai_library_sources(
     id_cmd.c
     # fs.c
     mic_bias.c
+    modemcell.c
 )
 
 listenai_library_sources_ifdef(CONFIG_WIFI

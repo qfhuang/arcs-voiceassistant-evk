@@ -58,7 +58,7 @@ static int ec801e_usb_at_configure(struct usbh_serial *serial)
     return usbh_serial_control(serial, USBH_SERIAL_CMD_SET_ATTR, &termios);
 }
 
-static int ec801e_usb_at_try_open(struct ec801e_usb_at_port *port)
+static int ec801e_usb_at_try_open_verbose(struct ec801e_usb_at_port *port, bool verbose)
 {
     char devname[16];
 
@@ -86,28 +86,40 @@ static int ec801e_usb_at_try_open(struct ec801e_usb_at_port *port)
         port->serial = serial;
         strncpy(port->devname, devname, sizeof(port->devname) - 1);
         port->devname[sizeof(port->devname) - 1] = '\0';
-        printf("[AT] Using USB AT interface %u via %s\r\n", serial->intf, port->devname);
+        if (verbose) {
+            printf("[AT] Using USB AT interface %u via %s\r\n", serial->intf, port->devname);
+        }
         return 0;
     }
 
     return -1;
 }
 
-static int ec801e_usb_at_open_wait(struct ec801e_usb_at_port *port)
+static int ec801e_usb_at_try_open(struct ec801e_usb_at_port *port)
+{
+    return ec801e_usb_at_try_open_verbose(port, true);
+}
+
+static int ec801e_usb_at_open_wait_verbose(struct ec801e_usb_at_port *port, bool verbose)
 {
     bool announced = false;
 
     while (1) {
-        if (ec801e_usb_at_try_open(port) == 0) {
+        if (ec801e_usb_at_try_open_verbose(port, verbose) == 0) {
             return 0;
         }
 
-        if (!announced) {
+        if (verbose && !announced) {
             printf("[AT] Waiting for EC801E USB AT interface (intf=%u)...\r\n", EC801E_USB_AT_INTF_NUM);
             announced = true;
         }
         vTaskDelay(pdMS_TO_TICKS(EC801E_USB_AT_SCAN_DELAY_MS));
     }
+}
+
+static int ec801e_usb_at_open_wait(struct ec801e_usb_at_port *port)
+{
+    return ec801e_usb_at_open_wait_verbose(port, true);
 }
 
 static void ec801e_usb_at_drain(struct usbh_serial *serial)
@@ -260,6 +272,19 @@ static int ec801e_usb_at_session_ready(struct usbh_serial *serial)
     return 0;
 }
 
+static int ec801e_usb_at_session_ready_silent(struct usbh_serial *serial)
+{
+    char response[EC801E_USB_AT_RESP_BUF_SIZE];
+
+    if (ec801e_usb_at_command(serial, "AT", response, sizeof(response), EC801E_USB_AT_CMD_TIMEOUT_MS) < 0) {
+        return -1;
+    }
+    if (ec801e_usb_at_command(serial, "ATE0", response, sizeof(response), EC801E_USB_AT_CMD_TIMEOUT_MS) < 0) {
+        return -1;
+    }
+    return 0;
+}
+
 static int ec801e_usb_at_fix_usb_mode(struct usbh_serial *serial, bool *needs_reboot)
 {
     int usbnet = -1;
@@ -367,4 +392,26 @@ int ec801e_usb_prepare_for_ecm(void)
         printf("[AT] EC801E USB AT preparation complete\r\n");
         return 0;
     }
+}
+
+int ec801e_usb_at_query_text(const char *command, char *response, size_t response_size, uint32_t timeout_ms)
+{
+    struct ec801e_usb_at_port port = { 0 };
+    int ret;
+
+    if (command == NULL || response == NULL || response_size == 0U) {
+        return -1;
+    }
+
+    response[0] = '\0';
+    ec801e_usb_at_open_wait_verbose(&port, false);
+
+    if (ec801e_usb_at_session_ready_silent(port.serial) < 0) {
+        ec801e_usb_at_close(&port);
+        return -1;
+    }
+
+    ret = ec801e_usb_at_command(port.serial, command, response, response_size, timeout_ms);
+    ec801e_usb_at_close(&port);
+    return ret;
 }
