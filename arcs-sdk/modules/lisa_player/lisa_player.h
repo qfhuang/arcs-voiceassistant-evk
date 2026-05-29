@@ -93,6 +93,22 @@ void lisa_player_set_loglev(int level);
 const char * lisa_player_get_version();
 
 /**
+ * @brief 写入 Demux 数据队列缓存大小配置
+ * @param size Demux 数据队列缓存大小，单位 byte
+ * @return PlayerErr
+ */
+PlayerErr lisa_player_config_demux_data_que_size(uint32_t size);
+
+/**
+ * @brief 配置 Demux 数据队列缓存大小
+ * @return PlayerErr
+ * @note 库内默认实现为 weak 函数，默认配置为编译期 DEMUX_DATA_QUE_SIZE；
+ *       应用可提供同名强符号覆盖默认实现，并在函数实现中调用
+ *       lisa_player_config_demux_data_que_size 写入期望大小。
+ */
+PlayerErr lisa_player_set_demux_data_que_size(void);
+
+/**
  * @brief 创建播放器
  * @param name 播放器名称
  * @param id 播放器id
@@ -127,24 +143,6 @@ PlayerErr lisa_player_set_callback(PLAYER_HANDLE h, player_callback cb);
  * @param url 资源路径
  */
 PlayerErr lisa_player_seturl(PLAYER_HANDLE h, const char *url);
-
-/**
- * @brief 获取音频格式
- * @param h 句柄
- * @return 音频格式
- * @note 返回值为音频格式
- *       0: PCM
- *       1: WAV
- *       2: MP3
- *       3: M4A_AAC
- *       4: AAC
- *       5: HLS
- *       6: TS
- *       7: OGG
- *       8: UNKNOW
- *      -1: 错误
- */
- int lisa_player_get_format(PLAYER_HANDLE h);
 
 /**
  * @brief 写音频数据
