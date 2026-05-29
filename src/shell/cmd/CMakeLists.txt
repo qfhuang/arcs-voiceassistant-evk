@@ -14,6 +14,8 @@ listenai_library_sources(
     id_cmd.c
     # fs.c
     mic_bias.c
+    http_speed_test.c
+    mp3_test.c
     modemcell.c
 )
 
