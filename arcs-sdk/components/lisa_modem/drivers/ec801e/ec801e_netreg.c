@@ -17,6 +17,7 @@
 #define EC801E_NETREG_WAIT_MS      100
 #define EC801E_DIAL_TIMEOUT_MS     150000
 #define EC801E_DNS_WAIT_MS         10000
+#define EC801E_PDP_REFRESH_WAIT_MS 1000
 
 typedef struct {
     char *buf;
@@ -157,6 +158,30 @@ static bool ec801e_netreg_activate_pdp(ec801e_endpoint_ctx_t *ctx, int cid)
     return true;
 }
 
+static bool ec801e_netreg_deactivate_pdp(ec801e_endpoint_ctx_t *ctx, int cid)
+{
+    if (!ctx || cid <= 0) {
+        return false;
+    }
+
+    return at_client_exec_cmdf(ctx->client, &(at_cmd_desc_t){
+        .cmd = "AT+QIDEACT=%d", .timeout_ms = 40000,
+    }, NULL, cid);
+}
+
+static bool ec801e_netreg_refresh_active_pdp(ec801e_endpoint_ctx_t *ctx, int cid)
+{
+    if (!ctx || cid <= 0) {
+        return false;
+    }
+
+    LISA_LOGI(TAG, "Refreshing existing PDP cid=%d after AP restart", cid);
+    (void)ec801e_netreg_deactivate_pdp(ctx, cid);
+    vTaskDelay(pdMS_TO_TICKS(EC801E_PDP_REFRESH_WAIT_MS));
+
+    return ec801e_netreg_activate_pdp(ctx, cid);
+}
+
 void ec801e_netreg_handle_modem_urc(ec801e_endpoint_ctx_t *ctx, const char *command,
                                     at_arg_value_t *arguments, size_t arg_count)
 {
@@ -270,12 +295,9 @@ network_status_t ec801e_netreg_network_check(ec801e_endpoint_ctx_t *ctx)
 
     if (ec801e_netreg_query_qiact(ctx, &cid, &pdp_status, ip, sizeof(ip)) &&
         cid == EC801E_DEFAULT_PDP_CID && pdp_status == 1) {
-        ctx->active_pdp_cid = (uint8_t)cid;
-        ctx->network_ready = true;
-        ctx->network_status = NETWORK_STATUS_READY;
-        strncpy(ctx->ip_address, ip, sizeof(ctx->ip_address) - 1);
-        ctx->ip_address[sizeof(ctx->ip_address) - 1] = '\0';
-        return NETWORK_STATUS_READY;
+        return ec801e_netreg_refresh_active_pdp(ctx, EC801E_DEFAULT_PDP_CID)
+             ? NETWORK_STATUS_READY
+             : NETWORK_STATUS_ERROR;
     }
 
     return ec801e_netreg_activate_pdp(ctx, EC801E_DEFAULT_PDP_CID)

@@ -86,6 +86,31 @@ static bool ec801e_endpoint_ensure_socket_format(at_client_t *client,
     return true;
 }
 
+static void ec801e_endpoint_cleanup_stale_sockets(ec801e_endpoint_ctx_t *ctx)
+{
+    int closed = 0;
+
+    if (!ctx || !ctx->client) {
+        return;
+    }
+
+    /*
+     * The modem can survive an AP reset and keep old QIOPEN instances alive.
+     * This runtime always reuses endpoint ids 0..EC801E_MAX_ENDPOINTS-1, so
+     * close them proactively before the new session starts allocating sockets.
+     */
+    for (int endpoint_id = 0; endpoint_id < EC801E_MAX_ENDPOINTS; ++endpoint_id) {
+        if (at_client_exec_cmdf(ctx->client, &(at_cmd_desc_t){
+                .cmd = "AT+QICLOSE=%d",
+                .timeout_ms = 1000,
+            }, NULL, endpoint_id)) {
+            ++closed;
+        }
+    }
+
+    LISA_LOGI(TAG, "EC801E stale socket cleanup finished, closed=%d", closed);
+}
+
 static void ec801e_endpoint_signal_prefetch(ec801e_endpoint_t *endpoint)
 {
     if (!endpoint || !endpoint->ctx || !endpoint->ctx->dispatcher ||
@@ -236,8 +261,8 @@ bool ec801e_endpoint_init(ec801e_endpoint_ctx_t *ctx)
 
     if (!ec801e_endpoint_ensure_socket_format(ctx->client,
                                               "AT+QICFG=\"dataformat\"",
-                                              EC801E_QICFG_DATAFORMAT_CMD,
-                                              EC801E_QICFG_DATAFORMAT_EXPECT) ||
+                                              "AT+QICFG=\"dataformat\",0,1",
+                                              "\"dataformat\",0,1") ||
         !ec801e_endpoint_ensure_socket_format(ctx->client,
                                               "AT+QICFG=\"viewmode\"",
                                               "AT+QICFG=\"viewmode\",0",
@@ -252,6 +277,8 @@ bool ec801e_endpoint_init(ec801e_endpoint_ctx_t *ctx)
                                               "+QISDE: 0")) {
         return false;
     }
+
+    ec801e_endpoint_cleanup_stale_sockets(ctx);
 
     if (NETWORK_STATUS_READY != ec801e_netreg_network_check(ctx)) {
         LISA_LOGE(TAG, "4G network is not ready");
