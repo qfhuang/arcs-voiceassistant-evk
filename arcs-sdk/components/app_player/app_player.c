@@ -25,15 +25,15 @@
 #define APP_PLAYER_VOL_MIN (1)
 #define APP_PLAYER_VOL_MAX (100)
 
-#ifndef APP_PLAYER_DEMUX_DATA_QUE_SIZE
-#define APP_PLAYER_DEMUX_DATA_QUE_SIZE (128 * 1024)
+#ifndef APP_PLAYER_CACHE_SIZE
+#define APP_PLAYER_CACHE_SIZE (128 * 1024)
 #endif
 
 // 注意：互斥锁宏和数据结构已移到 app_player_internal.h
-PlayerErr lisa_player_set_demux_data_que_size(void)
+PlayerErr lisa_player_cache_config(void)
 {
-    LISA_LOGI(TAG, "config demux data queue size: %u", (unsigned int)APP_PLAYER_DEMUX_DATA_QUE_SIZE);
-    return lisa_player_config_demux_data_que_size(APP_PLAYER_DEMUX_DATA_QUE_SIZE);
+    LISA_LOGI(TAG, "config cache size: %u", (unsigned int)APP_PLAYER_CACHE_SIZE);
+    return lisa_player_cache_set(APP_PLAYER_CACHE_SIZE);
 }
 
 /**
@@ -240,8 +240,8 @@ int app_player_init(const app_player_config_t *config)
 
     lisa_player_set_loglev(2);
 
-    if (lisa_player_set_demux_data_que_size() != PLAYER_OK) {
-        LISA_LOGW(TAG, "Set demux data queue size failed");
+    if (lisa_player_cache_set(APP_PLAYER_CACHE_SIZE) != PLAYER_OK) {
+        LISA_LOGW(TAG, "Set cache size failed");
     }
 
 #ifdef CONFIG_APP_PLAYER_AUDIO_FOCUS
