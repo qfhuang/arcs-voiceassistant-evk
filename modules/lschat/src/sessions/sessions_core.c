@@ -618,6 +618,7 @@ static char *session_build_start_frame(uint32_t rid, session_params_t *cfg, uint
 		cJSON_AddStringToObject(nlu_properties, "lat", "");
 		cJSON_AddStringToObject(nlu_properties, "lng", "");
 		cJSON_AddStringToObject(custom, "userID", "");
+		cJSON_AddNumberToObject(custom, "speaker_threshold", 0.45);
 	}
 	cJSON_AddItemToObject(nlu_properties, "custom", custom);
 

@@ -215,13 +215,18 @@ static cJSON *mcp_do_tools_list(cJSON *msg)
         return NULL;
     }
 
+    int tool_count = 0;
+    LOGI("MCP tools/list response to cloud begin");
+
     lisa_mutex_lock(tool_list_mutex, LISA_OS_WAIT_FOREVER);
     SLIST_FOREACH(el, tool_dynamic_slist, {
         struct mcp_tool *tool = (struct mcp_tool *)el;
         if (tool && tool->list) {
             cJSON *tool_info = tool->list(tool->name);
             if (tool_info) {
+                LOGI("MCP tool[%d] send to cloud: %s", tool_count, tool->name ? tool->name : "(null)");
                 cJSON_AddItemToArray(tools, tool_info);
+                tool_count++;
             }
         }
     });
@@ -236,10 +241,14 @@ static cJSON *mcp_do_tools_list(cJSON *msg)
         if (tool && tool->list) {
             cJSON *tool_info = tool->list(tool->name);
             if (tool_info) {
+                LOGI("MCP tool[%d] send to cloud: %s", tool_count, tool->name ? tool->name : "(null)");
                 cJSON_AddItemToArray(tools, tool_info);
+                tool_count++;
             }
         }
     }
+
+    LOGI("MCP tools/list response to cloud total: %d", tool_count);
 
     cJSON_AddItemToObject(result, "tools", tools);
 
