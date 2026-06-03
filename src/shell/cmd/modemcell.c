@@ -38,6 +38,40 @@ static const char *modemcell_onoff_desc(int value)
     return value ? "on" : "off";
 }
 
+static const char *modemcell_csq_rssi_desc(int rssi)
+{
+    if (rssi == 99) {
+        return "unknown";
+    }
+    if (rssi <= 9) {
+        return "poor";
+    }
+    if (rssi <= 14) {
+        return "fair";
+    }
+    if (rssi <= 19) {
+        return "good";
+    }
+    if (rssi <= 30) {
+        return "very good";
+    }
+    if (rssi == 31) {
+        return "excellent";
+    }
+    return "invalid";
+}
+
+static const char *modemcell_csq_ber_desc(int ber)
+{
+    if (ber == 99) {
+        return "unknown";
+    }
+    if (ber >= 0 && ber <= 7) {
+        return "valid";
+    }
+    return "invalid";
+}
+
 static bool modemcell_print_known_line(const char *title, const char *line)
 {
     int first;
@@ -76,6 +110,27 @@ static bool modemcell_print_known_line(const char *title, const char *line)
         printf("CGATT: packet service %s (%s)\n",
                first ? "attached" : "detached",
                line);
+        return true;
+    }
+
+    if (strcmp(title, "CSQ") == 0 &&
+        sscanf(line, "+CSQ: %d,%d", &first, &second) == 2) {
+        if (first >= 0 && first <= 31) {
+            printf("CSQ: rssi=%d (%d dBm, %s), ber=%d (%s) (%s)\n",
+                   first,
+                   -113 + (2 * first),
+                   modemcell_csq_rssi_desc(first),
+                   second,
+                   modemcell_csq_ber_desc(second),
+                   line);
+        } else {
+            printf("CSQ: rssi=%d (%s), ber=%d (%s) (%s)\n",
+                   first,
+                   modemcell_csq_rssi_desc(first),
+                   second,
+                   modemcell_csq_ber_desc(second),
+                   line);
+        }
         return true;
     }
 
@@ -226,7 +281,8 @@ static int modemcell_help(int argc, char **argv)
 
     printf("modemcell            : show modem status, qnwinfo and servingcell\n");
     printf("modemcell all        : show modem status, qnwinfo and servingcell\n");
-    printf("modemcell status     : show AT/ATI/CPIN/CEREG/CGATT/QNETDEVCTL/usbnet/nat\n");
+    printf("modemcell status     : show AT/ATI/CPIN/CEREG/CGATT/CSQ/QNETDEVCTL/usbnet/nat\n");
+    printf("modemcell csq        : show signal quality via AT+CSQ\n");
     printf("modemcell band       : show current network info/band via AT+QNWINFO\n");
     printf("modemcell cell       : show serving cell detail via AT+QENG=\"servingcell\"\n");
     return 0;
@@ -249,6 +305,9 @@ static int modemcell_query_status(void)
         ret = -1;
     }
     if (modemcell_query_text("CGATT", "AT+CGATT?") != 0) {
+        ret = -1;
+    }
+    if (modemcell_query_text("CSQ", "AT+CSQ") != 0) {
         ret = -1;
     }
     if (modemcell_query_text("QNETDEVCTL", "AT+QNETDEVCTL?") != 0) {
@@ -283,6 +342,10 @@ static int modemcell_cmd_handler(int argc, char **argv)
 
     if (strcmp(argv[1], "status") == 0) {
         return modemcell_query_status();
+    }
+
+    if (strcmp(argv[1], "csq") == 0) {
+        return modemcell_query_text("CSQ", "AT+CSQ");
     }
 
     if (strcmp(argv[1], "band") == 0) {
