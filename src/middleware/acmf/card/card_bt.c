@@ -46,6 +46,18 @@ struct bt_ctx {
 
 static struct bt_ctx s_bt_ctx;
 
+static int bt_current_profile(void)
+{
+#if defined(CONFIG_ACMF_BT_PROFILE)
+    return acmf_bt_get_profile();
+#else
+    return ACMF_BT_PROFILE_A2DP;
+#endif
+}
+
+static int bt_open_profile(struct bt_ctx *c, int profile);
+static void bt_close_profile(struct bt_ctx *c);
+
 /* Ring buffer helpers */
 static inline int ring_avail(const struct bt_ctx *c)
 {
@@ -110,22 +122,19 @@ static void on_vintf_open_complete(bt_audio_format_t format)
     if (s_bt_ctx.open_sem) lisa_semaphore_give(s_bt_ctx.open_sem);
 }
 
-static int bt_open(void *ctx)
+static int bt_open_profile(struct bt_ctx *c, int profile)
 {
-    struct bt_ctx *c = ctx;
     int ret;
 
-#if defined(CONFIG_ACMF_BT_PROFILE)
-    c->profile = acmf_bt_get_profile();
-#else
-    c->profile = 0;
-#endif
+    c->profile = profile;
 
-    /* HFP: allocate capture ring buffer */
-    if (c->profile == 1) {
+    if (c->profile == ACMF_BT_PROFILE_HFP) {
         c->hfp_ring_size = HFP_RING_SIZE;
         c->hfp_ring = lisa_mem_alloc(c->hfp_ring_size * sizeof(int16_t));
-        if (!c->hfp_ring) { ret = -ENOMEM; goto fail; }
+        if (!c->hfp_ring) {
+            ret = -ENOMEM;
+            goto fail;
+        }
         c->hfp_head = 0;
         c->hfp_tail = 0;
         c->hfp_sem = lisa_semaphore_create(1);
@@ -137,13 +146,12 @@ static int bt_open(void *ctx)
         }
     }
 
-    /* Open vintf profile */
     c->open_sem = lisa_semaphore_create(1);
     if (!c->open_sem) { ret = -ENOMEM; goto fail_hfp; }
 
     c->vintf_opened = false;
 
-    if (c->profile == 1) {
+    if (c->profile == ACMF_BT_PROFILE_HFP) {
         vintf_open_info_t info = {
             .type = VINTF_PROFILE_CAPTURE,
             .open_complete_callback = on_vintf_open_complete,
@@ -175,7 +183,7 @@ static int bt_open(void *ctx)
 
     LISA_LOGI(TAG, "opened (rate=%d, ch=%d, profile=%s)",
               c->bt_sample_rate, c->bt_channels,
-              c->profile == 1 ? "HFP" : "A2DP");
+              c->profile == ACMF_BT_PROFILE_HFP ? "HFP" : "A2DP");
     return 0;
 
 fail_sem:
@@ -188,12 +196,10 @@ fail:
     return ret;
 }
 
-static void bt_close(void *ctx)
+static void bt_close_profile(struct bt_ctx *c)
 {
-    struct bt_ctx *c = ctx;
-
     if (c->vintf_opened) {
-        if (c->profile != 1) {
+        if (c->profile != ACMF_BT_PROFILE_HFP) {
             bt_audio_error_t drain_err = vintf_playback_drain(VINTF_DRAIN_TIMEOUT_MS);
             if (drain_err != BT_AUDIO_OK) {
                 LISA_LOGW(TAG, "vintf playback drain failed: %d", drain_err);
@@ -215,23 +221,66 @@ static void bt_close(void *ctx)
         c->hfp_head = 0;
         c->hfp_tail = 0;
     }
+}
 
+static int bt_sync_profile(struct bt_ctx *c)
+{
+    int target_profile = bt_current_profile();
+
+    if (!c) {
+        return -EINVAL;
+    }
+
+    if (!c->vintf_opened) {
+        return bt_open_profile(c, target_profile);
+    }
+
+    if (c->profile == target_profile) {
+        return 0;
+    }
+
+    LISA_LOGI(TAG, "profile switch reopen: %s -> %s",
+              c->profile == ACMF_BT_PROFILE_HFP ? "HFP" : "A2DP",
+              target_profile == ACMF_BT_PROFILE_HFP ? "HFP" : "A2DP");
+
+    bt_close_profile(c);
+    return bt_open_profile(c, target_profile);
+}
+
+static int bt_open(void *ctx)
+{
+    return bt_open_profile((struct bt_ctx *)ctx, bt_current_profile());
+}
+
+static void bt_close(void *ctx)
+{
+    bt_close_profile((struct bt_ctx *)ctx);
     LISA_LOGI(TAG, "closed");
+}
+
+int acmf_bt_stop_stream(void)
+{
+    bt_close_profile(&s_bt_ctx);
+    return 0;
 }
 
 static int bt_write(void *ctx, const int16_t *data, int samples)
 {
     struct bt_ctx *c = ctx;
+    int ret = bt_sync_profile(c);
+    if (ret != 0) return ret;
     if (!c->vintf_opened) return -EIO;
 
-    int ret = vintf_playback_write(data, (size_t)samples * sizeof(int16_t));
+    ret = vintf_playback_write(data, (size_t)samples * sizeof(int16_t));
     return (ret < 0) ? ret : samples;
 }
 
 static int bt_read(void *ctx, int16_t *buf, int samples, int timeout_ms)
 {
     struct bt_ctx *c = ctx;
-    if (c->profile != 1 || !c->hfp_ring) return -ENOTSUP;
+    int ret = bt_sync_profile(c);
+    if (ret != 0) return ret;
+    if (c->profile != ACMF_BT_PROFILE_HFP || !c->hfp_ring) return -ENOTSUP;
 
     int avail = ring_avail(c);
     if (avail == 0) {
@@ -253,13 +302,24 @@ static int bt_read(void *ctx, int16_t *buf, int samples, int timeout_ms)
 static int bt_get_hw_config(void *ctx, acmf_hw_config_t *cfg)
 {
     struct bt_ctx *c = ctx;
+    int ret;
+
+    if (!c || !cfg) {
+        return -EINVAL;
+    }
+
+    ret = bt_sync_profile(c);
+    if (ret != 0) {
+        return ret;
+    }
+
     if (c->bt_sample_rate > 0) {
         cfg->sample_rate = c->bt_sample_rate;
         cfg->channels = c->bt_channels;
     } else {
         /* Fallback before vintf negotiation */
-        cfg->sample_rate = (c->profile == 1) ? BT_HFP_RATE : BT_A2DP_RATE;
-        cfg->channels = (c->profile == 1) ? 1 : 2;
+        cfg->sample_rate = (c->profile == ACMF_BT_PROFILE_HFP) ? BT_HFP_RATE : BT_A2DP_RATE;
+        cfg->channels = (c->profile == ACMF_BT_PROFILE_HFP) ? 1 : 2;
     }
     cfg->bits_per_sample = 16;
     return 0;
@@ -268,11 +328,17 @@ static int bt_get_hw_config(void *ctx, acmf_hw_config_t *cfg)
 static int bt_set_capture_cb(void *ctx, acmf_card_capture_cb_t cb, void *cb_ctx)
 {
     struct bt_ctx *c = ctx;
+    int ret;
     if (!c) {
         return -EINVAL;
     }
 
-    if (c->profile != 1) {
+    ret = bt_sync_profile(c);
+    if (ret != 0) {
+        return ret;
+    }
+
+    if (c->profile != ACMF_BT_PROFILE_HFP) {
         return -ENOTSUP;
     }
 

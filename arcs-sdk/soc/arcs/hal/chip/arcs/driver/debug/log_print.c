@@ -12,6 +12,10 @@
 #include "ClockManager.h"
 #include "IOMuxManager.h"
 
+#ifdef CONFIG_RTOS_AL
+#include "rtos_al.h"
+#endif
+
 #define UART_TX_FIFO_DEPTH                16
 
 static UART_RegDef* uart = NULL;
@@ -68,7 +72,7 @@ __attribute__((weak)) void log_write(void *unused, char c){
 #if defined(CFG_AMP_IPC) && defined(CFG_AMP_IPC_SLAVE) && (CFG_IPC_PRINT)
     if (rtos_os_started())
     {
-        ipc_dbg_output(c);
+        ipc_dbg_output(&c, 1);
     }
     else
     {

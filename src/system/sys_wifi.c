@@ -8,13 +8,16 @@
 #include "ls_misc.h"
 #include "mac_manager.h"
 #include "mac_manager_ops.h"
+#if CONFIG_WIFI_MANAGER
 #include "wifi_manager/wifi_manager.h"
+#endif
 
 #include "pdk_msg.h"
 
 #define TAG "user_wifi"
 #include "lisa_log.h"
 
+#if CONFIG_WIFI_MANAGER
 static mac_manager_t *m_mac_manager = NULL;
 
 static void wifi_mgr_connection_cb(wifi_mgr_connection_info_t *connection_info, void *arg);
@@ -188,7 +191,7 @@ static void user_mac_manager_init(void)
         mac_manager_ops_get()->content_ops,  /* 默认方案 */
 #endif
         &config);
-  
+
     if (m_mac_manager == NULL) {
         LISA_LOGE(TAG,"[user_wifi]mac_manager_init failed\n");
         assert(0);
@@ -269,7 +272,7 @@ static void wifi_mgr_connection_cb(wifi_mgr_connection_info_t *connection_info, 
             if (!net_if->static_ip) {
                 ls_dhcpc_start(WIFI_VIF_STA_IDX);
             }
-            
+
             /*save wifi sta info*/
             memset(connection_info->sta_info->bssid,0,sizeof(connection_info->sta_info->bssid));
             wifi_mgr_storage_save_ap(connection_info->sta_info);
@@ -314,3 +317,9 @@ void sys_wifi_init(void)
 #endif
 
 }
+#else
+void sys_wifi_init(void)
+{
+    LISA_LOGW(TAG, "CONFIG_WIFI_MANAGER disabled, skip Wi-Fi manager init");
+}
+#endif

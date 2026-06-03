@@ -2,6 +2,8 @@ add_subdirectory(comm)
 
 if (CONFIG_CATEGORY_YUBA)
 add_subdirectory(yuba)
+elseif (CONFIG_CATEGORY_YUBA_OFFLINE)
+add_subdirectory(yuba_offline)
 elseif (CONFIG_CATEGORY_EVB)
 add_subdirectory(evb)
 elseif (CONFIG_CATEGORY_ROBOT)

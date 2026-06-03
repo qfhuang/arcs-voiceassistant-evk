@@ -514,12 +514,14 @@ static int panel_send_data_with_sram_rotate(lisa_display_panel_t *panel, uint16_
             return ret;
         }
 
-        if (panel->caps.orientation == LISA_DISPLAY_ORIENTATION_90) {
-            data_offset += ROTATE_BUF_WIDTH;
-            panel_buf_rotate_90(ctx, src_buf + data_offset, w, next_buf, ROTATE_BUF_WIDTH, h);
-        } else if (panel->caps.orientation == LISA_DISPLAY_ORIENTATION_270) {
-            data_offset -= ROTATE_BUF_WIDTH;
-            panel_buf_rotate_270(ctx, src_buf + data_offset, w, next_buf, ROTATE_BUF_WIDTH, h);
+        if ((i + ROTATE_BUF_WIDTH) < w) {
+            if (panel->caps.orientation == LISA_DISPLAY_ORIENTATION_90) {
+                data_offset += ROTATE_BUF_WIDTH;
+                panel_buf_rotate_90(ctx, src_buf + data_offset, w, next_buf, ROTATE_BUF_WIDTH, h);
+            } else if (panel->caps.orientation == LISA_DISPLAY_ORIENTATION_270) {
+                data_offset -= ROTATE_BUF_WIDTH;
+                panel_buf_rotate_270(ctx, src_buf + data_offset, w, next_buf, ROTATE_BUF_WIDTH, h);
+            }
         }
 
         ret = bus_api->wait_for_completion(panel->bus_dev, 1000);

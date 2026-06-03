@@ -27,7 +27,7 @@ static int wifi_connect(int argc, char **argv)
         printf("wifi ssid param error\n");
         return -1;
     }
-    
+
     // 检查密码参数（如果提供了密码）
     if (pwd != NULL && strlen(pwd) == 0) {
         printf("wifi password param error\n");
@@ -37,7 +37,7 @@ static int wifi_connect(int argc, char **argv)
 #if CONFIG_WIFI_MANAGER
     wifi_mgr_sta_config_t sta_cfg = {0};
     snprintf(sta_cfg.ssid, sizeof(sta_cfg.ssid), "%s", ssid);
-    
+
     // 如果提供了密码，则设置密码
     if (pwd != NULL) {
         snprintf(sta_cfg.pwd, sizeof(sta_cfg.pwd), "%s", pwd);
@@ -49,12 +49,8 @@ static int wifi_connect(int argc, char **argv)
         return -1;
     }
 #else
-    // 对于非wifi_manager版本，如果没有密码则传递空字符串
-    int ret = ls_wifi_connect(ssid, pwd ? pwd : "");
-    if (ret != 0) {
-        printf("wifi connect error %d", ret);
-        return -1;
-    }
+    printf("wifi connect is unavailable when CONFIG_WIFI_MANAGER is disabled\n");
+    return -1;
 #endif
 
     return 0;
@@ -118,31 +114,31 @@ static int wifi_scan(int argc, char **argv)
     wifi_mgr_scan_info_t *ap_info = NULL;
     uint32_t size = 32; // Maximum number of APs to scan
     int ret;
-    
+
     // Allocate memory for scan results
     ap_info = malloc(sizeof(wifi_mgr_scan_info_t) * size);
     if (ap_info == NULL) {
         printf("Failed to allocate memory for scan results\n");
         return -1;
     }
-    
+
     // Perform WiFi scan (synchronous)
     printf("Scanning for WiFi networks...\n");
     ret = wifi_mgr_scan_ap(ap_info, size, false);
-    
+
     if (ret < 0) {
         printf("WiFi scan failed with error: %d\n", ret);
         free(ap_info);
         return -1;
     }
-    
+
     // Print scan results
     printf("\nFound %d WiFi networks:\n", ret);
     printf("%-4s %-32s %-18s %-8s %-8s\n", "No.", "SSID", "BSSID", "Channel", "RSSI");
     printf("----------------------------------------------------------------\n");
-    
+
     for (int i = 0; i < ret; i++) {
-        printf("%-4d %-32s %02x:%02x:%02x:%02x:%02x:%02x %-8d %-8d\n", 
+        printf("%-4d %-32s %02x:%02x:%02x:%02x:%02x:%02x %-8d %-8d\n",
                i + 1,
                ap_info[i].ssid,
                ap_info[i].bssid[0], ap_info[i].bssid[1], ap_info[i].bssid[2],
@@ -150,7 +146,7 @@ static int wifi_scan(int argc, char **argv)
                ap_info[i].channel,
                ap_info[i].rssi);
     }
-    
+
     // Free allocated memory
     free(ap_info);
     return 0;
@@ -175,20 +171,20 @@ static int wifi_list(int argc, char **argv)
         psram_free(matched_list);
         return -1;
     }
-    
+
     if (ret == 0 || matched_list == NULL) {
         printf("No saved WiFi networks found\n");
         psram_free(matched_list);
         return 0;
     }
-    
+
     // 打印已保存的WiFi网络
     printf("\nFound %d saved WiFi networks:\n", ret);
     printf("%-4s %-32s %-18s %-8s\n", "No.", "SSID", "BSSID", "Channel");
     printf("----------------------------------------------------------\n");
-    
+
     for (int i = 0; i < ret; i++) {
-        printf("%-4d %-32s %02x:%02x:%02x:%02x:%02x:%02x %-8d\n", 
+        printf("%-4d %-32s %02x:%02x:%02x:%02x:%02x:%02x %-8d\n",
                i + 1,
                matched_list[i].ssid,
                matched_list[i].bssid[0], matched_list[i].bssid[1], matched_list[i].bssid[2],

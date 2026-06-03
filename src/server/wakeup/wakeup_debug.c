@@ -30,6 +30,44 @@ __attribute__((weak)) int app_usb_cdc_audio_write(uint8_t *data, uint32_t len)
     return -1;
 }
 
+int app_usb_cdc_audio_prepare_transfer(uint8_t wakeup_sensitivity, bool fan_on)
+{
+    int ret;
+
+    ret = wakeup_service_stop();
+    if (ret != 0) {
+        LOGE("wakeup_service_stop before CDC audio transfer failed: %d", ret);
+        return ret;
+    }
+
+    ret = wakeup_service_sensitivity_set((wakeup_service_sensitivity_level_t)wakeup_sensitivity);
+    if (ret != 0) {
+        LOGE("wakeup_service_sensitivity_set(%u) before CDC audio transfer failed: %d",
+             (unsigned int)wakeup_sensitivity,
+             ret);
+        return ret;
+    }
+
+    ret = wakeup_service_fan_state_set(fan_on);
+    if (ret != 0) {
+        LOGE("wakeup_service_fan_state_set(%u) before CDC audio transfer failed: %d",
+             (unsigned int)fan_on,
+             ret);
+        return ret;
+    }
+
+    ret = wakeup_service_start();
+    if (ret != 0) {
+        LOGE("wakeup_service_start before CDC audio transfer failed: %d", ret);
+        return ret;
+    }
+
+    LOGI("wakeup service restarted for CDC audio transfer, sensitivity=%u fan_on=%u",
+         (unsigned int)wakeup_sensitivity,
+         (unsigned int)fan_on);
+    return 0;
+}
+
 static mbedtls_md5_context cdc_md5_ctx;
 static bool cdc_md5_initialized = false;
 static uint64_t cdc_total_bytes = 0;

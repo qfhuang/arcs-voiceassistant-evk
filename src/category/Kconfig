@@ -8,6 +8,9 @@ choice APPLICATION_CATEORY
     config CATEGORY_YUBA
         bool "Yuba"
 
+    config CATEGORY_YUBA_OFFLINE
+        bool "Yuba (offline-only)"
+
     config CATEGORY_EVB
         bool "evb board"
 

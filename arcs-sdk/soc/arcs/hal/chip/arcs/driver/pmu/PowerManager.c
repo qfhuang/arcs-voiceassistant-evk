@@ -60,6 +60,11 @@ pmu_rstsrc_t HAL_PMU_GetSysResetCause(void){
     return PMU_RST_NONE;
 }
 
+uint32_t HAL_PMU_GetSysResetCauseRaw(void)
+{
+    return s_sysrst_snapshot;
+}
+
 
 /**
  * @brief Get the wake-up cause.

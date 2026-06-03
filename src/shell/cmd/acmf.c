@@ -2,9 +2,11 @@
 #include "stdio.h"
 #include "stdlib.h"
 #include "string.h"
+#include <errno.h>
 #include <math.h>
 
 #include "FreeRTOS.h"
+#include "queue.h"
 #include "task.h"
 #include "shell.h"
 #include "acmf.h"
@@ -13,6 +15,10 @@
 #include "lisa_audio.h"
 #include "lisa_mem.h"
 #include "lisa_thread.h"
+
+#if CONFIG_APP_PLAYER
+#include "pa_manager.h"
+#endif
 
 #ifdef CONFIG_FILE_SYSTEM
 #include <fcntl.h>
@@ -35,7 +41,16 @@ extern bt_audio_error_t bt_vintf_set_encode_mode(bool encode_pcm);
 #define DUPLEX_FMT_RATE 8000
 #define DUPLEX_FMT_CH   1
 #define DUPLEX_FMT_BITS 16
-#define DUPLEX_FRAME_SAMPLES ((DUPLEX_FMT_RATE * 15) / 2000)
+#define DUPLEX_HFP_CVSD_RATE 8000
+#define DUPLEX_HFP_MSBC_RATE 16000
+#define DUPLEX_FRAME_NUM 15
+#define DUPLEX_FRAME_DEN 2000
+#define DUPLEX_SPEAKER_BUFFER_MS 16
+#define DUPLEX_SPEAKER_QUEUE_DEPTH 20
+#define DUPLEX_SPEAKER_MSG_SAMPLES 256
+#define DUPLEX_SPEAKER_BLOCK_MAX_SAMPLES 512
+#define DUPLEX_SPEAKER_TASK_STACK_SIZE 4096
+#define DUPLEX_SPEAKER_TASK_PRIORITY 8
 #define DIRECT_BT_TONE_FREQ_HZ 1000
 #define DIRECT_BT_A2DP_FRAME_MS 10
 #define DIRECT_BT_HFP_FRAME_NUM 15
@@ -43,6 +58,11 @@ extern bt_audio_error_t bt_vintf_set_encode_mode(bool encode_pcm);
 #define DIRECT_BT_OPEN_TIMEOUT_MS 5000
 #define DIRECT_BT_WAIT_POLL_MS 20
 #define DIRECT_BT_TASK_STACK_SIZE 4096
+#if CONFIG_APP_PLAYER
+#ifndef CONFIG_APP_PLAYER_PA_OFF_DELAY_MS
+#define CONFIG_APP_PLAYER_PA_OFF_DELAY_MS 1000
+#endif
+#endif
 
 static const acmf_config_t s_shell_fmt = {
     .sample_rate = SHELL_FMT_RATE,
@@ -50,22 +70,11 @@ static const acmf_config_t s_shell_fmt = {
     .bits_per_sample = SHELL_FMT_BITS,
 };
 
-static const acmf_config_t s_duplex_fmt = {
-    .sample_rate = DUPLEX_FMT_RATE,
-    .channels = DUPLEX_FMT_CH,
-    .bits_per_sample = DUPLEX_FMT_BITS,
-};
-
 /* 1KHz sine wave LUT at 16kHz sample rate (one period = 16 samples)
  * Amplitude: ~0.9 * 32767 ≈ 29491 to avoid clipping */
 static const int16_t s_sine_1khz[16] = {
     0, 11585, 21063, 27246, 29491, 27246, 21063, 11585,
     0, -11585, -21063, -27246, -29491, -27246, -21063, -11585,
-};
-
-/* 1KHz sine wave LUT at 8kHz sample rate (one period = 8 samples) */
-static const int16_t s_sine_1khz_8k[8] = {
-    0, 20853, 29491, 20853, 0, -20853, -29491, -20853,
 };
 
 /* ======== Capture state for rec/loopback ======== */
@@ -79,11 +88,21 @@ static struct {
 static struct {
     volatile int mic_samples;
     volatile int played_samples;
+    volatile int dropped_samples;
     volatile int speaker_write_fail;
     volatile bool active;
     volatile bool callback_busy;
+    volatile bool speaker_stop;
+    QueueHandle_t speaker_queue;
+    TaskHandle_t speaker_task;
     lisa_device_t *speaker_dev;
+    uint16_t speaker_buffer_samples;
 } s_duplex;
+
+typedef struct {
+    uint16_t samples;
+    int16_t data[DUPLEX_SPEAKER_MSG_SAMPLES];
+} duplex_speaker_msg_t;
 
 typedef enum {
     DIRECT_BT_MODE_NONE = 0,
@@ -104,6 +123,7 @@ static struct {
     bt_audio_format_t format;
     lisa_device_t *speaker_dev;
     bool speaker_started;
+    bool speaker_pa_on;
     int speaker_write_fail;
     volatile int downlink_samples;
     volatile int uplink_frames;
@@ -174,6 +194,51 @@ static void direct_bt_reset_state(void)
 {
     memset(&s_direct_bt, 0, sizeof(s_direct_bt));
 }
+
+#if CONFIG_APP_PLAYER
+static int shell_acmf_pa_on(void)
+{
+    return pa_manager_control(1, 0);
+}
+
+static int shell_acmf_pa_off(void)
+{
+    return pa_manager_control(0, CONFIG_APP_PLAYER_PA_OFF_DELAY_MS);
+}
+
+static int shell_acmf_pa_on_for_output(acmf_handle_t *handle, bool *pa_owned)
+{
+    const char *card_name;
+
+    if (pa_owned) {
+        *pa_owned = false;
+    }
+
+    card_name = acmf_handle_get_card_name(handle);
+    if (!card_name || strcmp(card_name, "dac") != 0) {
+        return 0;
+    }
+
+    int ret = shell_acmf_pa_on();
+    if (ret == 0 && pa_owned) {
+        *pa_owned = true;
+    }
+    return ret;
+}
+
+static void shell_acmf_pa_off_if_owned(bool *pa_owned)
+{
+    if (!pa_owned || !*pa_owned) {
+        return;
+    }
+
+    int ret = shell_acmf_pa_off();
+    if (ret != 0) {
+        printf("Speaker PA off failed: %d\n", ret);
+    }
+    *pa_owned = false;
+}
+#endif
 
 static void direct_bt_fill_tone(int16_t *buffer, int frames,
                                 uint32_t sample_rate, uint8_t channels, float *phase)
@@ -342,6 +407,17 @@ static void direct_bt_open_complete_handler(bt_audio_format_t format)
             return;
         }
 
+#if CONFIG_APP_PLAYER
+        ret = shell_acmf_pa_on();
+        if (ret != 0) {
+            printf("Direct HFP speaker PA on failed: %d\n", ret);
+            lisa_audio_play_stop(s_direct_bt.speaker_dev);
+            s_direct_bt.open_failed = true;
+            return;
+        }
+        s_direct_bt.speaker_pa_on = true;
+#endif
+
         s_direct_bt.speaker_started = true;
     }
 
@@ -399,8 +475,18 @@ static void direct_bt_cleanup(void)
         lisa_audio_play_stop(s_direct_bt.speaker_dev);
     }
 
+#if CONFIG_APP_PLAYER
+    if (s_direct_bt.speaker_pa_on) {
+        int pa_ret = shell_acmf_pa_off();
+        if (pa_ret != 0) {
+            printf("Direct HFP speaker PA off failed: %d\n", pa_ret);
+        }
+    }
+#endif
+
     s_direct_bt.speaker_dev = NULL;
     s_direct_bt.speaker_started = false;
+    s_direct_bt.speaker_pa_on = false;
 }
 
 static int direct_bt_run(direct_bt_mode_t mode, int duration_sec)
@@ -490,6 +576,124 @@ static void rec_capture_cb(const acmf_capture_event_t *event, void *user_data)
     s_rec.buf_count += to_copy;
 }
 
+static uint16_t duplex_speaker_buffer_samples(uint32_t sample_rate)
+{
+    uint32_t samples = (sample_rate * DUPLEX_SPEAKER_BUFFER_MS) / 1000U;
+
+    if (samples == 0U) {
+        samples = 1U;
+    } else if (samples > DUPLEX_SPEAKER_BLOCK_MAX_SAMPLES) {
+        samples = DUPLEX_SPEAKER_BLOCK_MAX_SAMPLES;
+    }
+
+    return (uint16_t)samples;
+}
+
+static int duplex_frame_samples(uint32_t sample_rate)
+{
+    uint32_t samples = (sample_rate * DUPLEX_FRAME_NUM) / DUPLEX_FRAME_DEN;
+
+    if (samples == 0U) {
+        samples = 1U;
+    } else if (samples > 512U) {
+        samples = 512U;
+    }
+
+    return (int)samples;
+}
+
+static BaseType_t duplex_queue_send(QueueHandle_t queue, const void *item)
+{
+    if (xPortIsInsideInterrupt()) {
+        BaseType_t woken = pdFALSE;
+        BaseType_t ret = xQueueSendFromISR(queue, item, &woken);
+        if (woken) {
+            portYIELD_FROM_ISR(woken);
+        }
+        return ret;
+    }
+
+    return xQueueSend(queue, item, 0);
+}
+
+static int duplex_speaker_write_block(const int16_t *samples, int sample_count)
+{
+    int ret;
+
+    if (!samples || sample_count <= 0 || !s_duplex.speaker_dev) {
+        return -EINVAL;
+    }
+
+    ret = lisa_audio_play_write(s_duplex.speaker_dev, samples, (uint32_t)sample_count);
+    if (ret > 0) {
+        s_duplex.played_samples += ret;
+        if (ret != sample_count && s_duplex.speaker_write_fail == 0) {
+            s_duplex.speaker_write_fail = -EIO;
+        }
+    } else if (ret < 0 && s_duplex.speaker_write_fail == 0) {
+        s_duplex.speaker_write_fail = ret;
+    }
+
+    return ret;
+}
+
+static void duplex_speaker_task(void *arg)
+{
+    (void)arg;
+
+    QueueHandle_t queue = s_duplex.speaker_queue;
+    int16_t block[DUPLEX_SPEAKER_BLOCK_MAX_SAMPLES];
+    int block_samples = 0;
+    int target_samples = s_duplex.speaker_buffer_samples;
+
+    if (queue == NULL) {
+        s_duplex.speaker_task = NULL;
+        vTaskDelete(NULL);
+        return;
+    }
+
+    if (target_samples <= 0 || target_samples > DUPLEX_SPEAKER_BLOCK_MAX_SAMPLES) {
+        target_samples = duplex_speaker_buffer_samples(DUPLEX_FMT_RATE);
+    }
+
+    while (!s_duplex.speaker_stop ||
+           uxQueueMessagesWaiting(queue) > 0) {
+        duplex_speaker_msg_t msg;
+
+        if (xQueueReceive(queue, &msg, pdMS_TO_TICKS(20)) != pdTRUE) {
+            continue;
+        }
+
+        if (msg.samples == 0) {
+            continue;
+        }
+
+        int copied = 0;
+        while (copied < msg.samples) {
+            int copy = target_samples - block_samples;
+            if (copy > (int)msg.samples - copied) {
+                copy = (int)msg.samples - copied;
+            }
+
+            memcpy(&block[block_samples], &msg.data[copied],
+                   (size_t)copy * sizeof(int16_t));
+            block_samples += copy;
+            copied += copy;
+
+            if (block_samples >= target_samples) {
+                duplex_speaker_write_block(block, block_samples);
+                block_samples = 0;
+            }
+        }
+    }
+
+    if (block_samples > 0) {
+        duplex_speaker_write_block(block, block_samples);
+    }
+
+    s_duplex.speaker_task = NULL;
+    vTaskDelete(NULL);
+}
 
 static void duplex_capture_cb(const acmf_capture_event_t *event, void *user_data)
 {
@@ -501,15 +705,27 @@ static void duplex_capture_cb(const acmf_capture_event_t *event, void *user_data
     s_duplex.callback_busy = true;
     s_duplex.mic_samples += event->mic_samples;
 
-    if (s_duplex.speaker_dev) {
-        int ret = lisa_audio_play_write(s_duplex.speaker_dev,
-                                        event->mic_data,
-                                        (uint32_t)event->mic_samples);
-        if (ret > 0) {
-            s_duplex.played_samples += ret;
-        } else if (ret < 0 && s_duplex.speaker_write_fail == 0) {
-            s_duplex.speaker_write_fail = ret;
-            printf("Speaker write failed: %d\n", ret);
+    if (s_duplex.speaker_queue) {
+        const int16_t *src = event->mic_data;
+        int offset = 0;
+
+        while (offset < event->mic_samples) {
+            duplex_speaker_msg_t msg = {0};
+            int samples = event->mic_samples - offset;
+
+            if (samples > DUPLEX_SPEAKER_MSG_SAMPLES) {
+                samples = DUPLEX_SPEAKER_MSG_SAMPLES;
+            }
+
+            msg.samples = (uint16_t)samples;
+            memcpy(msg.data, &src[offset], (size_t)samples * sizeof(int16_t));
+
+            if (duplex_queue_send(s_duplex.speaker_queue, &msg) != pdTRUE) {
+                s_duplex.dropped_samples += event->mic_samples - offset;
+                break;
+            }
+
+            offset += samples;
         }
     }
     s_duplex.callback_busy = false;
@@ -570,6 +786,9 @@ SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) |
 static int acmf_play_handler(int argc, char **argv)
 {
     int duration = 5;
+    int ret = 0;
+    bool pa_owned = false;
+
     if (argc >= 2) {
         duration = atoi(argv[1]);
         if (duration <= 0 || duration > 30) {
@@ -583,6 +802,15 @@ static int acmf_play_handler(int argc, char **argv)
         printf("Failed to open output handle\n");
         return -1;
     }
+
+#if CONFIG_APP_PLAYER
+    ret = shell_acmf_pa_on_for_output(handle, &pa_owned);
+    if (ret != 0) {
+        printf("Speaker PA on failed: %d\n", ret);
+        acmf_handle_close(handle);
+        return -1;
+    }
+#endif
 
     int total_samples = SHELL_FMT_RATE * duration;
     int lut_len = sizeof(s_sine_1khz) / sizeof(s_sine_1khz[0]);
@@ -603,7 +831,7 @@ static int acmf_play_handler(int argc, char **argv)
             chunk[i] = s_sine_1khz[phase % lut_len];
             phase++;
         }
-        int ret = acmf_handle_write(handle, chunk, n);
+        ret = acmf_handle_write(handle, chunk, n);
         if (ret < 0) {
             printf("Write failed: %d\n", ret);
             break;
@@ -612,6 +840,9 @@ static int acmf_play_handler(int argc, char **argv)
     }
 
     acmf_handle_close(handle);
+#if CONFIG_APP_PLAYER
+    shell_acmf_pa_off_if_owned(&pa_owned);
+#endif
     printf("Played %d samples\n", written);
     return 0;
 }
@@ -661,6 +892,17 @@ static int acmf_play_file_handler(int argc, char **argv)
     int total_written = 0;
     int iteration = 0;
     bool aborted = false;
+    bool pa_owned = false;
+
+#if CONFIG_APP_PLAYER
+    int pa_ret = shell_acmf_pa_on_for_output(handle, &pa_owned);
+    if (pa_ret != 0) {
+        printf("Speaker PA on failed: %d\n", pa_ret);
+        acmf_handle_close(handle);
+        close(fd);
+        return -1;
+    }
+#endif
 
     while (count < 0 || iteration < count) {
         while (1) {
@@ -699,6 +941,9 @@ static int acmf_play_file_handler(int argc, char **argv)
     }
 
     acmf_handle_close(handle);
+#if CONFIG_APP_PLAYER
+    shell_acmf_pa_off_if_owned(&pa_owned);
+#endif
     close(fd);
     printf("Played %d samples from %s (%d iteration(s))\n",
            total_written, filepath, iteration);
@@ -724,12 +969,18 @@ SHELL_EXPORT_CMD(SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) |
 static int acmf_duplex_handler(int argc, char **argv)
 {
     int duration = 5;
+    acmf_config_t hfp_fmt = {
+        .sample_rate = 0,
+        .channels = DUPLEX_FMT_CH,
+        .bits_per_sample = DUPLEX_FMT_BITS,
+    };
     acmf_handle_t *in_handle = NULL;
     acmf_handle_t *out_handle = NULL;
     lisa_device_t *speaker_dev = NULL;
     int written = 0;
     int ret = 0;
     bool speaker_owned = false;
+    bool pa_owned = false;
 
     if (argc >= 2) {
         duration = atoi(argv[1]);
@@ -744,15 +995,47 @@ static int acmf_duplex_handler(int argc, char **argv)
         return -1;
     }
 
+    if (s_duplex.speaker_task || s_duplex.speaker_queue) {
+        printf("Duplex speaker path is busy\n");
+        return -1;
+    }
+
     acmf_bt_set_profile(ACMF_BT_PROFILE_HFP);
 
-    in_handle = acmf_handle_open("bluetooth", ACMF_CAP_INPUT, &s_duplex_fmt);
+    in_handle = acmf_handle_open("bluetooth", ACMF_CAP_INPUT, &hfp_fmt);
     if (!in_handle) {
         printf("Failed to open bluetooth input handle\n");
         return -1;
     }
 
-    out_handle = acmf_handle_open("bluetooth", ACMF_CAP_OUTPUT, &s_duplex_fmt);
+    acmf_hw_config_t bt_hw = {0};
+    ret = acmf_handle_get_hw_config(in_handle, &bt_hw);
+    if (ret != 0) {
+        printf("Failed to query bluetooth HFP format: %d\n", ret);
+        ret = -1;
+        goto cleanup;
+    }
+
+    if ((bt_hw.sample_rate != DUPLEX_HFP_CVSD_RATE &&
+         bt_hw.sample_rate != DUPLEX_HFP_MSBC_RATE) ||
+        bt_hw.channels != DUPLEX_FMT_CH ||
+        bt_hw.bits_per_sample != DUPLEX_FMT_BITS) {
+        printf("Unsupported HFP codec for acmf_duplex: hw=%uHz/%uch/%ubit, need CVSD %uHz or mSBC %uHz, %uch/%ubit\n",
+               bt_hw.sample_rate, bt_hw.channels, bt_hw.bits_per_sample,
+               DUPLEX_HFP_CVSD_RATE, DUPLEX_HFP_MSBC_RATE,
+               DUPLEX_FMT_CH, DUPLEX_FMT_BITS);
+        ret = -1;
+        goto cleanup;
+    }
+    printf("HFP negotiated %s: hw=%uHz/%uch/%ubit\n",
+           bt_hw.sample_rate == DUPLEX_HFP_MSBC_RATE ? "mSBC" : "CVSD",
+           bt_hw.sample_rate, bt_hw.channels, bt_hw.bits_per_sample);
+
+    hfp_fmt.sample_rate = bt_hw.sample_rate;
+    hfp_fmt.channels = bt_hw.channels;
+    hfp_fmt.bits_per_sample = bt_hw.bits_per_sample;
+
+    out_handle = acmf_handle_open("bluetooth", ACMF_CAP_OUTPUT, &hfp_fmt);
     if (!out_handle) {
         printf("Failed to open bluetooth output handle\n");
         ret = -1;
@@ -768,23 +1051,24 @@ static int acmf_duplex_handler(int argc, char **argv)
 
     lisa_audio_play_config_t play_config = {
         .format = {
-            .sample_rate = convert_sample_rate(DUPLEX_FMT_RATE),
-            .channels = convert_channels(DUPLEX_FMT_CH),
-            .sample_bits = convert_bits(DUPLEX_FMT_BITS),
+            .sample_rate = convert_sample_rate(bt_hw.sample_rate),
+            .channels = convert_channels(bt_hw.channels),
+            .sample_bits = convert_bits(bt_hw.bits_per_sample),
         },
         .gain = {
             .analog_gain = -10,
             .digital_gain = -10,
         },
         .buffer_count = 3,
-        .buffer_samples = (uint16_t)(DUPLEX_FMT_RATE * 16 / 1000),
+        .buffer_samples = duplex_speaker_buffer_samples(bt_hw.sample_rate),
     };
 
+    lisa_audio_play_stop(speaker_dev);
     ret = lisa_audio_play_config(speaker_dev, &play_config);
     if (ret != 0) {
-        printf("Speaker config warning: %d, reusing current speaker state\n", ret);
-    } else {
-        speaker_owned = true;
+        printf("Speaker config failed: %d\n", ret);
+        ret = -1;
+        goto cleanup;
     }
 
     ret = lisa_audio_play_start(speaker_dev);
@@ -793,11 +1077,45 @@ static int acmf_duplex_handler(int argc, char **argv)
         ret = -1;
         goto cleanup;
     }
+    speaker_owned = true;
+
+#if CONFIG_APP_PLAYER
+    ret = shell_acmf_pa_on();
+    if (ret != 0) {
+        printf("Speaker PA on failed: %d\n", ret);
+        ret = -1;
+        goto cleanup;
+    }
+    pa_owned = true;
+#endif
+
     s_duplex.mic_samples = 0;
     s_duplex.played_samples = 0;
+    s_duplex.dropped_samples = 0;
     s_duplex.speaker_write_fail = 0;
     s_duplex.callback_busy = false;
+    s_duplex.speaker_stop = false;
     s_duplex.speaker_dev = speaker_dev;
+    s_duplex.speaker_buffer_samples = play_config.buffer_samples;
+    s_duplex.speaker_queue = xQueueCreate(DUPLEX_SPEAKER_QUEUE_DEPTH,
+                                          sizeof(duplex_speaker_msg_t));
+    if (s_duplex.speaker_queue == NULL) {
+        printf("Speaker queue create failed\n");
+        ret = -1;
+        goto cleanup;
+    }
+
+    if (xTaskCreate(duplex_speaker_task,
+                    "duplex_spk",
+                    DUPLEX_SPEAKER_TASK_STACK_SIZE,
+                    NULL,
+                    DUPLEX_SPEAKER_TASK_PRIORITY,
+                    &s_duplex.speaker_task) != pdPASS) {
+        printf("Speaker task create failed\n");
+        ret = -1;
+        goto cleanup;
+    }
+
     s_duplex.active = true;
 
     ret = acmf_handle_capture_register(in_handle, duplex_capture_cb, NULL);
@@ -807,18 +1125,14 @@ static int acmf_duplex_handler(int argc, char **argv)
         goto cleanup;
     }
 
-    int chunk_samples = DUPLEX_FRAME_SAMPLES;
-    if (chunk_samples <= 0 || chunk_samples > 512) {
-        chunk_samples = 60;
-    }
-    const int lut_len = sizeof(s_sine_1khz_8k) / sizeof(s_sine_1khz_8k[0]);
+    int chunk_samples = duplex_frame_samples(bt_hw.sample_rate);
     int16_t chunk[512];
-    int phase = 0;
+    float phase = 0.0f;
 
     printf("Duplex sample %ds @ %uHz/%uch, write chunk=%d samples...\n",
-           duration, DUPLEX_FMT_RATE, DUPLEX_FMT_CH, chunk_samples);
+           duration, bt_hw.sample_rate, bt_hw.channels, chunk_samples);
 
-    int total_samples = DUPLEX_FMT_RATE * duration;
+    int total_samples = (int)bt_hw.sample_rate * duration;
 
     while (written < total_samples) {
         int n = total_samples - written;
@@ -826,10 +1140,7 @@ static int acmf_duplex_handler(int argc, char **argv)
             n = chunk_samples;
         }
 
-        for (int i = 0; i < n; i++) {
-            chunk[i] = s_sine_1khz_8k[phase % lut_len];
-            phase++;
-        }
+        direct_bt_fill_tone(chunk, n, bt_hw.sample_rate, bt_hw.channels, &phase);
 
         ret = acmf_handle_write(out_handle,
                                 chunk,
@@ -853,19 +1164,38 @@ cleanup:
     for (int i = 0; i < 100 && s_duplex.callback_busy; i++) {
         lisa_thread_mdelay(1);
     }
+
+    s_duplex.speaker_stop = true;
+    if (s_duplex.speaker_queue) {
+        duplex_speaker_msg_t stop_msg = {0};
+        xQueueSend(s_duplex.speaker_queue, &stop_msg, 0);
+    }
+    for (int i = 0; i < 200 && s_duplex.speaker_task; i++) {
+        lisa_thread_mdelay(5);
+    }
+    if (out_handle) {
+        acmf_handle_close(out_handle);
+        out_handle = NULL;
+    }
+    if (in_handle) {
+        acmf_handle_close(in_handle);
+        in_handle = NULL;
+    }
+    if (s_duplex.speaker_queue && s_duplex.speaker_task == NULL) {
+        vQueueDelete(s_duplex.speaker_queue);
+        s_duplex.speaker_queue = NULL;
+    }
     s_duplex.speaker_dev = NULL;
     if (speaker_owned) {
         lisa_audio_play_stop(speaker_dev);
     }
-    if (out_handle) {
-        acmf_handle_close(out_handle);
-    }
-    if (in_handle) {
-        acmf_handle_close(in_handle);
-    }
+#if CONFIG_APP_PLAYER
+    shell_acmf_pa_off_if_owned(&pa_owned);
+#endif
 
-    printf("Duplex done: wrote %d samples, captured %d samples, played %d samples\n",
-           written, s_duplex.mic_samples, s_duplex.played_samples);
+    printf("Duplex done: wrote %d samples, captured %d samples, played %d samples, dropped %d, speaker_err %d\n",
+           written, s_duplex.mic_samples, s_duplex.played_samples,
+           s_duplex.dropped_samples, s_duplex.speaker_write_fail);
     return ret;
 }
 
@@ -957,6 +1287,18 @@ static int acmf_loopback_handler(int argc, char **argv)
         return -1;
     }
 
+    bool pa_owned = false;
+#if CONFIG_APP_PLAYER
+    ret = shell_acmf_pa_on_for_output(out_handle, &pa_owned);
+    if (ret != 0) {
+        printf("Speaker PA on failed: %d\n", ret);
+        acmf_handle_close(out_handle);
+        lisa_mem_free(s_rec.buf);
+        s_rec.buf = NULL;
+        return -1;
+    }
+#endif
+
     int written = 0;
     while (written < recorded) {
         int n = recorded - written;
@@ -972,6 +1314,9 @@ static int acmf_loopback_handler(int argc, char **argv)
     }
 
     acmf_handle_close(out_handle);
+#if CONFIG_APP_PLAYER
+    shell_acmf_pa_off_if_owned(&pa_owned);
+#endif
     lisa_mem_free(s_rec.buf);
     s_rec.buf = NULL;
 

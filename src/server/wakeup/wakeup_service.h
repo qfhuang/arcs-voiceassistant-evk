@@ -22,11 +22,9 @@ typedef enum {
 } wakeup_service_event_type_t;
 
 typedef enum {
-    WAKEUP_SERVICE_SENSITIVITY_LEVEL_0 = 0, /* 极易唤醒 */
-    WAKEUP_SERVICE_SENSITIVITY_LEVEL_1,     /* 易唤醒 */
-    WAKEUP_SERVICE_SENSITIVITY_LEVEL_2,     /* 默认档位 */
-    WAKEUP_SERVICE_SENSITIVITY_LEVEL_3,     /* 难唤醒 */
-    WAKEUP_SERVICE_SENSITIVITY_LEVEL_4,     /* 极难唤醒 */
+    WAKEUP_SERVICE_SENSITIVITY_LEVEL_0 = 0, /* 易唤醒 */
+    WAKEUP_SERVICE_SENSITIVITY_LEVEL_1,     /* 默认档位 */
+    WAKEUP_SERVICE_SENSITIVITY_LEVEL_2,     /* 难唤醒 */
 } wakeup_service_sensitivity_level_t;
 
 typedef enum {
@@ -109,6 +107,8 @@ algo_state_t wakeup_service_get_state(void);
 
 int wakeup_service_sensitivity_set(wakeup_service_sensitivity_level_t level);
 wakeup_service_sensitivity_level_t wakeup_service_sensitivity_get(void);
+int wakeup_service_fan_state_set(bool fan_on);
+bool wakeup_service_fan_state_get(void);
 
 int wakeup_service_result_cb_register(struct wakeup_service_result_node *entry);
 int wakeup_service_result_cb_unregister(struct wakeup_service_result_node *entry);

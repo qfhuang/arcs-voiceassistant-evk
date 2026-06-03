@@ -30,6 +30,16 @@ extern "C" {
 /* 数据长度限制 - 区分命令帧和音频帧以节省内存 */
 #define CDC_PROTO_MAX_CMD_DATA_SIZE     64      // 命令/响应/MD5最大数据长度
 
+/* START_RECORD 可选参数：本次启动唤醒算法参数 */
+#define CDC_WAKEUP_SENSITIVITY_EASY     0       // 易唤醒
+#define CDC_WAKEUP_SENSITIVITY_DEFAULT  1       // 默认档位
+#define CDC_WAKEUP_SENSITIVITY_HARD     2       // 难唤醒
+#define CDC_WAKEUP_SENSITIVITY_MAX      CDC_WAKEUP_SENSITIVITY_HARD
+
+#define CDC_ALGO_FAN_STATE_OFF          0       // 关风
+#define CDC_ALGO_FAN_STATE_ON           1       // 开风
+#define CDC_ALGO_FAN_STATE_DEFAULT      CDC_ALGO_FAN_STATE_OFF
+#define CDC_ALGO_FAN_STATE_MAX          CDC_ALGO_FAN_STATE_ON
 
 /* 数据类型定义 */
 typedef enum {
@@ -41,9 +51,10 @@ typedef enum {
 
 /* 命令码定义 */
 typedef enum {
-    CDC_CMD_START_RECORD    = 0x01,    // 开始录音
-    CDC_CMD_STOP_RECORD     = 0x02,    // 停止录音
-    CDC_CMD_QUERY_STATUS    = 0x03,    // 查询状态
+    CDC_CMD_START_RECORD          = 0x01, // 开始录音，可选灵敏度/开关风参数
+    CDC_CMD_STOP_RECORD           = 0x02, // 停止录音
+    CDC_CMD_QUERY_STATUS          = 0x03, // 查询状态
+    CDC_CMD_START_AUDIO_TRANSFER  = 0x04, // 设备通知PC开始传输音频，无需响应
 } cdc_cmd_id_t;
 
 /* 状态码定义 */

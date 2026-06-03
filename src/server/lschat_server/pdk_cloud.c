@@ -299,7 +299,7 @@ static void lsc_event_cb(lsc_event_e evt, void *data, uint32_t size, void *usr)
             memcpy(voice_cloud_token, data, size);
             voice_cloud_token[size] = 0;
         }
-        // pdk_msg_pub(PDK_MSG_LSCHAT_GOT_TOKEN, NULL, 0);
+        pdk_msg_pub(PDK_MSG_CLOUD_CLOUD_AUTH_SUCCESS, NULL, 0);
         break;
     case LSC_DATA_RECEIVED: {
         cJSON *root = (cJSON *)data;
@@ -387,7 +387,7 @@ static void pdk_audio_send_task(void *pvParameters)
 
         /* 当未启用发送时，检查缓冲区阈值 */
         if (!pcm_send_en) {
-           
+
             if (bytes_available < VOICE_CLOUD_RECORD_STREAM_BEFORE_DATA_LENGTH) {
                 /* 数据未达到阈值，等待后重试 */
                 vTaskDelay(pdMS_TO_TICKS(5));
@@ -631,10 +631,14 @@ int pdk_cloud_chat_start(struct pdk_cloud_chat_config *config)
     if (!cloud_init_done) {
         return -1;
     }
-    
+
     /* Disable audio sending first to prevent uploading wakeup word */
     pdk_pcm_send_disable();
-    
+
+#if CONFIG_SERVER_VOICE_LSCHAT_TTS_TEXT
+    lsc_stream_text_request_thread_abort_all();
+#endif
+
     /* Reset stream buffer to clear any cached audio data including wakeup word */
     xStreamBufferReset(g_record_stream_buffer);
 
@@ -686,6 +690,9 @@ int pdk_cloud_chat_stop(void)
         LOGE("session_voice_cancel failed");
         return ret;
     }
+#if CONFIG_SERVER_VOICE_LSCHAT_TTS_TEXT
+    lsc_stream_text_request_thread_abort_all();
+#endif
     pdk_pcm_send_disable();
 
     return ret;
@@ -754,10 +761,10 @@ int pdk_cloud_audio_recognition_start(void)
     if (!cloud_init_done) {
         return -1;
     }
-    
+
     /* Disable audio sending first to prevent uploading wakeup word */
     pdk_pcm_send_disable();
-    
+
     /* Reset stream buffer to clear any cached audio data including wakeup word */
     xStreamBufferReset(g_record_stream_buffer);
 
