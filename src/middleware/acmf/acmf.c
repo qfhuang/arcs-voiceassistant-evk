@@ -51,12 +51,12 @@ struct acmf_handle {
 
     /* Resamplers (NULL when rates match) */
     audio_resampler_t *wr_resampler;   /* user rate -> hw rate (write path) */
+    audio_resampler_t *wr_resampler_r; /* right channel when stereo is resampled */
     audio_resampler_t *rd_resampler;   /* hw rate -> user rate (read/capture) */
     int16_t *resample_buf;
     int resample_buf_samples;
 
-    /* Channel conversion buffer (NULL when channels match).
-     * Used for mono<->stereo upmix/downmix on write/read paths. */
+    /* Scratch buffer for mono<->stereo conversion and stereo resampling. */
     int16_t *channel_buf;
     int channel_buf_samples;
 
@@ -162,6 +162,71 @@ static int downmix_stereo_to_mono(const int16_t *src, int src_samples,
         dst[i] = (int16_t)((l + r) / 2);
     }
     return frames;
+}
+
+static int resample_stereo_interleaved(audio_resampler_t *left_rs,
+                                       audio_resampler_t *right_rs,
+                                       const int16_t *src,
+                                       int src_samples,
+                                       int16_t *dst,
+                                       int dst_cap,
+                                       int16_t *scratch,
+                                       int scratch_cap)
+{
+    int frames = src_samples / 2;
+    int out_cap_frames;
+    int needed_scratch;
+    int16_t *left_in;
+    int16_t *right_in;
+    int16_t *left_out;
+    int16_t *right_out;
+    int left_samples;
+    int right_samples;
+    int out_frames;
+
+    if (!left_rs || !right_rs || !src || !dst || frames <= 0 ||
+        (src_samples & 1) != 0) {
+        return -EINVAL;
+    }
+
+    out_cap_frames = audio_resample_get_out_samples(left_rs, frames);
+    if (out_cap_frames <= 0) {
+        out_cap_frames = frames;
+    }
+    if (dst_cap < out_cap_frames * 2) {
+        return -ENOMEM;
+    }
+
+    needed_scratch = (frames * 2) + (out_cap_frames * 2);
+    if (!scratch || scratch_cap < needed_scratch) {
+        return -ENOMEM;
+    }
+
+    left_in = scratch;
+    right_in = left_in + frames;
+    left_out = right_in + frames;
+    right_out = left_out + out_cap_frames;
+
+    for (int i = 0; i < frames; i++) {
+        left_in[i] = src[i * 2];
+        right_in[i] = src[i * 2 + 1];
+    }
+
+    left_samples = audio_resample_process(left_rs, left_in, frames,
+                                          left_out, out_cap_frames);
+    right_samples = audio_resample_process(right_rs, right_in, frames,
+                                           right_out, out_cap_frames);
+    if (left_samples <= 0 || right_samples <= 0) {
+        return (left_samples < right_samples) ? left_samples : right_samples;
+    }
+
+    out_frames = left_samples < right_samples ? left_samples : right_samples;
+    for (int i = 0; i < out_frames; i++) {
+        dst[i * 2] = left_out[i];
+        dst[i * 2 + 1] = right_out[i];
+    }
+
+    return out_frames * 2;
 }
 
 /* ------------------------------------------------------------------ */
@@ -486,7 +551,8 @@ acmf_handle_t *acmf_handle_open(const char *name, acmf_cap_t caps,
     link_handle(card, h);
 
     LISA_LOGI(TAG, "handle opened on '%s' fmt=%uHz/%uch/%ubit%s",
-              card->name, fmt->sample_rate, fmt->channels, fmt->bits_per_sample,
+              card->name, h->format.sample_rate, h->format.channels,
+              h->format.bits_per_sample,
               is_proxy ? " (proxy)" : "");
 
     ACMF_UNLOCK();
@@ -631,6 +697,7 @@ int acmf_handle_write(acmf_handle_t *handle, const int16_t *data, int samples)
     int (*write_fn)(void *, const int16_t *, int) = card->ops->write;
     void *ctx = card->ctx;
     audio_resampler_t *rs = handle->wr_resampler;
+    audio_resampler_t *rs_r = handle->wr_resampler_r;
     int16_t *rs_buf = handle->resample_buf;
     int rs_buf_cap = handle->resample_buf_samples;
     int16_t *ch_buf = handle->channel_buf;
@@ -672,12 +739,18 @@ int acmf_handle_write(acmf_handle_t *handle, const int16_t *data, int samples)
 
     /* Phase B: rate convert */
     if (rs) {
-        int needed_out_samples = audio_resample_get_out_samples(rs, src_samples);
+        int resample_input_samples = (user_ch == 2 && hw_ch == 2 && rs_r) ?
+                                     (src_samples / 2) : src_samples;
+        int needed_out_samples = audio_resample_get_out_samples(rs, resample_input_samples);
         int16_t *dst = rs_buf;
         int dst_cap = rs_buf_cap;
+        int out_samples;
 
         if (needed_out_samples <= 0) {
-            needed_out_samples = src_samples;
+            needed_out_samples = resample_input_samples;
+        }
+        if (user_ch == 2 && hw_ch == 2 && rs_r) {
+            needed_out_samples *= 2;
         }
 
         if (dst == NULL || needed_out_samples > dst_cap) {
@@ -692,7 +765,32 @@ int acmf_handle_write(acmf_handle_t *handle, const int16_t *data, int samples)
             temp_alloc2 = dst;
         }
 
-        int out_samples = audio_resample_process(rs, src, src_samples, dst, dst_cap);
+        if (user_ch == 2 && hw_ch == 2 && rs_r) {
+            int frames = src_samples / 2;
+            int out_cap_frames = needed_out_samples / 2;
+            int needed_scratch = (frames * 2) + (out_cap_frames * 2);
+            int16_t *scratch = ch_buf;
+            int scratch_cap = ch_buf_cap;
+
+            if (scratch == NULL || needed_scratch > scratch_cap) {
+                scratch = (int16_t *)lisa_mem_alloc((size_t)needed_scratch * sizeof(int16_t));
+                if (!scratch) {
+                    if (temp_alloc1) lisa_mem_free(temp_alloc1);
+                    if (temp_alloc2) lisa_mem_free(temp_alloc2);
+                    LISA_LOGE(TAG, "write stereo scratch buf alloc failed (%d samples)",
+                              needed_scratch);
+                    return -ENOMEM;
+                }
+                scratch_cap = needed_scratch;
+                temp_alloc1 = scratch;
+            }
+
+            out_samples = resample_stereo_interleaved(rs, rs_r, src, src_samples,
+                                                      dst, dst_cap,
+                                                      scratch, scratch_cap);
+        } else {
+            out_samples = audio_resample_process(rs, src, src_samples, dst, dst_cap);
+        }
         if (out_samples <= 0) {
             if (temp_alloc1) lisa_mem_free(temp_alloc1);
             if (temp_alloc2) lisa_mem_free(temp_alloc2);
@@ -1164,6 +1262,16 @@ static int handle_setup_resampler(acmf_handle_t *h)
 
     h->hw_config = hw;
 
+    if (h->format.sample_rate == 0) {
+        h->format.sample_rate = hw.sample_rate;
+    }
+    if (h->format.channels == 0) {
+        h->format.channels = hw.channels;
+    }
+    if (h->format.bits_per_sample == 0) {
+        h->format.bits_per_sample = hw.bits_per_sample;
+    }
+
     bool rate_match = (hw.sample_rate == h->format.sample_rate);
     bool ch_match = (hw.channels == h->format.channels);
 
@@ -1198,6 +1306,16 @@ static int handle_setup_resampler(acmf_handle_t *h)
             return -ENOMEM;
         }
 
+        if (h->format.channels == 2 && hw.channels == 2) {
+            h->wr_resampler_r = audio_resample_create(h->format.sample_rate, hw.sample_rate);
+            if (!h->wr_resampler_r) {
+                LISA_LOGE(TAG, "wr_resampler_r create failed %u->%u",
+                          h->format.sample_rate, hw.sample_rate);
+                handle_teardown_resampler(h);
+                return -ENOMEM;
+            }
+        }
+
         /* Read/capture path: hw rate -> user rate */
         h->rd_resampler = audio_resample_create(hw.sample_rate, h->format.sample_rate);
         if (!h->rd_resampler) {
@@ -1230,8 +1348,9 @@ static int handle_setup_resampler(acmf_handle_t *h)
      *   - upmix mono->stereo doubles sample count, so size = 2 * buf_samples
      *   - downmix stereo->mono halves it, fits within buf_samples
      * One buffer covers both directions. */
-    if (!ch_match) {
-        int ch_buf_samples = buf_samples * 2;
+    if (!ch_match || (h->format.channels == 2 && hw.channels == 2 && !rate_match)) {
+        int ch_buf_samples = (h->format.channels == 2 && hw.channels == 2 && !rate_match) ?
+                             (buf_samples * 4) : (buf_samples * 2);
         h->channel_buf = (int16_t *)lisa_mem_alloc(ch_buf_samples * sizeof(int16_t));
         if (!h->channel_buf) {
             LISA_LOGE(TAG, "channel buf alloc failed (%d samples)", ch_buf_samples);
@@ -1272,6 +1391,10 @@ static void handle_teardown_resampler(acmf_handle_t *h)
     if (h->wr_resampler) {
         audio_resample_destroy(h->wr_resampler);
         h->wr_resampler = NULL;
+    }
+    if (h->wr_resampler_r) {
+        audio_resample_destroy(h->wr_resampler_r);
+        h->wr_resampler_r = NULL;
     }
     if (h->rd_resampler) {
         audio_resample_destroy(h->rd_resampler);

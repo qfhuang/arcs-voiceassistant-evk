@@ -8,12 +8,15 @@ listenai_library_sources(
     kv.c
     # player.c
     sys.c
-    ble.c
     # app.c
     heap.c
     id_cmd.c
     # fs.c
     mic_bias.c
+)
+
+listenai_library_sources_ifdef(CONFIG_LISA_BLUETOOTH
+    ble.c
 )
 
 listenai_library_sources_ifdef(CONFIG_WIFI
@@ -71,4 +74,7 @@ listenai_library_sources_ifdef(CONFIG_LISA_HTTP
 
 listenai_library_sources_ifdef(CONFIG_VENDOR_STORAGE_ENABLE
     vendor.c
+)
+listenai_library_sources_ifdef(CONFIG_LISA_MODEM
+    net.c
 )

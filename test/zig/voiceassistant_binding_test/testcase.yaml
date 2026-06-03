@@ -1,0 +1,9 @@
+tests:
+  test.zig.voiceassistant_binding_test:
+    programmer: arcs
+    runner: uart
+    platform_allow:
+      - arcs_evb
+    log_analyzer:
+      type: "regex"
+      pattern: "ebus Zig binding runtime contract PASS"

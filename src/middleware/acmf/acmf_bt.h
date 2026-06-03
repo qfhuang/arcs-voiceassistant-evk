@@ -15,6 +15,7 @@ enum {
 /* Profile management */
 int acmf_bt_set_profile(int profile);
 int acmf_bt_get_profile(void);
+int acmf_bt_stop_stream(void);
 
 /* Profile capability — updated by bt_manager on profile link connect/disconnect.
  * Returns bitmask of ACMF_BT_PROFILE_CAP_* indicating which profiles are

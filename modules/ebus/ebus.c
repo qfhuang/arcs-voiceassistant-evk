@@ -26,6 +26,7 @@ typedef struct ebus_chn {
     void *bus;
     sys_dnode_t node;
     sys_dlist_t subscriber_list;
+    uint32_t ref_count;
     ebus_env_mutex_handle_t mutex;
 } ebus_chn_t;
 
@@ -35,6 +36,7 @@ typedef struct {
     ebus_subscribe_type_e type;
     uint32_t filter;
     sys_dnode_t node;
+    bool is_invalid;
 } ebus_chn_subscriber_t;
 
 typedef struct ebus_handle {
@@ -446,6 +448,7 @@ int ebus_message_subscribe(ebus_chn_t *chn, ebus_subscribe_type_e type, uint32_t
     subscriber->type = type;
     subscriber->filter = code;
     subscriber->user_data = user_data;
+    subscriber->is_invalid = false;
 
     ebus_env_mutex_lock(&chn->mutex, EBUS_ENV_MAX_DELAY);
     sys_dlist_append(&chn->subscriber_list, &subscriber->node);
@@ -463,8 +466,7 @@ int ebus_message_unsubscribe(ebus_chn_t *chn, ebus_chn_cb_t cb)
     SYS_DLIST_FOR_EACH_CONTAINER(&chn->subscriber_list, subscriber, node)
     {
         if (subscriber->cb == cb) {
-            sys_dlist_remove(&subscriber->node);
-            platform_free(subscriber);
+            subscriber->is_invalid = true;
         }
     }
     ebus_env_mutex_unlock(&chn->mutex);
@@ -473,16 +475,36 @@ int ebus_message_unsubscribe(ebus_chn_t *chn, ebus_chn_cb_t cb)
 
 int ebus_message_pub(ebus_chn_t *chn, uint32_t code, void *message, uint32_t msg_size)
 {
-    ebus_chn_subscriber_t *subscriber;
+    ebus_chn_subscriber_t *subscriber, *tmp;
 
     ebus_env_mutex_lock(&chn->mutex, EBUS_ENV_MAX_DELAY);
-    SYS_DLIST_FOR_EACH_CONTAINER(&chn->subscriber_list, subscriber, node)
+    chn->ref_count++;
+    SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&chn->subscriber_list, subscriber, tmp, node)
     {
-        if (((subscriber->filter == EBUS_EVENT_ALL) || (subscriber->filter == code)) && (subscriber->cb != NULL)) {
 
-            subscriber->cb(chn, code, message, msg_size, subscriber->user_data);
+        if(subscriber->is_invalid == false){
+            if ((subscriber->is_invalid == false) && (subscriber->type == EBUS_SUBSCRIBER_TYPE_SYNC)) {
+                if (((subscriber->filter == EBUS_EVENT_ALL) || (subscriber->filter == code)) && (subscriber->cb != NULL)) {
+    
+                    subscriber->cb(chn, code, message, msg_size, subscriber->user_data);
+                }
+    
+            } else {
+                EBUS_ERR("Unsupport subscriber type:%d", subscriber->type);
+            }
+        }
+
+        /* remove invalid subscriber only when ref_count is 1*/
+        if(subscriber->is_invalid){
+            if(chn->ref_count == 1){
+                sys_dlist_remove(&subscriber->node);
+                platform_free(subscriber);
+            }
+
+            continue;
         }
     }
+    chn->ref_count--;
     ebus_env_mutex_unlock(&chn->mutex);
     return 0;
 }

@@ -15,6 +15,8 @@
 #include "ipc_master.h"
 #include "ic_message.h"
 #include <stdbool.h>
+#include "FreeRTOS.h"
+#include "task.h"
 #if CONFIG_ACOMP_WAKEUP
 #include "wakeup_service.h"
 #include "wakeup_pdk_adapter.h"
@@ -65,6 +67,18 @@
 #endif
 
 #define AT_4G_UART_DEVICE              "uart0"        /* UART device name */
+#if CONFIG_LISA_MODEM && \
+    (!CONFIG_CHERRYUSB_HOST_CDC_ECM || \
+     !(defined(CONFIG_CHERRYUSB_HOST_CDC_ECM_NETIF) && CONFIG_CHERRYUSB_HOST_CDC_ECM_NETIF))
+#define PDK_MODEM_NEEDS_ASYNC_INIT     1
+#else
+#define PDK_MODEM_NEEDS_ASYNC_INIT     0
+#endif
+
+#if PDK_MODEM_NEEDS_ASYNC_INIT
+#define MODEM_INIT_TASK_STACK_SIZE     4096U
+#define MODEM_INIT_TASK_PRIORITY       4U
+#endif
 
 
 extern int lisa_shell_init(void);
@@ -92,6 +106,73 @@ cJSON_Hooks cjson_hooks = {
     .malloc_fn = cjson_malloc,
     .free_fn = cjson_free,
 };
+
+#if PDK_MODEM_NEEDS_ASYNC_INIT
+static TaskHandle_t s_modem_init_task = NULL;
+static volatile bool s_modem_init_task_running = false;
+
+static void pdk_modem_init_task_complete(bool ready)
+{
+    if (ready) {
+        pdk_msg_pub(PDK_MSG_SYSTEM_NETWORK_IP_READY, NULL, 0);
+    } else {
+        pdk_msg_pub(PDK_MSG_SYSTEM_NETWORK_MODEM_FAIL, NULL, 0);
+    }
+
+    s_modem_init_task = NULL;
+    s_modem_init_task_running = false;
+
+    vTaskDelete(NULL);
+}
+
+#if !CONFIG_CHERRYUSB_HOST_CDC_ECM
+static void pdk_modem_uart_init_task(void *arg)
+{
+    const char *uart_dev = (const char *)arg;
+
+    LISA_LOGI(TAG, "4G modem UART init task start");
+    pdk_modem_init_task_complete(lisa_modem_module_init(uart_dev));
+}
+#endif
+
+#if CONFIG_CHERRYUSB_HOST_CDC_ECM && \
+    !(defined(CONFIG_CHERRYUSB_HOST_CDC_ECM_NETIF) && CONFIG_CHERRYUSB_HOST_CDC_ECM_NETIF)
+static void pdk_modem_usb_at_init_task(void *arg)
+{
+    extern bool lisa_modem_usb_at_init(void);
+
+    (void)arg;
+
+    LISA_LOGI(TAG, "4G modem USB AT init task start");
+    pdk_modem_init_task_complete(lisa_modem_usb_at_init());
+}
+#endif
+
+static bool pdk_modem_start_init_task(TaskFunction_t task, const char *name, void *arg)
+{
+    bool already_started = false;
+
+    if (lisa_modem_get_default() || s_modem_init_task_running) {
+        already_started = true;
+    } else {
+        s_modem_init_task_running = true;
+    }
+
+    if (already_started) {
+        return true;
+    }
+
+    if (xTaskCreate(task, name, MODEM_INIT_TASK_STACK_SIZE, arg,
+                    MODEM_INIT_TASK_PRIORITY, &s_modem_init_task) != pdPASS) {
+        s_modem_init_task = NULL;
+        s_modem_init_task_running = false;
+        LISA_LOGE(TAG, "Failed to create %s task", name);
+        return false;
+    }
+
+    return true;
+}
+#endif
 
 #if CFG_NVS
 #if CONFIG_PARTITION_MANAGER
@@ -157,7 +238,7 @@ static int pdk_platform_init(void)
 {
     int ret;
 
-    
+
     // uint32_t time = xTaskGetTickCount();
     // const Config *config = config_init((const char *)0x300f0000);
     // time = xTaskGetTickCount() - time;
@@ -204,7 +285,7 @@ static int pdk_platform_init(void)
 #endif
 
     // Check if KV storage is already initialized (e.g., from factory reset)
-    lisa_kv_init();    
+    lisa_kv_init();
     app_datas_init();
 #ifdef CONFIG_CHERRYUSB_DEVICE
     user_usb_start();
@@ -228,7 +309,7 @@ static int pdk_platform_init(void)
     /* Initialize Socket Abstraction Layer */
     sal_init();
     #endif
-    
+
 #if CONFIG_LS_CHAT
     mcp_init();
 #endif
@@ -244,20 +325,21 @@ static int pdk_platform_init(void)
 #if CONFIG_LISA_MODEM
 #if CONFIG_CHERRYUSB_HOST_CDC_ECM
 #if defined(CONFIG_CHERRYUSB_HOST_CDC_ECM_NETIF) && CONFIG_CHERRYUSB_HOST_CDC_ECM_NETIF
-    (void)ec801e_ecm_netif_init();
+    if (!ec801e_ecm_netif_init()) {
+        pdk_msg_pub(PDK_MSG_SYSTEM_NETWORK_MODEM_FAIL, NULL, 0);
+    }
 #else
-    extern bool lisa_modem_usb_at_init(void);
-    if (lisa_modem_usb_at_init()) {
-        pdk_msg_pub(PDK_MSG_SYSTEM_NETWORK_IP_READY, NULL, 0);
+    if (!pdk_modem_start_init_task(pdk_modem_usb_at_init_task, "modem_usb_at", NULL)) {
+        pdk_msg_pub(PDK_MSG_SYSTEM_NETWORK_MODEM_FAIL, NULL, 0);
     }
 #endif
 #else
-    if (lisa_modem_module_init(AT_4G_UART_DEVICE)) {
-        pdk_msg_pub(PDK_MSG_SYSTEM_NETWORK_IP_READY, NULL, 0);
+    if (!pdk_modem_start_init_task(pdk_modem_uart_init_task, "modem_uart", (void *)AT_4G_UART_DEVICE)) {
+        pdk_msg_pub(PDK_MSG_SYSTEM_NETWORK_MODEM_FAIL, NULL, 0);
     }
 #endif
 #endif
- 
+
 #if CONFIG_LISA_BLUETOOTH && CONFIG_PDK_AUTO_INIT_BLUETOOTH
     LISA_LOGI(TAG, "BLE init start\n");
     lisa_bluetooth_init(NULL);
@@ -453,15 +535,3 @@ static int pdk_platform_init(void)
 }
 
 SYS_INIT(pdk_platform_init, SYS_INIT_LEVEL_PRE_APPLICATION, 60);
-
-#if CONFIG_LISA_FLASH_ARCS_HALT_REMOTE_CORE
-static int app_ipc_init(void)
-{
-    ic_lock_init();
-    ipc_master_init(NULL);
-
-    return 0;
-}
-
-SYS_INIT(app_ipc_init,SYS_INIT_LEVEL_PRE_DEVICES_INIT,5); /* 优先级 */
-#endif

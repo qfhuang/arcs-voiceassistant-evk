@@ -225,6 +225,19 @@ pmu_rstsrc_t HAL_PMU_GetSysResetCause(void);
 
 
 /**
+ * @brief Get the raw SYSRST_STATUS bitmap captured at SystemInit.
+ *
+ * Returns the latched bitmap (bit positions per pmu_rstsrc_t enum value),
+ * preserving all causes when multiple bits are set simultaneously. Prefer
+ * this over HAL_PMU_GetSysResetCause() when callers need to observe
+ * coexisting reset sources without priority-decoded loss.
+ *
+ * @return Raw SYSRST_STATUS bitmap (zero if no cause was latched).
+ */
+uint32_t HAL_PMU_GetSysResetCauseRaw(void);
+
+
+/**
  * @brief Get the wake-up cause.
  *
  * This function checks the PMU wake-up source register and returns the first

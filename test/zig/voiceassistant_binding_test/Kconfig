@@ -1,0 +1,4 @@
+# Project-level Zig binding contract test
+
+osource "$ARCS_BASE/Kconfig"
+rsource "../../../modules/ebus/Kconfig"

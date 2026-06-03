@@ -20,6 +20,10 @@
 #include "board.h"
 #include <stdbool.h>
 
+#if CONFIG_LISA_PM
+#include "lisa_pm.h"
+#endif
+
 #define LOG_TAG "lisa_pwm_arcs"
 #include <lisa_log.h>
 
@@ -1009,52 +1013,53 @@ static const lisa_pwm_api_t arcs_pwm_api = {
 /* ===== 设备初始化函数 ===== */
 
 /**
- * @brief PWM0 设备初始化函数
- *
- * 初始化 PWM0 控制器，包括：
- * - 获取 HAL 句柄
- * - 创建互斥锁
- * - 初始化 HAL PWM
- * - 使能 PWM 电源
- * - 配置引脚复用
- *
- * @return int LISA_DEVICE_OK 成功，其他值表示错误
+ * @brief OS 资源初始化（mutex），仅 _init 阶段调用一次，跨 suspend/resume 保留
  */
-static int arcs_pwm0_init(void)
+static int arcs_pwm_init_resources(lisa_pwm_priv_t *priv)
 {
-    /* 清空私有数据 */
-    memset(&pwm0_priv, 0, sizeof(lisa_pwm_priv_t));
+    priv->mutex = lisa_mutex_create();
+    if (!priv->mutex) {
+        LISA_LOGE(LOG_TAG, "Failed to create mutex");
+        return LISA_DEVICE_ERR_INIT_FAIL;
+    }
+    return LISA_DEVICE_OK;
+}
 
+/**
+ * @brief 幂等的 PWM0 HAL 硬件初始化
+ *
+ * 启动期 _init 与唤醒后 resume_restore 共用；只动 HAL / pinmux，
+ * 不分配 mutex / 堆内存。suspend 路径已先调
+ * HAL_GPT_PWMPowerControl(OFF) + HAL_GPT_PWMUninitialize，HAL 状态被清零，
+ * 重复 Initialize 无副作用。
+ */
+static int arcs_pwm0_init_hw(lisa_pwm_priv_t *priv)
+{
     /* 获取 HAL PWM 句柄 */
-    pwm0_priv.hal_handler = GPT0_PWM();
-    if (!pwm0_priv.hal_handler) {
+    priv->hal_handler = GPT0_PWM();
+    if (!priv->hal_handler) {
         LISA_LOGE(LOG_TAG, "Failed to get GPT0_PWM handler");
         return LISA_DEVICE_ERR_INIT_FAIL;
     }
 
-    /* 创建互斥锁 */
-    pwm0_priv.mutex = lisa_mutex_create();
-    if (!pwm0_priv.mutex) {
-        LISA_LOGE(LOG_TAG, "Failed to create mutex");
-        return LISA_DEVICE_ERR_INIT_FAIL;
-    }
-
     /* 初始化 HAL PWM */
-    if (HAL_GPT_PWMInitialize(pwm0_priv.hal_handler, NULL) != 0) {
+    if (HAL_GPT_PWMInitialize(priv->hal_handler, NULL) != 0) {
         LISA_LOGE(LOG_TAG, "Failed to initialize GPT PWM");
         return LISA_DEVICE_ERR_INIT_FAIL;
     }
 
     /* 使能 PWM 电源 */
-    if (HAL_GPT_PWMPowerControl(pwm0_priv.hal_handler, CSK_POWER_FULL) != 0) {
+    if (HAL_GPT_PWMPowerControl(priv->hal_handler, CSK_POWER_FULL) != 0) {
         LISA_LOGE(LOG_TAG, "Failed to power on GPT PWM");
         return LISA_DEVICE_ERR_INIT_FAIL;
     }
 
     /* 设置最大通道数 */
-    pwm0_priv.max_channels = MAX_PWM_CHANNELS;
+    priv->max_channels = MAX_PWM_CHANNELS;
 
-    /* 初始化所有通道为默认配置（正常极性） */
+    /* 初始化所有通道为默认配置（正常极性）。
+     * 唤醒路径下硬件已被 PowerControl(OFF) 重置，逻辑通道状态也必须随之清零，
+     * 强制应用 wake 后重新 configure() + set() 才能重新出波形。*/
     for (uint32_t i = 0; i < MAX_PWM_CHANNELS; i++) {
         pwm0_priv.channels[i].mode = LISA_PWM_MODE_EDGE_ALIGNED;
         pwm0_priv.channels[i].polarity = LISA_PWM_POLARITY_NORMAL;
@@ -1067,16 +1072,135 @@ static int arcs_pwm0_init(void)
 
     lisa_pwm_pinmux();
 
+    return LISA_DEVICE_OK;
+}
+
+/**
+ * @brief PWM0 设备初始化函数
+ *
+ * 初始化 PWM0 控制器：
+ * - 创建互斥锁（_init_resources，仅一次）
+ * - 获取 HAL 句柄 / Initialize / PowerControl / pinmux（_init_hw，幂等）
+ *
+ * @return int LISA_DEVICE_OK 成功，其他值表示错误
+ */
+static int arcs_pwm0_init(void)
+{
+    /* 清空私有数据 */
+    memset(&pwm0_priv, 0, sizeof(lisa_pwm_priv_t));
+
+    int ret = arcs_pwm_init_resources(&pwm0_priv);
+    if (ret != LISA_DEVICE_OK) {
+        return ret;
+    }
+
+    ret = arcs_pwm0_init_hw(&pwm0_priv);
+    if (ret != LISA_DEVICE_OK) {
+        return ret;
+    }
+
     LISA_LOGI(LOG_TAG, "PWM0 initialized successfully (max_channels=%lu)", pwm0_priv.max_channels);
 
     return LISA_DEVICE_OK;
 }
 
+#if CONFIG_LISA_PM
+/* ===== System PM 三回调 =====
+ *
+ * 契约（详见 docs/superpowers/specs/2026-05-12-lisa-device-pm-ops-design.md §6.2）：
+ * - check_idle 只读 priv->channels[i].enabled；任一通道 enabled 即代表应用要求
+ *   PWM 输出（含 0%/100% 边界态——逻辑上仍 enabled），禁止 AUTO_LIGHT_SLEEP。
+ *   不取 mutex / 不读 HAL，避免在 PM 临界区阻塞或递归。
+ * - prepare_suspend 调 HAL_GPT_PWMPowerControl(OFF) + HAL_GPT_PWMUninitialize 清
+ *   HAL 时钟门 / 寄存器；priv->mutex 跨睡眠保留（PM 临界区禁中断，绝不在此
+ *   销毁 OS 句柄）。每通道 configured / enabled 清零，强制应用 wake 后重新
+ *   configure() + set()。
+ * - resume_restore 复用 arcs_pwm0_init_hw，把 HAL 拉回 _init 出口形态。
+ *
+ * Red-line check（spec §5）：
+ *   1) _init_hw 不调 lisa_mutex_create / sem_create / 堆分配          ✓
+ *   2) prepare_suspend 不释放 mutex                                    ✓
+ *   3) prepare_suspend 不调 lisa_mem_free（本驱动无堆 buffer）          ✓
+ *   4) prepare_suspend memset 只清通道业务字段，priv->mutex 保留        ✓
+ *   5) resume_restore 不重建 OS 资源                                    ✓
+ *   6) check_idle 只读 priv，无 lock / HAL / log                        ✓
+ *   7) _init_hw 幂等：suspend 已先 PowerControl(OFF) + Uninitialize；
+ *      启动期首次调用 HAL 状态本就为零                                  ✓
+ */
+static int32_t arcs_pwm_pm_check_idle(void *ctx)
+{
+    lisa_pwm_priv_t *priv = (lisa_pwm_priv_t *)ctx;
+    if (priv == NULL) {
+        return 1; /* 上下文异常时允许睡眠，不阻塞整机 */
+    }
+    for (uint32_t i = 0; i < priv->max_channels; i++) {
+        if (priv->channels[i].enabled) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int32_t arcs_pwm_pm_prepare_suspend(void *ctx)
+{
+    lisa_pwm_priv_t *priv = (lisa_pwm_priv_t *)ctx;
+    if (priv == NULL || priv->hal_handler == NULL) {
+        return 0;
+    }
+
+    /* 逐通道下电：先 DisablePWM 兜底（check_idle 已确保此处 enabled 全 false，
+     * 但若被 prepare 强行调用，仍要保证 HAL 不留波形）；再清逻辑标志 */
+    for (uint32_t i = 0; i < priv->max_channels; i++) {
+        if (priv->channels[i].configured) {
+            HAL_GPT_DisablePWM(priv->hal_handler, channel_to_hal_channel(i));
+        }
+        priv->channels[i].configured = false;
+        priv->channels[i].enabled = false;
+        priv->channels[i].frequency_hz = 0;
+        priv->channels[i].duty_cycle_percent = 0;
+        priv->channels[i].clk_div_shift = 0;
+        priv->channels[i].polarity = LISA_PWM_POLARITY_NORMAL;
+    }
+
+    /* 顺序：先 PowerControl(OFF) 再 Uninitialize（与 lisa_uart / lisa_i2c 同；
+     * PowerControl(OFF) 内部会读 INITIALIZED 状态，反向调用会失败）*/
+    HAL_GPT_PWMPowerControl(priv->hal_handler, CSK_POWER_OFF);
+    HAL_GPT_PWMUninitialize(priv->hal_handler);
+
+    return 0;
+}
+
+static int32_t arcs_pwm_pm_resume_restore(void *ctx)
+{
+    lisa_pwm_priv_t *priv = (lisa_pwm_priv_t *)ctx;
+    if (priv == NULL) {
+        return -1;
+    }
+    return arcs_pwm0_init_hw(priv);
+}
+
+static const lisa_pm_system_ops_t arcs_pwm0_pm_ops = {
+    .check_idle      = arcs_pwm_pm_check_idle,
+    .prepare_suspend = arcs_pwm_pm_prepare_suspend,
+    .resume_restore  = arcs_pwm_pm_resume_restore,
+};
+#endif /* CONFIG_LISA_PM */
+
 /* ===== 设备注册 ===== */
-LISA_DEVICE_REGISTER(pwm0,                        /* 设备名称 */
-                     &arcs_pwm_api,               /* API指针 */
-                     &pwm0_priv,                  /* 私有数据指针 */
-                     NULL,                        /* 用户数据 */
-                     arcs_pwm0_init,              /* 初始化函数 */
-                     LISA_DEVICE_LEVEL_NORMAL,    /* 级别 */
-                     LISA_DEVICE_PRIORITY_NORMAL); /* 优先级 */
+
+#if CONFIG_LISA_PM
+#define ARCS_PWM0_PM_OPS_PTR (&arcs_pwm0_pm_ops)
+#else
+#define ARCS_PWM0_PM_OPS_PTR NULL
+#endif
+
+LISA_DEVICE_REGISTER_PM(pwm0,                        /* 设备名称 */
+                        &arcs_pwm_api,               /* API指针 */
+                        &pwm0_priv,                  /* 私有数据指针 */
+                        NULL,                        /* 用户数据 */
+                        arcs_pwm0_init,              /* 初始化函数 */
+                        LISA_DEVICE_LEVEL_NORMAL,    /* 级别 */
+                        LISA_DEVICE_PRIORITY_NORMAL, /* 优先级 */
+                        ARCS_PWM0_PM_OPS_PTR,        /* system PM ops */
+                        NULL);                       /* wakeup ops */
+

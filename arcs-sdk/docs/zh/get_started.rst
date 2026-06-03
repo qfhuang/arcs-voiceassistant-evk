@@ -20,7 +20,10 @@
 .. code-block:: shell
 
    sudo apt update
-   sudo apt install -y wget bzip2 python3 git
+   sudo apt install -y wget bzip2 python3 git vim-common
+
+.. note::
+   ``vim-common`` 提供 ``tools/mkhdr/mkhdr.sh`` 写 image header 所需的 ``xxd`` 命令。
 
 自动搭建（推荐）
 ----------------
@@ -36,7 +39,7 @@
 - 检测工具链环境变量，已有有效配置则直接使用，不覆盖
 - 工具链缺失时自动查找或下载安装
 - 设置环境变量（``NUCLEI_TOOLCHAIN_PATH``、``LISTENAI_TOOLS_PATH``、``PATH``）
-- 检测子模块状态，有异常时提示修复命令
+- 检测子模块状态，有异常时提示修复命令（`labs/zig/adapter` 已随主仓分发，不需要单独初始化）
 
 已就绪的环境 source 后秒完成，可重复执行。
 

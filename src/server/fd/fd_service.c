@@ -126,6 +126,30 @@ static void fd_service_result_handler(uint32_t event, void *event_data, uint32_t
     fd_service_dispatch(result);
 }
 
+static int fd_service_ensure_acomp_ready(void)
+{
+    int ret;
+
+    if (g_fd_state.acomp_ready) {
+        return 0;
+    }
+
+    ret = acomp_fd_init();
+    if (ret != ACOMP_ERR_OK) {
+        LOGE("acomp_fd_init failed: %d", ret);
+        return ret;
+    }
+
+    ret = acomp_fd_add_callback(FD_CB_EVENT_ENGINE_RLT, fd_service_result_handler, NULL);
+    if (ret != ACOMP_ERR_OK) {
+        LOGE("acomp_fd_add_callback failed: %d", ret);
+        acomp_fd_deinit();
+        return ret;
+    }
+    g_fd_state.acomp_ready = true;
+    return 0;
+}
+
 static int fd_service_prepare_runtime(void)
 {
     int ret;
@@ -138,20 +162,9 @@ static int fd_service_prepare_runtime(void)
         .kick_policy = 1,
     };
 
-    if (!g_fd_state.acomp_ready) {
-        ret = acomp_fd_init();
-        if (ret != ACOMP_ERR_OK) {
-            LOGE("acomp_fd_init failed: %d", ret);
-            return ret;
-        }
-
-        ret = acomp_fd_add_callback(FD_CB_EVENT_ENGINE_RLT, fd_service_result_handler, NULL);
-        if (ret != ACOMP_ERR_OK) {
-            LOGE("acomp_fd_add_callback failed: %d", ret);
-            acomp_fd_deinit();
-            return ret;
-        }
-        g_fd_state.acomp_ready = true;
+    ret = fd_service_ensure_acomp_ready();
+    if (ret != 0) {
+        return ret;
     }
 
     if (!g_fd_state.stream_enabled) {
@@ -166,7 +179,7 @@ static int fd_service_prepare_runtime(void)
     return 0;
 }
 
-static void fd_service_teardown_runtime(void)
+static void fd_service_disable_stream(void)
 {
     int ret;
 
@@ -177,6 +190,11 @@ static void fd_service_teardown_runtime(void)
         }
         g_fd_state.stream_enabled = false;
     }
+}
+
+static void fd_service_deinit_acomp(void)
+{
+    int ret;
 
     if (g_fd_state.acomp_ready) {
         ret = acomp_fd_remove_callback(fd_service_result_handler);
@@ -286,7 +304,7 @@ int fd_service_start(void)
 err_cleanup:
     (void)acomp_fd_cleanup();
 err_runtime:
-    fd_service_teardown_runtime();
+    fd_service_disable_stream();
 err_state:
     g_fd_state.state = ALGO_STATE_ERROR;
     return ret;
@@ -301,7 +319,7 @@ int fd_service_stop(void)
     }
 
     if (g_fd_state.state == ALGO_STATE_UNINIT || g_fd_state.state == ALGO_STATE_STOPPED) {
-        fd_service_teardown_runtime();
+        fd_service_disable_stream();
         g_fd_state.state = ALGO_STATE_STOPPED;
         return 0;
     }
@@ -323,7 +341,7 @@ int fd_service_stop(void)
         LOGW("acomp_fd_cleanup returned %d", ret);
     }
 
-    fd_service_teardown_runtime();
+    fd_service_disable_stream();
     g_fd_state.state = ALGO_STATE_STOPPED;
     return 0;
 }
@@ -335,6 +353,7 @@ int fd_service_deinit(void)
     }
 
     (void)fd_service_stop();
+    fd_service_deinit_acomp();
     g_fd_state.initialized = false;
     g_fd_state.state = ALGO_STATE_UNINIT;
     return 0;
