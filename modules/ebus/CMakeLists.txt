@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 
+include(${CMAKE_CURRENT_SOURCE_DIR}/zig/register.cmake)
+
 # 检查是否在扫描笔工程中构建
 if(DEFINED ENV{ARCS_BASE})
     # 扫描笔工程环境下的构建

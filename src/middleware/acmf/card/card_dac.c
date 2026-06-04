@@ -26,6 +26,10 @@
 #define DAC_HW_RATE_DEFAULT 16000
 #define DAC_HW_CHANNELS     1
 #define DAC_HW_BITS         16
+#define DAC_BUFFER_COUNT    3U
+#define DAC_BUFFER_MS       16U
+#define DAC_GAIN_ANALOG     6
+#define DAC_GAIN_DIGITAL    (-20)
 
 struct dac_ctx {
     uint32_t rate;
@@ -33,10 +37,84 @@ struct dac_ctx {
     bool prepared;
 #else
     lisa_device_t *dev;
+    bool playback_started;
 #endif
 };
 
 static struct dac_ctx s_dac_ctx;
+
+#ifndef CONFIG_ACMF_CARD_DAC_USE_TUNNER
+static lisa_audio_rate_t dac_rate_to_lisa(uint32_t rate)
+{
+    switch (rate) {
+    case 8000U:  return LISA_AUDIO_RATE_8K;
+    case 16000U: return LISA_AUDIO_RATE_16K;
+    case 24000U: return LISA_AUDIO_RATE_24K;
+    case 32000U: return LISA_AUDIO_RATE_32K;
+    case 48000U: return LISA_AUDIO_RATE_48K;
+    case 96000U: return LISA_AUDIO_RATE_96K;
+    default:     return LISA_AUDIO_RATE_16K;
+    }
+}
+
+static uint16_t dac_buffer_samples(uint32_t rate)
+{
+    uint32_t samples = (rate * DAC_BUFFER_MS) / 1000U;
+
+    if (samples == 0U) {
+        samples = 1U;
+    } else if (samples > 0xFFFFU) {
+        samples = 0xFFFFU;
+    }
+
+    return (uint16_t)samples;
+}
+
+static int dac_prepare_lisa_audio(struct dac_ctx *c)
+{
+    lisa_audio_status_t status = LISA_AUDIO_STATUS_IDLE;
+    lisa_audio_play_config_t play_config = {
+        .format = {
+            .sample_rate = dac_rate_to_lisa(c->rate),
+            .channels = LISA_AUDIO_CH_LEFT,
+            .sample_bits = LISA_AUDIO_BIT_16,
+        },
+        .gain = {
+            .analog_gain = DAC_GAIN_ANALOG,
+            .digital_gain = DAC_GAIN_DIGITAL,
+        },
+        .buffer_count = DAC_BUFFER_COUNT,
+        .buffer_samples = dac_buffer_samples(c->rate),
+    };
+    int ret;
+
+    ret = lisa_audio_ioctl(c->dev, LISA_AUDIO_IOCTL_PLAY_GET_STATUS, &status);
+    if (ret != LISA_DEVICE_OK) {
+        LISA_LOGE(TAG, "get play status failed: %d", ret);
+        return ret;
+    }
+
+    if (status != LISA_AUDIO_STATUS_IDLE) {
+        LISA_LOGI(TAG, "reuse running lisa_audio playback, status=%d", status);
+        return 0;
+    }
+
+    ret = lisa_audio_play_config(c->dev, &play_config);
+    if (ret != LISA_DEVICE_OK) {
+        LISA_LOGE(TAG, "play config failed: %d", ret);
+        return ret;
+    }
+
+    ret = lisa_audio_play_start(c->dev);
+    if (ret != LISA_DEVICE_OK) {
+        LISA_LOGE(TAG, "play start failed: %d", ret);
+        return ret;
+    }
+
+    c->playback_started = true;
+    return 0;
+}
+#endif
 
 static int dac_open(void *ctx)
 {
@@ -66,6 +144,11 @@ static int dac_open(void *ctx)
         LISA_LOGE(TAG, "failed to get audio0 device");
         return -ENODEV;
     }
+    int ret = dac_prepare_lisa_audio(c);
+    if (ret != 0) {
+        c->dev = NULL;
+        return ret;
+    }
     LISA_LOGI(TAG, "opened (lisa_audio) %uHz", c->rate);
 #endif
     return 0;
@@ -83,6 +166,10 @@ static void dac_close(void *ctx)
         c->prepared = false;
     }
 #else
+    if (c->playback_started && c->dev) {
+        lisa_audio_play_stop(c->dev);
+        c->playback_started = false;
+    }
     c->dev = NULL;
 #endif
     LISA_LOGI(TAG, "closed");

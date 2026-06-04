@@ -115,13 +115,18 @@ extern uint16_t net_ip_chksum(const void *dataptr, int len);
 #ifdef CFG_SHORT_TCP_WND
 #define TCP_WND                       (12 * TCP_MSS)
 #else
-#define TCP_WND                       (20 * TCP_MSS)
+#define TCP_WND                       (128 * TCP_MSS)
 #endif
 
 #define TCP_SND_BUF                   (4 * MAC_TXQ_DEPTH * TCP_MSS)
 
 #define TCP_QUEUE_OOSEQ               1
-//#define TCP_OOSEQ_MAX_BYTES           (2 * MAC_TXQ_DEPTH * TCP_MSS)
+#ifdef CONFIG_APP_NET_TYPE_4G
+/* Keep ooseq enabled for 4G throughput, but cap queued out-of-order data to
+ * reduce lwIP ooseq window edge cases under weak-network reordering. */
+#define TCP_OOSEQ_MAX_BYTES           (32 * TCP_MSS)
+#define TCP_OOSEQ_MAX_PBUFS           48
+#endif
 //#define LWIP_TCP_SACK_OUT             1
 #define MEMP_NUM_TCP_SEG              ((4 * TCP_SND_BUF) / TCP_MSS)
 #define MEMP_NUM_PBUF_NET             (TCP_SND_BUF / TCP_MSS)
@@ -327,7 +332,7 @@ static inline uint32_t timeout_from_offered(uint32_t lease, uint32_t min)
 /**
  * LWIP_TCP_SACK_OUT==1: TCP will support sending selective acknowledgements (SACKs).
  */
-#define LWIP_TCP_SACK_OUT               1
+#define LWIP_TCP_SACK_OUT               TCP_QUEUE_OOSEQ
 
 /**
  * LWIP_TCP_RTO_TIME: Initial TCP retransmission timeout (ms).

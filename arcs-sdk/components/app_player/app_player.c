@@ -30,11 +30,11 @@
 #endif
 
 // 注意：互斥锁宏和数据结构已移到 app_player_internal.h
-PlayerErr lisa_player_cache_config(void)
-{
-    LISA_LOGI(TAG, "config cache size: %u", (unsigned int)APP_PLAYER_CACHE_SIZE);
-    return lisa_player_cache_set(APP_PLAYER_CACHE_SIZE);
-}
+// __attribute__((weak)) PlayerErr lisa_player_cache_config(void)
+// {
+//     LISA_LOGI(TAG, "config cache size: %u", (unsigned int)APP_PLAYER_CACHE_SIZE);
+//     return lisa_player_cache_set(APP_PLAYER_CACHE_SIZE);
+// }
 
 /**
  * @brief 全局播放器 ID 计数器
@@ -1129,6 +1129,23 @@ int app_player_reset(app_player_t *player)
     app_player_focus_release(player, true);
 #endif
 
+    return APP_PLAYER_OK;
+}
+
+int app_player_set_decode_prepared_count(app_player_t *player, uint32_t count)
+{
+    if (!player || count == 0) {
+        LISA_LOGE(TAG, "Set prepared count failed: invalid param");
+        return APP_PLAYER_ERR_INVALID_PARAM;
+    }
+
+    PlayerErr ret = lisa_player_set_decode_prepared_count(player->hld, count);
+    if (ret != PLAYER_OK) {
+        LISA_LOGE(TAG, "Set prepared count failed: %d", ret);
+        return APP_PLAYER_ERR_INVALID_PARAM;
+    }
+
+    LISA_LOGI(TAG, "Set prepared count: %s, count=%u", player->name, count);
     return APP_PLAYER_OK;
 }
 

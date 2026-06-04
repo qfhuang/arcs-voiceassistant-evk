@@ -8,7 +8,6 @@ listenai_library_sources(
     kv.c
     # player.c
     sys.c
-    ble.c
     # app.c
     heap.c
     id_cmd.c
@@ -17,6 +16,10 @@ listenai_library_sources(
     http_speed_test.c
     mp3_test.c
     modemcell.c
+)
+
+listenai_library_sources_ifdef(CONFIG_LISA_BLUETOOTH
+    ble.c
 )
 
 listenai_library_sources_ifdef(CONFIG_WIFI
@@ -74,4 +77,7 @@ listenai_library_sources_ifdef(CONFIG_LISA_HTTP
 
 listenai_library_sources_ifdef(CONFIG_VENDOR_STORAGE_ENABLE
     vendor.c
+)
+listenai_library_sources_ifdef(CONFIG_LISA_MODEM
+    net.c
 )

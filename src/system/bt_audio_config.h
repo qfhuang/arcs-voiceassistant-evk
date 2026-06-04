@@ -97,7 +97,7 @@
 //#/// LE Power Control
 #define  BLE_PWR_CTRL              (1)
 
-//# Maximum number of advertising BLE activities 
+//# Maximum number of advertising BLE activities
 #define  BLE_ACTIVITY_ADV_MAX      (1)
 //# Maximum number of scan BLE activities
 #define  BLE_ACTIVITY_SCAN_MAX     (1)
@@ -136,9 +136,13 @@
 #define  HSP_PRESENT               1
 //# phonebook via HFP
 #define  HFP_PB_PRESENT            1
-//# max hf connections 
+//# max hf connections
 #define  HFP_MAX_CON               2
+#ifdef CONFIG_LISA_BLUETOOTH_HFP_MSBC_SUPPORT
 #define  HFP_MSBC_EN               1
+#else
+#define  HFP_MSBC_EN               0
+#endif
 
 //# PBAP profile
 #define  BT_PBAP_PRESENT           0

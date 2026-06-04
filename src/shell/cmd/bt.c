@@ -69,12 +69,6 @@ static void shell_on_event(int event)
     case BT_EVT_VOL_DOWN:
         evt_str = "VOL_DOWN";
         break;
-    case BT_EVT_CALL_ACCEPT:
-        evt_str = "CALL_ACCEPT";
-        break;
-    case BT_EVT_CALL_REJECT:
-        evt_str = "CALL_REJECT";
-        break;
     default:
         evt_str = "UNKNOWN";
         break;

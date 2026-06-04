@@ -29,6 +29,7 @@ enum {
     PDK_DOMAIN_PLAY_CONTROL,
     PDK_DOMAIN_SCAN,  /* 扫描域 */
     PDK_DOMAIN_FD,
+    PDK_DOMAIN_PALM,
     PDK_DOMAIN_MAX,
 };
 
@@ -88,6 +89,7 @@ enum {
     PDK_MSG_SYSTEM_NETWORK_PROBE_SUCCESS,
     PDK_MSG_SYSTEM_NETWORK_PROBE_FAIL,
     PDK_MSG_SYSTEM_NETWORK_IP_READY, /* 通用网络IP就绪（4G/WiFi等） */
+    PDK_MSG_SYSTEM_NETWORK_MODEM_FAIL,
     PDK_MSG_SYSTEM_WORK_MODE_CHANGED, /* int32_t: 新工作模式 0-4 */
     PDK_MSG_SYSTEM_MAX,
 
@@ -107,6 +109,7 @@ enum {
     /* Platform事件 */
     PDK_MSG_PLATFORM_START = PDK_MSG_ID(PDK_DOMAIN_PLATFORM, 0),
     PDK_MSG_PLATFORM_READY = PDK_MSG_PLATFORM_START,
+    PDK_MSG_DEVICE_READY,
     PDK_MSG_PLATFORM_MAX,
 
     /* WIFI事件 */
@@ -154,6 +157,12 @@ enum {
     PDK_MSG_FD_NO_FACE,                   /* fd_service_result_t * */
     PDK_MSG_FD_MAX,
 
+    /* Palm事件 */
+    PDK_MSG_PALM_START = PDK_MSG_ID(PDK_DOMAIN_PALM, 0),
+    PDK_MSG_PALM_RESULT = PDK_MSG_PALM_START, /* palm_service_result_t * */
+    PDK_MSG_PALM_NO_PALM,                     /* palm_service_result_t * */
+    PDK_MSG_PALM_MAX,
+
     /* LSChat事件 */
     PDK_MSG_CLOUD_START = PDK_MSG_ID(PDK_DOMAIN_CLOUD, 0),
     PDK_MSG_CLOUD_CONNECTING = PDK_MSG_CLOUD_START,
@@ -199,6 +208,7 @@ enum {
     PDK_MSG_PLAYER_TTS_PLAYING,
     PDK_MSG_PLAYER_TTS_PAUSED,
     PDK_MSG_PLAYER_TTS_STOPED,
+    PDK_MSG_PLAYER_TTS_ERROR,
     PDK_MSG_PLAYER_MAX,
 
     /* Record事件 */

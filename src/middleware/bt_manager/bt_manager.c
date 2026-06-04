@@ -100,6 +100,8 @@ static void saved_devices_clear(void);
 static bool saved_devices_find_name(const char *addr, char *name, size_t name_size);
 static void clear_pending_connect_addr(void);
 static void source_connectable_set(bool enable);
+static void notify_profile_state_change(int changed_profile);
+static void notify_bt_event(int event);
 
 /* ======== State ======== */
 static bt_manager_callbacks_t s_cbs = {0};
@@ -115,6 +117,8 @@ static TimerHandle_t s_reconnect_timer = NULL;
 static TimerHandle_t s_connect_timer = NULL;
 static bool s_has_a2dp = false;
 static bool s_has_hfp = false;
+static int s_support_a2dp = -1;
+static int s_support_hfp = -1;
 static bool s_scanning = false;
 static bool s_local_disconnect_pending = false;
 static char s_pending_connect_addr[18] = {0};
@@ -218,6 +222,52 @@ static void source_connectable_set(bool enable)
 #else
     (void)enable;
 #endif
+}
+
+static void fill_profile_state(bt_profile_state_t *state)
+{
+    if (!state) {
+        return;
+    }
+
+    state->a2dp = s_has_a2dp ? 1 : 0;
+    state->hfp = s_has_hfp ? 1 : 0;
+}
+
+static void fill_profile_info(bt_profile_info_t *info)
+{
+    if (!info) {
+        return;
+    }
+
+    info->a2dp_support = s_support_a2dp;
+    info->hfp_support = s_support_hfp;
+    info->a2dp_state = s_has_a2dp ? 1 : 0;
+    info->hfp_state = s_has_hfp ? 1 : 0;
+}
+
+static void notify_profile_state_change(int changed_profile)
+{
+    bt_profile_state_t state;
+
+    if (!s_cbs.on_profile_state_change) {
+        return;
+    }
+
+    fill_profile_state(&state);
+    s_cbs.on_profile_state_change(&state, changed_profile);
+}
+
+static void notify_bt_event(int event)
+{
+    if (event < 0) {
+        return;
+    }
+
+    if (s_cbs.on_event) {
+        s_cbs.on_event(event);
+    }
+    pdk_msg_pub(PDK_MSG_BT_EVENT, &event, sizeof(event));
 }
 
 /* ======== Address helpers ======== */
@@ -1132,6 +1182,8 @@ static void on_bt_connected(uint8_t conidx, uint16_t conhdl, const gap_bdaddr_t 
     s_conn_state = BT_STATE_CONNECTING;
     s_has_a2dp = false;
     s_has_hfp = false;
+    s_support_a2dp = -1;
+    s_support_hfp = -1;
     memset(&s_connected_dev, 0, sizeof(s_connected_dev));
 
     addr_bytes_to_str(peer_addr->addr, s_connected_dev.addr);
@@ -1167,6 +1219,7 @@ static void on_bt_disconnected(uint8_t conidx, uint16_t conhdl, uint16_t reason)
 {
     bool connect_failed = (s_conn_state == BT_STATE_CONNECTING);
     bool manual_connect_pending = has_manual_connect_request();
+    bool had_profile;
     char addr_copy[18] = {0};
     int disc_reason;
 
@@ -1200,6 +1253,8 @@ static void on_bt_disconnected(uint8_t conidx, uint16_t conhdl, uint16_t reason)
         s_conn_state = BT_STATE_CONNECT_FAILED;
         s_has_a2dp = false;
         s_has_hfp = false;
+        s_support_a2dp = -1;
+        s_support_hfp = -1;
         memset(&s_connected_dev, 0, sizeof(s_connected_dev));
 
         LISA_LOGI(TAG, "Connect failed: %s reason=%d(0x%02x)",
@@ -1228,12 +1283,15 @@ static void on_bt_disconnected(uint8_t conidx, uint16_t conhdl, uint16_t reason)
     connect_timeout_stop();
     strncpy(addr_copy, s_connected_dev.addr, sizeof(addr_copy) - 1);
     addr_copy[sizeof(addr_copy) - 1] = '\0';
+    had_profile = s_has_a2dp || s_has_hfp;
 
     LISA_LOGI(TAG, "Disconnected: %s reason=%d(0x%02x)", addr_copy, disc_reason, reason);
 
     s_play_state = BT_PLAY_STOP;
     s_has_a2dp = false;
     s_has_hfp = false;
+    s_support_a2dp = -1;
+    s_support_hfp = -1;
 
 #if CONFIG_ACMF_CARD_BT
     if (s_acmf_wq) {
@@ -1253,6 +1311,10 @@ static void on_bt_disconnected(uint8_t conidx, uint16_t conhdl, uint16_t reason)
         s_cbs.on_state_change(BT_STATE_DISCONNECTED, addr_copy, NULL, disc_reason);
     }
     pdk_msg_pub(PDK_MSG_BT_STATE_CHANGED, NULL, 0);
+
+    if (had_profile) {
+        notify_profile_state_change(BT_MANAGER_PROFILE_ALL);
+    }
 
     if (manual_connect_pending) {
         manual_connect_schedule(0);
@@ -1311,11 +1373,7 @@ static void on_avrcp_key(uint8_t conidx, uint8_t key_id)
     }
 
     LISA_LOGI(TAG, "AVRCP event: %d (key=0x%02x)", event, key_id);
-
-    if (s_cbs.on_event) {
-        s_cbs.on_event(event);
-    }
-    pdk_msg_pub(PDK_MSG_BT_EVENT, &event, sizeof(event));
+    notify_bt_event(event);
 }
 
 /* ======== Profile connection callback ======== */
@@ -1323,18 +1381,42 @@ static void on_avrcp_key(uint8_t conidx, uint8_t key_id)
 static void on_bt_profile(uint8_t conidx, int profile, bool connected)
 {
     bool was_connected;
+    bool old_a2dp;
+    bool old_hfp;
+    int old_support_a2dp;
+    int old_support_hfp;
 
     if (conidx != s_conidx) {
         return;
     }
 
     was_connected = (s_conn_state == BT_STATE_CONNECTED);
+    old_a2dp = s_has_a2dp;
+    old_hfp = s_has_hfp;
+    old_support_a2dp = s_support_a2dp;
+    old_support_hfp = s_support_hfp;
 
     if (profile == LISA_BT_PROFILE_A2DP) {
-        s_has_a2dp = connected;
+        if (connected) {
+            s_has_a2dp = true;
+            s_support_a2dp = 1;
+        } else {
+            if (!s_has_a2dp && s_support_a2dp < 0) {
+                s_support_a2dp = 0;
+            }
+            s_has_a2dp = false;
+        }
         LISA_LOGI(TAG, "A2DP %s", connected ? "connected" : "disconnected");
     } else if (profile == LISA_BT_PROFILE_HFP) {
-        s_has_hfp = connected;
+        if (connected) {
+            s_has_hfp = true;
+            s_support_hfp = 1;
+        } else {
+            if (!s_has_hfp && s_support_hfp < 0) {
+                s_support_hfp = 0;
+            }
+            s_has_hfp = false;
+        }
         LISA_LOGI(TAG, "HFP %s", connected ? "connected" : "disconnected");
     }
 
@@ -1378,6 +1460,18 @@ static void on_bt_profile(uint8_t conidx, int profile, bool connected)
         acmf_bt_set_profile_caps(caps);
     }
 #endif
+
+    if (was_connected &&
+        (old_a2dp != s_has_a2dp ||
+         old_hfp != s_has_hfp ||
+         old_support_a2dp != s_support_a2dp ||
+         old_support_hfp != s_support_hfp)) {
+        if (profile == LISA_BT_PROFILE_A2DP) {
+            notify_profile_state_change(BT_MANAGER_PROFILE_A2DP);
+        } else if (profile == LISA_BT_PROFILE_HFP) {
+            notify_profile_state_change(BT_MANAGER_PROFILE_HFP);
+        }
+    }
 }
 
 /* ======== Public API ======== */
@@ -1679,7 +1773,7 @@ static int request_manual_connect(const char *mac_addr, bool direct)
 {
     uint8_t target[6];
     uint8_t cancel_ret;
-    int disconnect_ret;
+    uint8_t disconnect_ret;
 
     if (!mac_addr) {
         return -1;
@@ -1899,6 +1993,26 @@ bool bt_manager_get_auto_connect(void)
 bool bt_manager_get_mic_support(void)
 {
     return s_has_hfp;
+}
+
+int bt_manager_get_profile_state(bt_profile_state_t *state)
+{
+    if (!state) {
+        return -1;
+    }
+
+    fill_profile_state(state);
+    return 0;
+}
+
+int bt_manager_get_profile_info(bt_profile_info_t *info)
+{
+    if (!info) {
+        return -1;
+    }
+
+    fill_profile_info(info);
+    return 0;
 }
 
 int bt_manager_set_play_state(int state)

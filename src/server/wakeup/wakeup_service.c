@@ -59,7 +59,11 @@ typedef struct {
     uint32_t generation;
     algo_state_t state;
     wakeup_service_config_t config;
+    wakeup_service_resources_t resources;
     wakeup_service_sensitivity_level_t sensitivity_level;
+    bool sensitivity_configured;
+    bool fan_on;
+    bool fan_state_configured;
     SemaphoreHandle_t rx_sem;
     TaskHandle_t out_task_handle;
     struct wakeup_service_result_node *result_cb_head;
@@ -68,6 +72,15 @@ typedef struct {
 } wakeup_service_state_t;
 
 static wakeup_service_state_t g_wakeup_state = {0};
+
+static void wakeup_service_set_config(const wakeup_service_config_t *config)
+{
+    g_wakeup_state.config = *config;
+    if (config->resources != NULL) {
+        g_wakeup_state.resources = *config->resources;
+        g_wakeup_state.config.resources = &g_wakeup_state.resources;
+    }
+}
 
 static void wakeup_service_map_resources(acomp_wakeup_resource_config_t *dst,
                                          const wakeup_service_resources_t *src)
@@ -253,6 +266,34 @@ static void wakeup_service_parse_result_json(const char *raw_text, wakeup_servic
     cJSON_Delete(root);
 }
 
+static int wakeup_service_ensure_acomp_ready(void)
+{
+    int ret;
+
+    if (g_wakeup_state.acomp_ready) {
+        return 0;
+    }
+
+    ret = acomp_wakeup_init();
+    if (ret != ACOMP_ERR_OK) {
+        LOGE("acomp_wakeup_init failed: %d", ret);
+        return ret;
+    }
+
+    ret = acomp_wakeup_add_callback(WAKEUP_CB_EVENT_ENGINE_RLT | WAKEUP_CB_EVENT_ENGINE_TIMEOUT |
+                                        WAKEUP_CB_EVENT_ENGINE_ANGLE | WAKEUP_CB_EVENT_STREAM_UPDATE |
+                                        WAKEUP_CB_EVENT_ENGINE_SWITCH_MODE,
+                                    wakeup_service_event_handler,
+                                    NULL);
+    if (ret != ACOMP_ERR_OK) {
+        LOGE("acomp_wakeup_add_callback failed: %d", ret);
+        acomp_wakeup_deinit();
+        return ret;
+    }
+    g_wakeup_state.acomp_ready = true;
+    return 0;
+}
+
 static int wakeup_service_prepare_runtime(void)
 {
     int ret;
@@ -265,24 +306,9 @@ static int wakeup_service_prepare_runtime(void)
         .kick_policy = WAKEUP_AUDIO_IN_STREAM_KICK_AUTO,
     };
 
-    if (!g_wakeup_state.acomp_ready) {
-        ret = acomp_wakeup_init();
-        if (ret != ACOMP_ERR_OK) {
-            LOGE("acomp_wakeup_init failed: %d", ret);
-            return ret;
-        }
-
-        ret = acomp_wakeup_add_callback(WAKEUP_CB_EVENT_ENGINE_RLT | WAKEUP_CB_EVENT_ENGINE_TIMEOUT |
-                                            WAKEUP_CB_EVENT_ENGINE_ANGLE | WAKEUP_CB_EVENT_STREAM_UPDATE |
-                                            WAKEUP_CB_EVENT_ENGINE_SWITCH_MODE,
-                                        wakeup_service_event_handler,
-                                        NULL);
-        if (ret != ACOMP_ERR_OK) {
-            LOGE("acomp_wakeup_add_callback failed: %d", ret);
-            acomp_wakeup_deinit();
-            return ret;
-        }
-        g_wakeup_state.acomp_ready = true;
+    ret = wakeup_service_ensure_acomp_ready();
+    if (ret != 0) {
+        return ret;
     }
 
     if (!g_wakeup_state.in_stream_enabled) {
@@ -336,7 +362,7 @@ static int wakeup_service_prepare_remote(void)
     return acomp_wakeup_prepare_with_resources(&acomp_resources);
 }
 
-static void wakeup_service_teardown_runtime(void)
+static void wakeup_service_disable_streams(void)
 {
     int ret;
 
@@ -355,6 +381,11 @@ static void wakeup_service_teardown_runtime(void)
         }
         g_wakeup_state.out_stream_enabled = false;
     }
+}
+
+static void wakeup_service_deinit_acomp(void)
+{
+    int ret;
 
     if (g_wakeup_state.acomp_ready) {
         ret = acomp_wakeup_remove_callback(wakeup_service_event_handler);
@@ -542,7 +573,7 @@ int wakeup_service_init(const wakeup_service_config_t *config)
     }
 
     if (g_wakeup_state.initialized) {
-        g_wakeup_state.config = *config;
+        wakeup_service_set_config(config);
         if (g_wakeup_state.state == ALGO_STATE_UNINIT) {
             g_wakeup_state.state = ALGO_STATE_STOPPED;
         }
@@ -550,11 +581,31 @@ int wakeup_service_init(const wakeup_service_config_t *config)
     }
 
     memset(&g_wakeup_state, 0, sizeof(g_wakeup_state));
-    g_wakeup_state.config = *config;
+    wakeup_service_set_config(config);
     g_wakeup_state.initialized = true;
     g_wakeup_state.state = ALGO_STATE_STOPPED;
-    g_wakeup_state.sensitivity_level = WAKEUP_SERVICE_SENSITIVITY_LEVEL_2;
+    g_wakeup_state.sensitivity_level = WAKEUP_SERVICE_SENSITIVITY_LEVEL_1;
     return 0;
+}
+
+static int wakeup_service_apply_sensitivity(wakeup_service_sensitivity_level_t level)
+{
+    static const int level_remap[] = {
+        [WAKEUP_SERVICE_SENSITIVITY_LEVEL_0] = ACOMP_WAKEUP_THRESHOLD_LEVEL_1,
+        [WAKEUP_SERVICE_SENSITIVITY_LEVEL_1] = ACOMP_WAKEUP_THRESHOLD_LEVEL_2,
+        [WAKEUP_SERVICE_SENSITIVITY_LEVEL_2] = ACOMP_WAKEUP_THRESHOLD_LEVEL_3,
+    };
+
+    if (level > WAKEUP_SERVICE_SENSITIVITY_LEVEL_2) {
+        return -1;
+    }
+
+    return acomp_wakeup_set_threshold(level_remap[level]);
+}
+
+static int wakeup_service_apply_fan_state(bool fan_on)
+{
+    return acomp_wakeup_set_fan_state(fan_on);
 }
 
 int wakeup_service_start(void)
@@ -589,6 +640,22 @@ int wakeup_service_start(void)
     if (ret != ACOMP_ERR_OK) {
         LOGE("acomp_wakeup_prepare failed: %d", ret);
         goto err_unregister_audio_cb;
+    }
+
+    if (g_wakeup_state.sensitivity_configured) {
+        ret = wakeup_service_apply_sensitivity(g_wakeup_state.sensitivity_level);
+        if (ret != ACOMP_ERR_OK) {
+            LOGE("wakeup_service_apply_sensitivity failed: %d", ret);
+            goto err_cleanup;
+        }
+    }
+
+    if (g_wakeup_state.fan_state_configured) {
+        ret = wakeup_service_apply_fan_state(g_wakeup_state.fan_on);
+        if (ret != ACOMP_ERR_OK) {
+            LOGE("wakeup_service_apply_fan_state failed: %d", ret);
+            goto err_cleanup;
+        }
     }
 
     ret = acomp_wakeup_start();
@@ -628,7 +695,7 @@ err_unregister_audio_cb:
     (void)wakeup_audio_in_frame_cb_unregister(wakeup_service_audio_in_frame_cb,
                                               NULL);
 err_runtime:
-    wakeup_service_teardown_runtime();
+    wakeup_service_disable_streams();
 err_state:
     g_wakeup_state.state = ALGO_STATE_ERROR;
     return ret;
@@ -646,7 +713,7 @@ int wakeup_service_stop(void)
         (void)wakeup_audio_in_frame_cb_unregister(wakeup_service_audio_in_frame_cb,
                                                   NULL);
         wakeup_service_stop_out_task();
-        wakeup_service_teardown_runtime();
+        wakeup_service_disable_streams();
         g_wakeup_state.state = ALGO_STATE_STOPPED;
         return 0;
     }
@@ -673,7 +740,7 @@ int wakeup_service_stop(void)
     }
 
     wakeup_service_stop_out_task();
-    wakeup_service_teardown_runtime();
+    wakeup_service_disable_streams();
     g_wakeup_state.state = ALGO_STATE_STOPPED;
     return 0;
 }
@@ -685,6 +752,11 @@ int wakeup_service_deinit(void)
     }
 
     (void)wakeup_service_stop();
+    wakeup_service_deinit_acomp();
+    if (g_wakeup_state.rx_sem != NULL) {
+        vSemaphoreDelete(g_wakeup_state.rx_sem);
+        g_wakeup_state.rx_sem = NULL;
+    }
 
     g_wakeup_state.initialized = false;
     g_wakeup_state.state = ALGO_STATE_UNINIT;
@@ -703,20 +775,32 @@ algo_state_t wakeup_service_get_state(void)
 
 int wakeup_service_sensitivity_set(wakeup_service_sensitivity_level_t level)
 {
-    static const int level_remap[] = {
-        [WAKEUP_SERVICE_SENSITIVITY_LEVEL_0] = ACOMP_WAKEUP_THRESHOLD_LEVEL_1,
-        [WAKEUP_SERVICE_SENSITIVITY_LEVEL_1] = ACOMP_WAKEUP_THRESHOLD_LEVEL_2,
-        [WAKEUP_SERVICE_SENSITIVITY_LEVEL_2] = ACOMP_WAKEUP_THRESHOLD_LEVEL_3,
-        [WAKEUP_SERVICE_SENSITIVITY_LEVEL_3] = ACOMP_WAKEUP_THRESHOLD_LEVEL_4,
-        [WAKEUP_SERVICE_SENSITIVITY_LEVEL_4] = ACOMP_WAKEUP_THRESHOLD_LEVEL_5,
-    };
+    wakeup_service_sensitivity_level_t old_level;
+    bool old_configured;
+    int ret;
 
-    if (level > WAKEUP_SERVICE_SENSITIVITY_LEVEL_4) {
+    if (level > WAKEUP_SERVICE_SENSITIVITY_LEVEL_2) {
         return -1;
     }
 
+    old_level = g_wakeup_state.sensitivity_level;
+    old_configured = g_wakeup_state.sensitivity_configured;
     g_wakeup_state.sensitivity_level = level;
-    acomp_wakeup_set_threshold(level_remap[level]);
+    g_wakeup_state.sensitivity_configured = true;
+
+    if (!algo_state_is_running(g_wakeup_state.state)) {
+        LOGI("wakeup sensitivity pending set to %d", level);
+        return 0;
+    }
+
+    ret = wakeup_service_apply_sensitivity(level);
+    if (ret != ACOMP_ERR_OK) {
+        g_wakeup_state.sensitivity_level = old_level;
+        g_wakeup_state.sensitivity_configured = old_configured;
+        LOGE("wakeup sensitivity apply failed: %d", ret);
+        return ret;
+    }
+
     LOGI("wakeup sensitivity set to %d", level);
     return 0;
 }
@@ -724,6 +808,43 @@ int wakeup_service_sensitivity_set(wakeup_service_sensitivity_level_t level)
 wakeup_service_sensitivity_level_t wakeup_service_sensitivity_get(void)
 {
     return g_wakeup_state.sensitivity_level;
+}
+
+int wakeup_service_fan_state_set(bool fan_on)
+{
+    bool old_fan_on;
+    bool old_configured;
+    int ret;
+
+    if (!g_wakeup_state.initialized) {
+        return -1;
+    }
+
+    old_fan_on = g_wakeup_state.fan_on;
+    old_configured = g_wakeup_state.fan_state_configured;
+    g_wakeup_state.fan_on = fan_on;
+    g_wakeup_state.fan_state_configured = true;
+
+    if (!algo_state_is_running(g_wakeup_state.state)) {
+        LOGI("wakeup fan state pending set to %d", fan_on);
+        return 0;
+    }
+
+    ret = wakeup_service_apply_fan_state(fan_on);
+    if (ret != ACOMP_ERR_OK) {
+        g_wakeup_state.fan_on = old_fan_on;
+        g_wakeup_state.fan_state_configured = old_configured;
+        LOGE("wakeup fan state apply failed: %d", ret);
+        return ret;
+    }
+
+    LOGI("wakeup fan state set to %d", fan_on);
+    return 0;
+}
+
+bool wakeup_service_fan_state_get(void)
+{
+    return g_wakeup_state.fan_on;
 }
 
 int wakeup_service_audio_out_cb_register(struct wakeup_service_audio_out_node *entry)

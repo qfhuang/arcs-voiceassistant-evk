@@ -31,6 +31,13 @@ enum bt_play_state {
     BT_PLAY_PAUSED = 2,
 };
 
+/* Profile 类型 */
+enum bt_manager_profile {
+    BT_MANAGER_PROFILE_A2DP = 0,
+    BT_MANAGER_PROFILE_HFP = 1,
+    BT_MANAGER_PROFILE_ALL = 2,
+};
+
 /* 耳机事件 */
 enum bt_headset_event {
     BT_EVT_PLAY_PAUSE = 0,
@@ -38,8 +45,6 @@ enum bt_headset_event {
     BT_EVT_PREV = 2,
     BT_EVT_VOL_UP = 3,
     BT_EVT_VOL_DOWN = 4,
-    BT_EVT_CALL_ACCEPT = 5,
-    BT_EVT_CALL_REJECT = 6,
 };
 
 /* 已连接设备信息 */
@@ -65,17 +70,35 @@ typedef struct {
     char addr[18]; /* "XX:XX:XX:XX:XX:XX" */
 } bt_paired_device_info_t;
 
+/* A2DP/HFP profile 连接状态。1=已连接/当前可用，0=未连接/不可用 */
+typedef struct {
+    int a2dp;
+    int hfp;
+} bt_profile_state_t;
+
+/* A2DP/HFP profile 支持能力 + 当前连接状态。
+ * support: -1=未完成协商, 0=协商失败/不支持, 1=协商成功/支持 */
+typedef struct {
+    int a2dp_support;
+    int hfp_support;
+    int a2dp_state;
+    int hfp_state;
+} bt_profile_info_t;
+
 /* 回调类型 */
 typedef void (*bt_scan_result_cb_t)(const bt_scan_result_t *result);
 typedef void (*bt_scan_done_cb_t)(int count);
 typedef void (*bt_state_change_cb_t)(int state, const char *addr, const char *name, int reason);
 typedef void (*bt_event_cb_t)(int event);
+typedef void (*bt_profile_state_change_cb_t)(const bt_profile_state_t *state,
+                                             int changed_profile);
 
 typedef struct {
     bt_scan_result_cb_t on_scan_result;
     bt_scan_done_cb_t on_scan_done;
     bt_state_change_cb_t on_state_change;
     bt_event_cb_t on_event;
+    bt_profile_state_change_cb_t on_profile_state_change;
 } bt_manager_callbacks_t;
 
 int bt_manager_init(const bt_manager_callbacks_t *cbs);
@@ -99,6 +122,8 @@ bool bt_manager_get_reconnect_enable(void);
 int bt_manager_set_auto_connect(bool enable);
 bool bt_manager_get_auto_connect(void);
 bool bt_manager_get_mic_support(void);
+int bt_manager_get_profile_state(bt_profile_state_t *state);
+int bt_manager_get_profile_info(bt_profile_info_t *info);
 /* 播放状态跟踪（仅状态 + ebus 通知，音频由 ACMF 管理） */
 int bt_manager_set_play_state(int state);
 int bt_manager_get_play_state(void);

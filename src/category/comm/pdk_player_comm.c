@@ -62,6 +62,7 @@ static int g_system_volume = 50;
 #define PLAYER_CMD_QUEUE_DEPTH  16
 #define PLAYER_TASK_STACK_SIZE  4096
 #define PLAYER_TASK_PRIORITY    (configMAX_PRIORITIES / 2)
+#define MUSIC_PLAYER_PREPARED_COUNT 32
 
 static QueueHandle_t s_player_queue = NULL;
 static TaskHandle_t  s_player_task  = NULL;
@@ -299,7 +300,7 @@ static void player_task_func(void *arg)
         }
 
         switch (cmd.cmd) {
-#if CONFIG_MIDDLEWARE_TONE 
+#if CONFIG_MIDDLEWARE_TONE
         case PLAYER_CMD_PLAY_TONE: {
             char *url = app_tone_get_url(cmd.tone_id);
             if (url)
@@ -307,9 +308,13 @@ static void player_task_func(void *arg)
         } break;
 #endif
 
-        case PLAYER_CMD_PLAY_TTS:
-            app_player_play(tts_player, cmd.tts_url);
+        case PLAYER_CMD_PLAY_TTS: {
+            int ret = app_player_play(tts_player, cmd.tts_url);
+            if (ret != APP_PLAYER_OK) {
+                LOGE("Failed to play TTS: %d", ret);
+            }
             break;
+        }
 
         case PLAYER_CMD_PLAY_ARRAY:
             if (cmd.playlist.items && cmd.playlist.count > 0)
@@ -366,7 +371,7 @@ int pdk_player_send_cmd(const player_cmd_t *cmd)
         LOGE("Player queue not initialized");
         return -1;
     }
- 
+
     LISA_LOGI(TAG, "Sending player cmd: %d", cmd->cmd);
     if (xQueueSend(s_player_queue, cmd, 0) != pdTRUE) {
         LOGE("Player cmd queue full, dropping cmd %d", cmd->cmd);
@@ -492,6 +497,11 @@ int pdk_player_platform_init(void)
     music_player = app_player_create("music");
     if (music_player == NULL) {
         LOGE("Failed to create music player");
+        return -1;
+    }
+    ret = app_player_set_decode_prepared_count(music_player, MUSIC_PLAYER_PREPARED_COUNT);
+    if (ret != APP_PLAYER_OK) {
+        LOGE("Failed to set music prepared count: %d", ret);
         return -1;
     }
 

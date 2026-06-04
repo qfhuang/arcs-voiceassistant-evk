@@ -98,6 +98,14 @@ static lsc_event_e lsc_get_status(void)
 	return lsc->statu;
 }
 
+static void lsc_set_reconnect_pending(void)
+{
+	lsc_t *lsc = g_lsc_obj;
+	if (lsc && lsc->config && lsc->config->if_auto_reconn) {
+		lsc_set_status(LSC_DISCONNECTED);
+	}
+}
+
 static void _lsc_core_conn_evt_cb(conn_event_e evt, void *data, uint32_t size, void *usr)
 {
 	lsc_t *lsc = g_lsc_obj;
@@ -373,6 +381,9 @@ static void lsc_reconnect_thread(void *param)
 
 				if (lsc_if_got_token() == false) {
 					LISA_NLOGE("lsc auth faild !");
+					lsc_set_reconnect_pending();
+					lisa_thread_mdelay(lsc->config->reconn_interval_ms);
+					continue;
 				}
 			}
 			ret = lsc->conn->connect(lsc->auth_token);
@@ -387,6 +398,7 @@ static void lsc_reconnect_thread(void *param)
 				}
 			} else {
 				LISA_NLOGE("lsc connect faild(ret = %d)", ret);
+				lsc_set_reconnect_pending();
 			}
 		}
 		lisa_thread_mdelay(lsc->config->reconn_interval_ms);
@@ -536,11 +548,13 @@ int lsc_connect(void)
 				      lsc->config->extra_param);
 		if (ret) {
 			LISA_NLOGE("lsc auth opt faild(ret = %d)", ret);
+			lsc_set_reconnect_pending();
 			return LSC_ERR;
 		}
 
 		if (lsc_if_got_token() == false) {
 			LISA_NLOGE("lsc auth faild !");
+			lsc_set_reconnect_pending();
 			return LSC_ERR;
 		}
 	}
@@ -548,6 +562,7 @@ int lsc_connect(void)
 	ret = lsc->conn->connect(lsc->auth_token);
 	if (ret) {
 		LISA_NLOGE("lsc connect faild(ret = %d)", ret);
+		lsc_set_reconnect_pending();
 		return LSC_ERR;
 	}
 
