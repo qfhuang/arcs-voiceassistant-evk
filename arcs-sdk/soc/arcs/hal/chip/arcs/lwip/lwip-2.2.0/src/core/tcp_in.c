@@ -1617,6 +1617,32 @@ tcp_receive(struct tcp_pcb *pcb)
           seqno = pcb->ooseq->tcphdr->seqno;
 
           pcb->rcv_nxt += TCP_TCPLEN(cseg);
+          if (pcb->rcv_wnd < TCP_TCPLEN(cseg)) {
+#if LWIP_WND_SCALE
+            printf("err:ooseq rcv_wnd=%u,tcplen=%u,tcp_wnd=%u,tcp_wnd_max=%u,"
+                   "rcv_ann_wnd=%u,rcv_scale=%u,flags=0x%x,rcv_nxt=%lu,seqno=%lu\n",
+                   (unsigned int)pcb->rcv_wnd,
+                   (unsigned int)TCP_TCPLEN(cseg),
+                   (unsigned int)TCP_WND,
+                   (unsigned int)TCP_WND_MAX(pcb),
+                   (unsigned int)pcb->rcv_ann_wnd,
+                   (unsigned int)pcb->rcv_scale,
+                   (unsigned int)pcb->flags,
+                   (unsigned long)pcb->rcv_nxt,
+                   (unsigned long)seqno);
+#else
+            printf("err:ooseq rcv_wnd=%u,tcplen=%u,tcp_wnd=%u,tcp_wnd_max=%u,"
+                   "rcv_ann_wnd=%u,flags=0x%x,rcv_nxt=%lu,seqno=%lu\n",
+                   (unsigned int)pcb->rcv_wnd,
+                   (unsigned int)TCP_TCPLEN(cseg),
+                   (unsigned int)TCP_WND,
+                   (unsigned int)TCP_WND_MAX(pcb),
+                   (unsigned int)pcb->rcv_ann_wnd,
+                   (unsigned int)pcb->flags,
+                   (unsigned long)pcb->rcv_nxt,
+                   (unsigned long)seqno);
+#endif
+          }
           LWIP_ASSERT("tcp_receive: ooseq tcplen > rcv_wnd",
                       pcb->rcv_wnd >= TCP_TCPLEN(cseg));
           pcb->rcv_wnd -= TCP_TCPLEN(cseg);

@@ -7,6 +7,7 @@
 
 #include "tone.h"
 #include "app_player.h"
+#include "lisa_player.h"
 #include <stdio.h>
 #include "FreeRTOS.h"
 #include "task.h"
@@ -18,6 +19,13 @@
 
 // tts_event_callback 仍需要访问 tts_player（它是 app_player 回调，不在 ebus 上下文）
 extern app_player_t *tts_player;
+#define PDK_PLAYER_DEMUX_CACHE_SIZE (512 * 1024)
+
+/* lisa_player 里是 weak 实现，这里用强符号覆盖默认缓存。 */
+PlayerErr lisa_player_cache_config(void)
+{
+    return lisa_player_cache_set(PDK_PLAYER_DEMUX_CACHE_SIZE);
+}
 
 static void send_tone_cmd(int tone_id)
 {
