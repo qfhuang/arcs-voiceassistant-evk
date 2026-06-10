@@ -29,6 +29,9 @@
 #define EC801E_USB_AT_POLL_INTERVAL_MS  20
 #define EC801E_USB_AT_CMD_TIMEOUT_MS    3000
 #define EC801E_USB_AT_LINK_TIMEOUT_MS   15000
+#define EC801E_USB_AT_POWER_RETRY_MS    12000
+
+extern int app_ec801e_power_on(void) __attribute__((weak));
 
 struct ec801e_usb_at_port {
     struct usbh_serial *serial;
@@ -103,6 +106,8 @@ static int ec801e_usb_at_try_open(struct ec801e_usb_at_port *port)
 static int ec801e_usb_at_open_wait_verbose(struct ec801e_usb_at_port *port, bool verbose)
 {
     bool announced = false;
+    bool power_retry_done = false;
+    TickType_t last_power_try = xTaskGetTickCount();
 
     while (1) {
         if (ec801e_usb_at_try_open_verbose(port, verbose) == 0) {
@@ -112,6 +117,15 @@ static int ec801e_usb_at_open_wait_verbose(struct ec801e_usb_at_port *port, bool
         if (verbose && !announced) {
             printf("[AT] Waiting for EC801E USB AT interface (intf=%u)...\r\n", EC801E_USB_AT_INTF_NUM);
             announced = true;
+        }
+
+        if (!power_retry_done && app_ec801e_power_on != NULL &&
+            (uint32_t)((xTaskGetTickCount() - last_power_try) * portTICK_PERIOD_MS) >=
+                EC801E_USB_AT_POWER_RETRY_MS) {
+            printf("[AT] EC801E USB AT interface not found, sending power-on pulse\r\n");
+            (void)app_ec801e_power_on();
+            power_retry_done = true;
+            last_power_try = xTaskGetTickCount();
         }
         vTaskDelay(pdMS_TO_TICKS(EC801E_USB_AT_SCAN_DELAY_MS));
     }
