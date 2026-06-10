@@ -618,6 +618,12 @@ static char *session_build_start_frame(uint32_t rid, session_params_t *cfg, uint
 		cJSON_AddStringToObject(nlu_properties, "lat", "");
 		cJSON_AddStringToObject(nlu_properties, "lng", "");
 		cJSON_AddStringToObject(custom, "userID", "");
+		cJSON_AddNumberToObject(nlu_properties, "speaker_threshold", 0.45);
+		cJSON *fzs_client_custom = cJSON_CreateObject();
+		cJSON_AddStringToObject(fzs_client_custom, "cloudphone_preplaystate", "playing");
+		cJSON_AddStringToObject(fzs_client_custom, "channel", "hm_mb_ls");
+		cJSON_AddStringToObject(fzs_client_custom, "env", "dev");
+		cJSON_AddItemToObject(custom, "fzs-client-custom", fzs_client_custom);
 	}
 	cJSON_AddItemToObject(nlu_properties, "custom", custom);
 
@@ -649,7 +655,14 @@ static char *session_build_start_frame(uint32_t rid, session_params_t *cfg, uint
 	}
 
 	if (cfg->tts_params.enable) {
-		// todo
+		cJSON *tts_property = cJSON_CreateObject();
+		cJSON_AddItemToObject(params, "tts_properties", tts_property);
+		cJSON_AddStringToObject(tts_property, "vcn", "s_volc_zh_female_wanwanxiaohe_moon_bigtts");
+		cJSON_AddStringToObject(tts_property, "volc_res_id", "seed-tts-1.0");
+		cJSON *volc_auth = cJSON_CreateObject();
+		cJSON_AddStringToObject(volc_auth, "appid", "9196756771");
+		cJSON_AddStringToObject(volc_auth, "ak", "ThOgpRdgnKeyf5w8GyJPFiDUdb_YcJA8");
+		cJSON_AddItemToObject(tts_property, "volc_auth", volc_auth);
 	}
 
 	if (cfg->nlu_params.enable) {
