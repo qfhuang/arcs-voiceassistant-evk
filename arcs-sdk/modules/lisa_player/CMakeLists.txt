@@ -1,4 +1,4 @@
-set(PLAYER_SRC ON)
+# set(PLAYER_SRC ON)
 option(LISA_PLAYER_DECODE_LOG_AUDIO_CACHE
     "Enable lisa_player decode audio cache logging"
     OFF)
