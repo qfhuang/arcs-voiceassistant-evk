@@ -62,6 +62,7 @@ static int g_system_volume = 50;
 #define PLAYER_CMD_QUEUE_DEPTH  16
 #define PLAYER_TASK_STACK_SIZE  4096
 #define PLAYER_TASK_PRIORITY    (configMAX_PRIORITIES / 2)
+#define MUSIC_PLAYER_PREPARED_COUNT 32
 
 static QueueHandle_t s_player_queue = NULL;
 static TaskHandle_t  s_player_task  = NULL;
@@ -492,6 +493,11 @@ int pdk_player_platform_init(void)
     music_player = app_player_create("music");
     if (music_player == NULL) {
         LOGE("Failed to create music player");
+        return -1;
+    }
+    ret = app_player_set_decode_prepared_count(music_player, MUSIC_PLAYER_PREPARED_COUNT);
+    if (ret != APP_PLAYER_OK) {
+        LOGE("Failed to set music prepared count: %d", ret);
         return -1;
     }
 

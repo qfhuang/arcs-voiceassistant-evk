@@ -4,4 +4,20 @@ config SDK_MODULE_LISA_PLAYER
     bool "Enable lisa player"
     default n
 
+config SDK_MODULE_LISA_PLAYER_DECODE_LOG_AUDIO_CACHE
+    bool "Enable lisa player decode audio cache log"
+    depends on SDK_MODULE_LISA_PLAYER
+    default y
+
+config SDK_MODULE_LISA_PLAYER_RDS_NO_CACHE
+    bool "Disable lisa player readstream cache"
+    depends on SDK_MODULE_LISA_PLAYER
+    default n
+
+config SDK_MODULE_LISA_PLAYER_READSTREAM_BUF_SIZE
+    int "Lisa player readstream buffer size"
+    depends on SDK_MODULE_LISA_PLAYER
+    default 4096
+    range 512 65536
+
 endmenu
