@@ -4,7 +4,6 @@ target_sources(
     model_voice.c
     model_common.c
     model_qrcode.c
-    model_camera.c
     model_alarm.c
 )
 
@@ -13,6 +12,14 @@ if (CONFIG_WIFI_MANAGER)
         ${LISA_UI_LIB_NAME}
         PRIVATE
         model_wifi.c
+    )
+endif()
+
+if(CONFIG_LISA_CAMERA_DEVICE)
+    target_sources(
+        ${LISA_UI_LIB_NAME}
+        PRIVATE
+        model_camera.c
     )
 endif()
 

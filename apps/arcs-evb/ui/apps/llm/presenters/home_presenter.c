@@ -62,9 +62,13 @@ static void model_voice_on_connected(void *arg);
 static void model_voice_on_disconnected(void *arg);
 static void model_voice_on_tts_player_playing(void *arg);
 static void model_voice_on_tts_player_stoped(void *arg);
+#if CONFIG_LISA_CAMERA_DEVICE
 static void model_voice_on_image_rec(void *arg);
+#endif
 static void model_voice_on_info_show(void *arg);
+#if CONFIG_LISA_CAMERA_DEVICE
 static void model_voice_on_image_preview(void *arg);
+#endif
 static void model_voice_on_standby_text_update(void *arg, const char *text, bool is_cloud_text);
 static void model_voice_on_show_qrcode(void *arg);
 static void model_voice_on_standby_texts_changed(void *arg);
@@ -86,9 +90,13 @@ const struct model_voice_cb model_voice_cbs = {
     .on_iat_text_start = model_voice_on_iat_text_start,
     .on_iat_text_update = model_voice_on_iat_text_update,
     .on_iat_text_end = model_voice_on_iat_text_end,
+    #if CONFIG_LISA_CAMERA_DEVICE
     .on_image_rec = model_voice_on_image_rec,
+    #endif
     .on_info_show = model_voice_on_info_show,
+    #if CONFIG_LISA_CAMERA_DEVICE
     .on_image_preview = model_voice_on_image_preview,
+    #endif
     .on_standby_texts_changed = model_voice_on_standby_texts_changed,
     .on_standby_text_update = model_voice_on_standby_text_update,
     .on_show_qrcode = model_voice_on_show_qrcode,
@@ -178,7 +186,7 @@ static void model_voice_on_standby_texts_changed(void *arg)
         lisa_ui_llm_primary_set_content_text(scr_data->view, text);
     }
 }
-
+#if CONFIG_LISA_CAMERA_DEVICE
 static void camera_capture_timer_callback(lv_timer_t *timer)
 {
     struct home_nav_scr_data *d = timer->user_data;
@@ -221,7 +229,7 @@ static void camera_capture_timer_callback(lv_timer_t *timer)
 
     lisa_ui_llm_primary_img_show(d->view, &d->img);
 }
-
+#endif
 static void img_hide_timer_cb(lv_timer_t *timer)
 {
     struct home_nav_scr_data *scr_data = timer->user_data;
@@ -249,7 +257,7 @@ static void hide_img_now(struct home_nav_scr_data *scr_data)
     scr_data->img_rec_in_progress = false;
     scr_data->img_rec_triggered = false;
 }
-
+#if CONFIG_LISA_CAMERA_DEVICE
 static void model_voice_on_image_preview(void *arg)
 {
     struct home_nav_scr_data *scr_data = arg;
@@ -294,7 +302,7 @@ static void model_voice_on_image_preview(void *arg)
     scr_data->img_rec_triggered = false;
     LISA_UI_LOGI("Image recognition started, flag set");
 }
-
+#endif
 static void model_voice_on_info_show(void *arg)
 {
     if (lisa_ui_nav_scr_get_top_id() == LISA_UI_NAV_SCR_ID_HOME) {
@@ -338,7 +346,7 @@ static void wifi_status_timer_callback(lv_timer_t *timer)
     lisa_ui_llm_primary_set_wifi_img(d->view, &icons_ic_status_wifi_lvl_3_png);
 #endif
 }
-
+#if CONFIG_LISA_CAMERA_DEVICE
 static void model_voice_on_image_rec(void *arg)
 {
     struct home_nav_scr_data *scr_data = arg;
@@ -384,7 +392,7 @@ static void model_voice_on_image_rec(void *arg)
     scr_data->img_rec_is_button = model_voice_img_rec_is_mcp() ? 0 : 1;
 
     standby_text_timer_update(scr_data);
- 
+
     if (scr_data->camera_capture_timer != NULL) {
         lv_timer_pause(scr_data->camera_capture_timer);
         LISA_UI_LOGI("Camera capture timer paused");
@@ -435,7 +443,7 @@ static void model_voice_on_image_rec(void *arg)
         }
     }
 }
-
+#endif
 static void model_voice_on_tts_player_playing(void *arg)
 {
     struct home_nav_scr_data *scr_data = arg;
@@ -789,7 +797,7 @@ static int home_nav_scr_open(const struct lisa_ui_nav_scr *scr, void **data)
     LISA_UI_LOGD("nav scr open, id: %d", scr->unique_id);
 
     model_voice_init();
-    #if !CONFIG_LISA_MODEM
+    #if !CONFIG_LISA_MODEM && CONFIG_LISA_CAMERA_DEVICE
     model_camera_init();
     #endif
 #ifdef CONFIG_WIFI_MANAGER

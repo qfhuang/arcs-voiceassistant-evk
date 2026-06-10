@@ -4,7 +4,6 @@ listenai_library_sources(
     service_brightness.c
     service_volume.c
     service_button.c
-    service_camera.c
 )
 
 if(CONFIG_MIDDLEWARE_ALARM)
@@ -14,3 +13,7 @@ endif()
 listenai_include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
+
+if(CONFIG_LISA_CAMERA_DEVICE)
+    listenai_library_sources(service_camera.c)
+endif()

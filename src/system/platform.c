@@ -36,6 +36,8 @@
 #if CONFIG_FILE_SYSTEM
 #include "lsfs.h"
 #include "disk/disk_access.h"
+#endif
+#if CONFIG_LISA_SDMMC_DEVICE
 #include "lisa_sdmmc.h"
 #endif
 
@@ -176,7 +178,7 @@ static int pdk_platform_init(void)
     // lisa_log_backend_add("user.shell", log_shell_backend_output, NULL);
 #endif
 
-#ifdef CONFIG_FILE_SYSTEM
+#if CONFIG_FILE_SYSTEM && CONFIG_LISA_SDMMC_DEVICE
     lisa_sdmmc_probe(lisa_device_get("sdmmc0"));
     disk_init(NULL);
 #if CONFIG_LVFS
