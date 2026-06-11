@@ -1,6 +1,16 @@
 
 #include "riscv_encoding.h"
 
+/* BOOT_HARTID 必须由构建系统通过 -DBOOT_HARTID=<0|1> 显式提供
+ * (system/uboot/src/CMakeLists.txt 写死 BOOT_HARTID=0, 因为 boot 永远跑 AP),
+ * 它会被直接嵌入 image header reserved[0]. */
+#ifndef BOOT_HARTID
+#  error "BOOT_HARTID is not defined; expected -DBOOT_HARTID=<0|1> from cmake"
+#endif
+#if (BOOT_HARTID != 0) && (BOOT_HARTID != 1)
+#  error "BOOT_HARTID must be 0 (AP) or 1 (CP)"
+#endif
+
 .macro DECLARE_INT_HANDLER  INT_HDL_NAME
 #if defined(__riscv_xlen) && (__riscv_xlen == 32)
     .word \INT_HDL_NAME
@@ -111,7 +121,7 @@ vector_base:
     .short   0x00                                        /*   byte(28~29): patch_offset*/
     .short   0x00                                        /*   byte(30~31): gpt_offset  */
 
-    .word    0                                           /*   byte(32~59): reserved         */
+    .byte    BOOT_HARTID, 0, 0, 0                        /*   byte(32~35): target hart id (reserved[0]) */
     .word    0                                           /*   byte(36~39): reserved         */
     .word    0                                           /*   byte(40~43): reserved         */
     .word    0                                           /*   byte(44~47): reserved         */
