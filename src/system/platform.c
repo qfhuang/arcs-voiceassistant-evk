@@ -36,7 +36,9 @@
 #if CONFIG_FILE_SYSTEM
 #include "lsfs.h"
 #include "disk/disk_access.h"
+#if CONFIG_DISK_DRIVER_SDMMC
 #include "lisa_sdmmc.h"
+#endif
 #endif
 
 #if CONFIG_PARTITION_MANAGER
@@ -51,8 +53,10 @@
 #include "disk_mem.h"
 #endif
 
+#if CONFIG_DISK_DRIVER_SDMMC
 #define SDMMC_DEVICE      "SD:"
 #define SDMMC_MOUNT_POINT "/"SDMMC_DEVICE
+#endif
 
 #define TAG "platform"
 #include "lisa_log.h"
@@ -70,7 +74,7 @@
 extern int lisa_shell_init(void);
 extern int uboot_wdt_feed(void);
 
-#if CONFIG_FILE_SYSTEM
+#if CONFIG_FILE_SYSTEM && CONFIG_DISK_DRIVER_SDMMC
 static struct lsfs_mount_t sdmmc_mnt = {
     .type = LSFS_FATFS,
     .mnt_point = SDMMC_MOUNT_POINT,
@@ -177,13 +181,16 @@ static int pdk_platform_init(void)
 #endif
 
 #ifdef CONFIG_FILE_SYSTEM
+#if CONFIG_DISK_DRIVER_SDMMC
     lisa_sdmmc_probe(lisa_device_get("sdmmc0"));
+#endif
     disk_init(NULL);
 #if CONFIG_LVFS
     lvfs_init();
 #endif
     lsfs_init();
 
+#if CONFIG_DISK_DRIVER_SDMMC
     if (lsfs_mount(&sdmmc_mnt) != 0) {
         LOGI("Mount failed, formatting...");
         ret = lsfs_mkfs(LSFS_FATFS, SDMMC_DEVICE, NULL, 0);
@@ -197,6 +204,7 @@ static int pdk_platform_init(void)
     } else {
         LOGI("Mounted %s successfully\n", SDMMC_MOUNT_POINT);
     }
+#endif
 #if CONFIG_DISK_MEM_SERVER
     disk_mem_urpc_init();
     LISA_LOGI(TAG, "disk_mem_urpc_init done");
