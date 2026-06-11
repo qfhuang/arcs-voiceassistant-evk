@@ -4,8 +4,9 @@ listenai_library_sources(
     service_brightness.c
     service_volume.c
     service_button.c
-    service_camera.c
 )
+
+listenai_library_sources_ifdef(CONFIG_LISA_CAMERA_DEVICE service_camera.c)
 
 if(CONFIG_MIDDLEWARE_ALARM)
     listenai_library_sources(service_alarm.c)
