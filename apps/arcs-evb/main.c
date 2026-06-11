@@ -14,7 +14,9 @@
 #include "service_volume.h"
 #include "service_brightness.h"
 #include "service_button.h"
+#if CONFIG_LISA_CAMERA_DEVICE
 #include "service_camera.h"
+#endif
 #if CONFIG_MIDDLEWARE_ALARM
 #include "service_alarm.h"
 #endif
@@ -91,9 +93,9 @@ int main(int argc, char **argv)
     service_volume_init();
     service_brightness_init();
     service_button_init();
-    #if !CONFIG_LISA_MODEM
+#if CONFIG_LISA_CAMERA_DEVICE
     service_camera_init();
-    #endif
+#endif
 
 
 #if CONFIG_APPLICATION_UI
