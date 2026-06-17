@@ -40,6 +40,14 @@ config LISA_WEBSOCKET_QUEUE_COUNT
 	help
 		Websocket queue count for message.
 
+config LISA_WEBSOCKET_DIAG_LOG_ENABLE
+	bool "lisa websocket diagnostic logs"
+	default n
+	depends on LISA_WEBSOCKET
+	help
+		Enable extra diagnostic logs for websocket disconnect, send, ping/pong,
+		and queue state. Keep disabled for normal builds to reduce log noise.
+
 config LISA_WEBSOCKET_PING_PONG_MSG
 	bool "lisa websocket ping pong msg"
 	default y

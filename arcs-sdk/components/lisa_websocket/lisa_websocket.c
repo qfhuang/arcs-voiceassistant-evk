@@ -41,6 +41,19 @@ struct lisa_ws {
     lisa_semaphore_t *connect_sem;
     uint32_t pong_max_time_ms;
     uint8_t ping_pong_lost_cnt;
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+    uint32_t connect_seq;
+    uint32_t tx_seq;
+    uint32_t rx_seq;
+    uint32_t ping_seq;
+    uint32_t last_connect_time_ms;
+    uint32_t last_rx_time_ms;
+    uint32_t last_tx_time_ms;
+    uint32_t last_ping_time_ms;
+    uint32_t last_pong_time_ms;
+    uint32_t tx_bytes;
+    uint32_t rx_bytes;
+#endif
     lisa_thread_t *thread;
     noPollCtx *nopoll_ctx;
     noPollConn *nopoll_conn;
@@ -59,6 +72,53 @@ typedef struct {
 } lisa_ws_msg_t;
 
 static void lisa_websocket_thread(void *param);
+
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+static uint32_t lisa_websocket_elapsed_ms(uint32_t now, uint32_t then)
+{
+    return then == 0 ? 0 : now - then;
+}
+#endif
+
+static int lisa_websocket_tx_waiting(lisa_ws_t *ins)
+{
+    return (ins && ins->tx_msg_queue) ? lisa_queue_waiting(ins->tx_msg_queue) : -1;
+}
+
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+static void lisa_websocket_log_conn_diag(lisa_ws_t *ins, noPollConn *conn, const char *where)
+{
+    uint32_t now = lisa_os_get_tick_ms();
+    int pending = conn ? nopoll_conn_pending_write_bytes(conn) : -1;
+    int close_status = conn ? conn->peer_close_status : -1;
+    const char *close_reason = (conn && conn->peer_close_reason) ? conn->peer_close_reason : "(null)";
+    const char *scheme = ins ? (const char *)ins->u_info.scheme : "-";
+    const char *host = ins ? (const char *)ins->u_info.host : "-";
+    const char *port = ins ? (const char *)ins->u_info.port : "-";
+    const char *path = ins ? (const char *)ins->u_info.path : "-";
+    int socket = conn ? nopoll_conn_socket(conn) : -1;
+    int ok = conn ? nopoll_conn_is_ok(conn) : 0;
+
+    LISA_NLOGW("ws diag[%s], conn:%p, socket:%d, ok:%d, pending:%d, "
+               "close_status:%d, close_reason:%s, ws_conn:%d, queue:%d, "
+               "connect_seq:%u, tx_seq:%u, rx_seq:%u, ping_seq:%u, "
+               "alive:%u ms, idle_tx:%u ms, idle_rx:%u ms, idle_pong:%u ms, "
+               "tx_bytes:%u, rx_bytes:%u, url:%s://%s:%s%s",
+               where ? where : "unknown", conn, socket, ok, pending,
+               close_status, close_reason, ins ? ins->ws_conn : 0,
+               lisa_websocket_tx_waiting(ins), ins ? ins->connect_seq : 0,
+               ins ? ins->tx_seq : 0, ins ? ins->rx_seq : 0, ins ? ins->ping_seq : 0,
+               ins ? lisa_websocket_elapsed_ms(now, ins->last_connect_time_ms) : 0,
+               ins ? lisa_websocket_elapsed_ms(now, ins->last_tx_time_ms) : 0,
+               ins ? lisa_websocket_elapsed_ms(now, ins->last_rx_time_ms) : 0,
+               ins ? lisa_websocket_elapsed_ms(now, ins->last_pong_time_ms) : 0,
+               ins ? ins->tx_bytes : 0, ins ? ins->rx_bytes : 0,
+               scheme, host, port, path);
+}
+#define LISA_WS_DIAG_LOG(ins, conn, where) lisa_websocket_log_conn_diag((ins), (conn), (where))
+#else
+#define LISA_WS_DIAG_LOG(ins, conn, where) do { } while (0)
+#endif
 
 static void lisa_websocket_rx_msg_reset(lisa_ws_t *ins)
 {
@@ -147,6 +207,7 @@ static void lisa_websocket_rx_msg_dispatch(lisa_ws_t *ins, const void *msg, uint
 static void _callback_ws_disconnect(lisa_ws_t *handle)
 {
     if (handle) {
+        LISA_WS_DIAG_LOG(handle, handle->nopoll_conn, "disconnect_event");
         lisa_websocket_rx_msg_reset(handle);
         handle->ws_conn = false;
         lisa_ws_event_t ws_event;
@@ -160,6 +221,14 @@ static void _callback_ws_connected(lisa_ws_t *handle)
 {
     if (handle) {
         handle->ws_conn = true;
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+        handle->last_connect_time_ms = lisa_os_get_tick_ms();
+        handle->last_rx_time_ms = handle->last_connect_time_ms;
+        handle->last_tx_time_ms = handle->last_connect_time_ms;
+        handle->last_ping_time_ms = 0;
+        handle->last_pong_time_ms = handle->last_connect_time_ms;
+#endif
+        LISA_WS_DIAG_LOG(handle, handle->nopoll_conn, "connected");
         lisa_ws_event_t ws_event;
         ws_event.what = LISA_WS_ON_CONNECTED;
         ws_event.user = handle->user;
@@ -169,7 +238,17 @@ static void _callback_ws_connected(lisa_ws_t *handle)
 
 static void nopoll_conn_on_close(noPollCtx *ctx, noPollConn *conn, noPollPtr user_data)
 {
-    LISA_NLOGI("no poll conn closed, status:%d, reason:%s", conn->peer_close_status, conn->peer_close_reason);
+    lisa_ws_t *ins = (lisa_ws_t *)user_data;
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+    LISA_NLOGI("no poll conn closed, seq:%u, status:%d, reason:%s",
+               ins ? ins->tx_seq : 0, conn->peer_close_status,
+               conn->peer_close_reason ? conn->peer_close_reason : "(null)");
+#else
+    LISA_NLOGI("no poll conn closed, status:%d, reason:%s",
+               conn->peer_close_status,
+               conn->peer_close_reason ? conn->peer_close_reason : "(null)");
+#endif
+    LISA_WS_DIAG_LOG(ins, conn, "on_close");
 }
 
 lisa_ws_t *lisa_ws_init(lisa_ws_request_t *req)
@@ -318,6 +397,9 @@ static int lisa_websocket_msg_fragment_remain_recv(lisa_ws_t *ins, noPollConn *n
         }
 
         if (nopoll_msg->op_code == NOPOLL_PONG_FRAME) {
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+            ins->last_pong_time_ms = lisa_os_get_tick_ms();
+#endif
             lisa_semaphore_give(ins->pong_sem);
             nopoll_msg_unref(nopoll_msg);
             continue;
@@ -359,6 +441,9 @@ static int lisa_websocket_msg_recv_proc(lisa_ws_t *ins, noPollConn *nopoll_conn)
 
     /* websocket pong frame */
     if (nopoll_msg->op_code == NOPOLL_PONG_FRAME) {
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+        ins->last_pong_time_ms = lisa_os_get_tick_ms();
+#endif
         lisa_semaphore_give(ins->pong_sem);
         nopoll_msg_unref(nopoll_msg);
         return 0;
@@ -371,6 +456,11 @@ static int lisa_websocket_msg_recv_proc(lisa_ws_t *ins, noPollConn *nopoll_conn)
         nopoll_msg_unref(nopoll_msg);
         return 0;
     }
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+    ins->rx_seq++;
+    ins->rx_bytes += (uint32_t)len;
+    ins->last_rx_time_ms = lisa_os_get_tick_ms();
+#endif
 
     opcode = nopoll_msg_opcode(nopoll_msg);
     final_frame = nopoll_msg->has_fin != 0;
@@ -434,7 +524,7 @@ static int lisa_websocket_msg_recv_proc(lisa_ws_t *ins, noPollConn *nopoll_conn)
     return 0;
 }
 
-static int lisa_websocket_msg_normal_send(noPollConn *nopoll_conn, lisa_ws_msg_t *msg)
+static int lisa_websocket_msg_normal_send(lisa_ws_t *ins, noPollConn *nopoll_conn, lisa_ws_msg_t *msg)
 {
     int err = -1;
     int retry = 0;
@@ -447,13 +537,25 @@ static int lisa_websocket_msg_normal_send(noPollConn *nopoll_conn, lisa_ws_msg_t
         }
 
         if (err == -1) {
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+            LISA_NLOGE("websocket msg send failed, seq:%u, type:%d, len:%d, errno:%d",
+                       ins ? ins->tx_seq + 1 : 0, msg->m_type, msg->m_size, errno);
+            LISA_WS_DIAG_LOG(ins, nopoll_conn, "send_failed");
+#else
             LISA_NLOGE("websocket msg send failed");
+#endif
             return err;
         } else if (err == -2) {
             /* need to retry */
             nopoll_sleep(WS_SEND_RETRY_DELAY);
             if (retry++ == 3) {
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+                LISA_NLOGE("websocket msg send retry failed, seq:%u, type:%d, len:%d, errno:%d",
+                           ins ? ins->tx_seq + 1 : 0, msg->m_type, msg->m_size, errno);
+                LISA_WS_DIAG_LOG(ins, nopoll_conn, "send_retry_failed");
+#else
                 LISA_NLOGE("websocket msg send retry failed");
+#endif
                 return -1;
             }
         } else if (err >= 0) {
@@ -466,7 +568,14 @@ static int lisa_websocket_msg_normal_send(noPollConn *nopoll_conn, lisa_ws_msg_t
             }
 
             if ((cnt == 0) && (nopoll_conn_pending_write_bytes(nopoll_conn) > 0)) {
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+                LISA_NLOGE("nopoll_conn_send_frame, retry timeout, seq:%u, type:%d, len:%d, pending:%d",
+                           ins ? ins->tx_seq + 1 : 0, msg->m_type, msg->m_size,
+                           nopoll_conn_pending_write_bytes(nopoll_conn));
+                LISA_WS_DIAG_LOG(ins, nopoll_conn, "pending_retry_timeout");
+#else
                 LISA_NLOGE("nopoll_conn_send_frame, retry timeout");
+#endif
                 return -1;
             }
         }
@@ -475,7 +584,7 @@ static int lisa_websocket_msg_normal_send(noPollConn *nopoll_conn, lisa_ws_msg_t
     return 0;
 }
 
-static int lisa_websocket_msg_send(noPollConn *nopoll_conn, lisa_ws_msg_t *msg)
+static int lisa_websocket_msg_send(lisa_ws_t *ins, noPollConn *nopoll_conn, lisa_ws_msg_t *msg)
 {
     int err = -1;
 
@@ -488,7 +597,7 @@ static int lisa_websocket_msg_send(noPollConn *nopoll_conn, lisa_ws_msg_t *msg)
         err = lisa_websocket_fragment_send(nopoll_conn, NOPOLL_TEXT_FRAME, LISA_WEBSOCKET_FRAME_MAX_SIZE, msg->m_msg,
                                            msg->m_size);
     } else {
-        err = lisa_websocket_msg_normal_send(nopoll_conn, msg);
+        err = lisa_websocket_msg_normal_send(ins, nopoll_conn, msg);
     }
 
     return err;
@@ -511,7 +620,18 @@ static int lisa_websocket_msg_send_proc(lisa_ws_t *ins, noPollConn *nopoll_conn)
 
     int err = lisa_queue_pop(ins->tx_msg_queue, &msg, sizeof(lisa_ws_msg_t), 20);
     if (err == 0 && msg.m_msg != NULL) {
-        lisa_websocket_msg_send(nopoll_conn, &msg);
+        int send_ret = lisa_websocket_msg_send(ins, nopoll_conn, &msg);
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+        if (send_ret == 0) {
+            ins->tx_seq++;
+            ins->tx_bytes += (uint32_t)msg.m_size;
+            ins->last_tx_time_ms = lisa_os_get_tick_ms();
+            LISA_NLOGD("websocket msg sent, seq:%u, type:%d, len:%d, queue:%d",
+                       ins->tx_seq, msg.m_type, msg.m_size, lisa_websocket_tx_waiting(ins));
+        }
+#else
+        (void)send_ret;
+#endif
         lisa_mem_free(msg.m_msg);
     }
 
@@ -528,6 +648,14 @@ static int lisa_websocket_nopoll_conn(lisa_ws_t *ins)
     noPollCtx *nopoll_ctx = NULL;
     noPollConn *nopoll_conn = NULL;
     noPollConnOpts *nopoll_opts = NULL;
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+    uint32_t start_ms = lisa_os_get_tick_ms();
+
+    ins->connect_seq++;
+    LISA_NLOGI("websocket connecting, connect_seq:%u, url:%s://%s:%s%s, timeout:%u",
+               ins->connect_seq, (const char *)ins->u_info.scheme, (const char *)ins->u_info.host,
+               (const char *)ins->u_info.port, (const char *)ins->u_info.path, ins->timeout);
+#endif
 
     nopoll_ctx = nopoll_ctx_new();
     if (!nopoll_ctx) {
@@ -570,13 +698,27 @@ static int lisa_websocket_nopoll_conn(lisa_ws_t *ins)
     }
 
     if (!nopoll_conn_wait_until_connection_ready(nopoll_conn, ins->timeout)) {
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+        LISA_NLOGE("wait conn ready timeout, connect_seq:%u, cost:%u ms, status:%d, reason:%s",
+                   ins->connect_seq, lisa_os_get_tick_ms() - start_ms,
+                   nopoll_conn->peer_close_status,
+                   nopoll_conn->peer_close_reason ? nopoll_conn->peer_close_reason : "(null)");
+        LISA_WS_DIAG_LOG(ins, nopoll_conn, "connect_ready_timeout");
+#else
         LISA_NLOGE("wait conn ready timeout");
+#endif
         goto err_exit;
     }
     nopoll_conn_set_on_close(nopoll_conn, nopoll_conn_on_close, ins);
 
     ins->nopoll_conn = nopoll_conn;
     ins->nopoll_ctx = nopoll_ctx;
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+    ins->last_connect_time_ms = lisa_os_get_tick_ms();
+    LISA_NLOGI("websocket connected, connect_seq:%u, cost:%u ms, conn:%p, socket:%d",
+               ins->connect_seq, ins->last_connect_time_ms - start_ms, nopoll_conn,
+               nopoll_conn_socket(nopoll_conn));
+#endif
 
     return 0;
 
@@ -615,7 +757,16 @@ static int lisa_websocket_nopoll_send_recv_proc(lisa_ws_t *ins)
 
         if (!nopoll_conn_is_ok(ins->nopoll_conn)) {
             /* maybe the conn closed by server */
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+            LISA_NLOGE("invalid nopoll conn, seq:%u, peer_status:%d, peer_reason:%s, alive:%u ms",
+                       ins->tx_seq + 1, ins->nopoll_conn ? ins->nopoll_conn->peer_close_status : -1,
+                       (ins->nopoll_conn && ins->nopoll_conn->peer_close_reason) ?
+                           ins->nopoll_conn->peer_close_reason : "(null)",
+                       lisa_websocket_elapsed_ms(lisa_os_get_tick_ms(), ins->last_connect_time_ms));
+            LISA_WS_DIAG_LOG(ins, ins->nopoll_conn, "invalid_conn");
+#else
             LISA_NLOGE("invalid nopoll conn");
+#endif
             break;
         }
         send_cost_time = lisa_os_get_tick_ms();
@@ -630,11 +781,27 @@ static int lisa_websocket_nopoll_send_recv_proc(lisa_ws_t *ins)
 #if CONFIG_NOPOLL_DELIVER_PONG_FRAME_ENABLED
         /* websocket ping pong check */
         if ((lisa_os_get_tick_ms() - last_pong_time_ms) >= ins->pong_max_time_ms / 2) {
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+            nopoll_bool ping_ret = nopoll_conn_send_ping(ins->nopoll_conn);
+            ins->ping_seq++;
+            ins->last_ping_time_ms = lisa_os_get_tick_ms();
+            if (!ping_ret) {
+                LISA_NLOGE("websocket ping send failed, ping_seq:%u, errno:%d", ins->ping_seq, errno);
+                LISA_WS_DIAG_LOG(ins, ins->nopoll_conn, "ping_send_failed");
+            } else {
+                LISA_NLOGD("websocket ping sent, ping_seq:%u, last_pong_age:%u ms",
+                           ins->ping_seq, lisa_websocket_elapsed_ms(ins->last_ping_time_ms, last_pong_time_ms));
+            }
+#else
             nopoll_conn_send_ping(ins->nopoll_conn);
+#endif
         }
         err = lisa_semaphore_take(ins->pong_sem, 0);
         if (err == 0) {
             last_pong_time_ms = lisa_os_get_tick_ms();
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+            ins->last_pong_time_ms = last_pong_time_ms;
+#endif
             ins->ping_pong_lost_cnt = 0;
         } else {
             if ((lisa_os_get_tick_ms() - last_pong_time_ms) >= (ins->pong_max_time_ms + send_cost_time)) {
@@ -642,6 +809,7 @@ static int lisa_websocket_nopoll_send_recv_proc(lisa_ws_t *ins)
                            "timeout:%d, send cost time:%d, lost cnt:%d",
                            lisa_os_get_tick_ms(), last_pong_time_ms, ins->pong_max_time_ms, send_cost_time,
                            ins->ping_pong_lost_cnt);
+                LISA_WS_DIAG_LOG(ins, ins->nopoll_conn, "pong_timeout");
                 last_pong_time_ms = lisa_os_get_tick_ms();
                 if (++ins->ping_pong_lost_cnt >= WS_PINGPONG_RETRY_CNT) {
                     ins->ping_pong_lost_cnt = 0;
@@ -771,6 +939,11 @@ lisa_ws_err_e lisa_ws_disconnect(lisa_ws_t *ins)
 static int lisa_websocket_msg_send_to_thread(lisa_ws_t *ins, int type, const char *msg, uint32_t len)
 {
     if (ins == NULL || !ins->ws_conn) {
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+        LISA_NLOGE("send rejected, invalid ws state, ins:%p, ws_conn:%d, type:%d, len:%u",
+                   ins, ins ? ins->ws_conn : 0, type, len);
+        LISA_WS_DIAG_LOG(ins, ins ? ins->nopoll_conn : NULL, "send_rejected");
+#endif
         return LISA_WS_COMMON_ERR;
     }
 
@@ -788,7 +961,13 @@ static int lisa_websocket_msg_send_to_thread(lisa_ws_t *ins, int type, const cha
     lisa_err_t st = lisa_queue_push(ins->tx_msg_queue, &chunk, sizeof(lisa_ws_msg_t), 0);
     if (st != LISA_OK) {
         lisa_mem_free(chunk.m_msg);
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+        LISA_NLOGE("send txt failed! ret:%d, type:%d, len:%u, queue:%d",
+                   st, type, len, lisa_websocket_tx_waiting(ins));
+        LISA_WS_DIAG_LOG(ins, ins->nopoll_conn, "queue_push_failed");
+#else
         LISA_NLOGE("send txt failed! ret: %d", st);
+#endif
         return LISA_WS_COMMON_ERR;
     }
 
@@ -807,11 +986,22 @@ lisa_ws_err_e lisa_ws_send_text(lisa_ws_t *ins, const uint8_t *text)
 lisa_ws_err_e lisa_ws_send_binary(lisa_ws_t *ins, const void *buf, uint32_t len)
 {
     if (ins == NULL || !ins->ws_conn) {
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+        LISA_NLOGE("send binary rejected, ins:%p, ws_conn:%d, len:%u",
+                   ins, ins ? ins->ws_conn : 0, len);
+        LISA_WS_DIAG_LOG(ins, ins ? ins->nopoll_conn : NULL, "binary_send_rejected");
+#endif
         return LISA_WS_COMMON_ERR;
     }
 
     if (lisa_queue_waiting(ins->tx_msg_queue) >= WS_QUEUE_COUNT - 5) {
+#if CONFIG_LISA_WEBSOCKET_DIAG_LOG_ENABLE
+        LISA_NLOGE("queue has more data, ignore this frame, len:%u, queue:%d/%d",
+                   len, lisa_websocket_tx_waiting(ins), WS_QUEUE_COUNT);
+        LISA_WS_DIAG_LOG(ins, ins->nopoll_conn, "binary_queue_near_full");
+#else
         LISA_NLOGE("queue has more data, ignore this frame");
+#endif
         return LISA_WS_COMMON_ERR;
     }
 
