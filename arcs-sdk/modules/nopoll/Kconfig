@@ -7,4 +7,12 @@ menu "nopoll configuration"
     config NOPOLL_DELIVER_PONG_FRAME_ENABLED
         bool "nopoll deliver pong frame enable"
         default n
+
+    config NOPOLL_TCP_DIAG_LOG_ENABLE
+        bool "nopoll tcp diagnostic logs"
+        default n
+        depends on MODULE_NOPOLL
+        help
+            Enable extra TCP/TLS socket diagnostics around noPoll recv, send,
+            and shutdown paths. Keep disabled for normal builds to reduce log noise.
 endmenu

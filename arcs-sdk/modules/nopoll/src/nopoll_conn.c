@@ -52,6 +52,40 @@
 # include <netinet/tcp.h>
 #endif
 
+#if CONFIG_NOPOLL_TCP_DIAG_LOG_ENABLE
+static int nopoll_conn_diag_so_error(noPollConn *conn)
+{
+#if defined(SOL_SOCKET) && defined(SO_ERROR)
+	int so_error = 0;
+	socklen_t opt_len = sizeof(so_error);
+
+	if (conn == NULL || conn->session == NOPOLL_INVALID_SOCKET)
+		return 0;
+
+	if (getsockopt(conn->session, SOL_SOCKET, SO_ERROR, &so_error, &opt_len) < 0)
+		return -errno;
+
+	return so_error;
+#else
+	(void)conn;
+	return 0;
+#endif
+}
+
+static void nopoll_conn_tcp_diag(noPollConn *conn, const char *where, int ret, int saved_errno, int requested)
+{
+	printf("W/nopoll.tcp diag[%s]: conn:%p fd:%d ret:%d req:%d errno:%d so_error:%d "
+	       "tls:%d handshake_ok:%d peer_status:%d pending_write:%d\n",
+	       where ? where : "unknown", conn,
+	       conn ? conn->session : NOPOLL_INVALID_SOCKET,
+	       ret, requested, saved_errno, nopoll_conn_diag_so_error(conn),
+	       conn ? conn->tls_on : 0, conn ? conn->handshake_ok : 0,
+	       conn ? conn->peer_close_status : 0, conn ? conn->pending_write_bytes : 0);
+}
+#else
+#define nopoll_conn_tcp_diag(conn, where, ret, saved_errno, requested) do { } while (0)
+#endif
+
 
 /**
  * @brief Allows to enable/disable non-blocking/blocking behavior on
@@ -562,9 +596,13 @@ int nopoll_conn_tls_receive (noPollConn * conn, char * buffer, int buffer_size)
 {
 #if defined(NOPOLL_MBEDTLS)
     int ret = mbedtls_ssl_read(conn->ssl, (unsigned char *)buffer, buffer_size);
+    if (ret == 0) {
+		nopoll_conn_tcp_diag(conn, "tls_recv_closed", ret, errno, buffer_size);
+	}
     if (ret < 0 && ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE && ret != MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY){
 		//可以表示网络异常
 		printf("liangzhu--->nopoll_conn_tls_receive connection error return %d\n", ret);
+		nopoll_conn_tcp_diag(conn, "tls_recv_failed", ret, errno, buffer_size);
 		return NOPOLL_SOCKET_ERROR;
 	}
     // printf("liangzhu--->nopoll_conn_tls_receive returned %d errno: %d\n", ret, errno);
@@ -599,6 +637,9 @@ int nopoll_conn_tls_send (noPollConn * conn, char * buffer, int buffer_size)
 {
 #if defined(NOPOLL_MBEDTLS)
 	int ret = mbedtls_ssl_write(conn->ssl, (unsigned char *)buffer, buffer_size);;
+	if (ret <= 0 && ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE) {
+		nopoll_conn_tcp_diag(conn, "tls_send_failed", ret, errno, buffer_size);
+	}
 	// printf("lianghu--->nopoll_conn_tls_send mbedtls_ssl_write: %d\n", ret);
 	return ret;
 #else
@@ -2213,6 +2254,8 @@ void          nopoll_conn_shutdown (noPollConn * conn)
 		    conn->id, conn->session, role);
 #endif
 
+	nopoll_conn_tcp_diag(conn, "shutdown_enter", 0, errno, 0);
+
 	/* call to on close handler if defined */
 	if (conn->session != NOPOLL_INVALID_SOCKET && conn->on_close)
 	        conn->on_close (conn->ctx, conn, conn->on_close_data);
@@ -2495,7 +2538,16 @@ void nopoll_conn_unref (noPollConn * conn)
  */
 int nopoll_conn_default_receive (noPollConn * conn, char * buffer, int buffer_size)
 {
-	return recv (conn->session, buffer, buffer_size, 0);
+	int ret = recv (conn->session, buffer, buffer_size, 0);
+	int saved_errno = errno;
+
+	if (ret == 0 || (ret < 0 && saved_errno != NOPOLL_EAGAIN &&
+			 saved_errno != NOPOLL_EWOULDBLOCK && saved_errno != NOPOLL_EINTR)) {
+		nopoll_conn_tcp_diag(conn, ret == 0 ? "tcp_recv_closed" : "tcp_recv_failed",
+				     ret, saved_errno, buffer_size);
+	}
+
+	return ret;
 }
 
 /**
@@ -2503,7 +2555,15 @@ int nopoll_conn_default_receive (noPollConn * conn, char * buffer, int buffer_si
  */
 int nopoll_conn_default_send (noPollConn * conn, char * buffer, int buffer_size)
 {
-	return send (conn->session, buffer, buffer_size, 0);
+	int ret = send (conn->session, buffer, buffer_size, 0);
+	int saved_errno = errno;
+
+	if (ret <= 0 && saved_errno != NOPOLL_EAGAIN &&
+	    saved_errno != NOPOLL_EWOULDBLOCK && saved_errno != NOPOLL_EINTR) {
+		nopoll_conn_tcp_diag(conn, "tcp_send_failed", ret, saved_errno, buffer_size);
+	}
+
+	return ret;
 }
 
 /**
