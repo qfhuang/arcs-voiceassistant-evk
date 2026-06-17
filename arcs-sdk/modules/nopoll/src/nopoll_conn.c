@@ -2710,6 +2710,9 @@ int         __nopoll_conn_receive  (noPollConn * conn, char  * buffer, int  maxl
 	int         nread;
 	int         bytes;
 
+	if (maxlen == 0)
+		return 0;
+
 	if (conn->pending_buf_bytes > 0) {
 		nopoll_log (conn->ctx, NOPOLL_LEVEL_DEBUG, "Calling with bytes we can reuse (%d), requested: %d",
 			    conn->pending_buf_bytes, maxlen);
@@ -3941,6 +3944,13 @@ noPollMsg   * nopoll_conn_get_msg (noPollConn * conn)
 		return NULL;
 	} /* end if */
 #endif
+
+	if (msg->payload_size == 0 && msg->op_code == NOPOLL_PING_FRAME) {
+		nopoll_log (conn->ctx, NOPOLL_LEVEL_DEBUG, "PING received over connection id=%d with empty payload, replying PONG", conn->id);
+		nopoll_conn_send_pong (conn, 0, NULL);
+		nopoll_msg_unref (msg);
+		return NULL;
+	} /* end if */
 
 	/* check here for the limit of message we are willing to accept */
 	/* FIX SECURITY ISSUE */
