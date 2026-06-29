@@ -3,6 +3,7 @@ add_subdirectory(ota)
 
 listenai_library_sources(
     platform.c
+    power_latch_guard.c
     remote_logger.c
 )
 

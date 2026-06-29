@@ -10,15 +10,33 @@
 #include "task.h"
 #include "lisa_mem.h"
 #include "chip.h"
+#include "Driver_GPIO.h"
+#include "IOMuxManager.h"
 
 #if defined(CONFIG_APP_BOOT_API)
 #include "sys/reboot.h"
 #include "uboot_recovery_api.h"
 #endif
 
+static void keep_power_latch_before_reset(void)
+{
+    GPIO_SetDir(GPIOB(), (1u << 3), CSK_GPIO_DIR_OUTPUT);
+    GPIO_PinWrite(GPIOB(), (1u << 3), 1);
+
+    AON_IOMuxManager_PinConfigure(CSK_IOMUX_PAD_B, 3, CSK_AON_IOMUX_FUNC_NORMAL);
+    IOMuxManager_PinForce(CSK_IOMUX_PAD_B, 3, HAL_IOMUX_FORCE_OUT_HIGH);
+    AON_IOMuxManager_PinForce(CSK_IOMUX_PAD_B, 3, HAL_IOMUX_FORCE_OUT_HIGH);
+
+    /* Keep PB3/PWR_LOCK driven high across the software-reset window. */
+    IP_AON_IOMUX->REG_PAD_AON_GPIOB_03.all &= ~(0b1111 << 21);
+    IP_AON_IOMUX->REG_PAD_AON_GPIOB_03.all |= (0b1110 << 21);
+    __COMPILER_BARRIER();
+}
+
 static int reboot_cmd_handler(int argc, char **argv)
 {
     extern void sys_platform_sw_full_reset(void);
+    keep_power_latch_before_reset();
     sys_platform_sw_full_reset();
 
     return 0;
@@ -44,6 +62,7 @@ static int recovery_cmd_handler(int argc, char **argv)
     printf("recovery request saved, rebooting\n");
     fflush(stdout);
     vTaskDelay(pdMS_TO_TICKS(200));
+    keep_power_latch_before_reset();
     sys_reboot(SYS_REBOOT_SOFT);
     return 0;
 #else
@@ -69,10 +88,7 @@ static int recovery_cmd_handler(int argc, char **argv)
     info->req = 1;
     info->reboot_cnt = 0;
 
-    // turn off GPIOB_03 FORCE OUTPUT
-    IP_AON_IOMUX->REG_PAD_AON_GPIOB_03.all &= ~(0b1111 << 21);
-    // turn on GPIOB_03 FORCE OUTPUT HIGH
-    IP_AON_IOMUX->REG_PAD_AON_GPIOB_03.all |= (0b1110 << 21);
+    keep_power_latch_before_reset();
 
     IP_SYSCTRL->REG_SW_RESET_CP1.bit.CMNSW2CMN_RST_EN = 1;
     IP_SYSCTRL->REG_SW_RESET_CP1.bit.CMNSW2CP_RST_EN = 1;

@@ -8,6 +8,9 @@
 
 #include "FreeRTOS.h"
 #include "sys/reboot.h"
+#include "chip.h"
+#include "Driver_GPIO.h"
+#include "IOMuxManager.h"
 #include "task.h"
 #include "uboot_ota_api.h"
 
@@ -45,6 +48,21 @@ static const char *ota_default_tf_path(void)
 static void ota_flush_log(void)
 {
     vTaskDelay(pdMS_TO_TICKS(CONFIG_APP_OTA_LOG_DRAIN_DELAY_MS));
+}
+
+static void ota_keep_power_latch_before_reset(void)
+{
+    GPIO_SetDir(GPIOB(), (1u << 3), CSK_GPIO_DIR_OUTPUT);
+    GPIO_PinWrite(GPIOB(), (1u << 3), 1);
+
+    AON_IOMuxManager_PinConfigure(CSK_IOMUX_PAD_B, 3, CSK_AON_IOMUX_FUNC_NORMAL);
+    IOMuxManager_PinForce(CSK_IOMUX_PAD_B, 3, HAL_IOMUX_FORCE_OUT_HIGH);
+    AON_IOMuxManager_PinForce(CSK_IOMUX_PAD_B, 3, HAL_IOMUX_FORCE_OUT_HIGH);
+
+    /* Keep PB3/PWR_LOCK driven high across the software-reset window. */
+    IP_AON_IOMUX->REG_PAD_AON_GPIOB_03.all &= ~(0b1111 << 21);
+    IP_AON_IOMUX->REG_PAD_AON_GPIOB_03.all |= (0b1110 << 21);
+    __COMPILER_BARRIER();
 }
 
 static int ota_path_is_unsafe(const char *path)
@@ -372,6 +390,7 @@ static int ota_cmd_start(int argc, char **argv)
         }
 
         ota_flush_log();
+        ota_keep_power_latch_before_reset();
         sys_reboot(SYS_REBOOT_SOFT);
         return 0;
     }
@@ -395,6 +414,7 @@ static int ota_cmd_start(int argc, char **argv)
     }
 
     ota_flush_log();
+    ota_keep_power_latch_before_reset();
     sys_reboot(SYS_REBOOT_SOFT);
     return 0;
 }
@@ -418,13 +438,24 @@ static int ota_cmd_failure(int argc, char **argv)
     printf("detail: %s (%d)\n", ota_detail_name(info.detail), (int)info.detail);
     return 0;
 }
+static int ota_cmd_reboot(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
 
+    printf("soft rebooting without OTA request\n");
+    ota_flush_log();
+    ota_keep_power_latch_before_reset();
+    sys_reboot(SYS_REBOOT_SOFT);
+    return 0;
+}
 static int ota_cmd_help(int argc, char **argv);
 static const struct listen_cmd_t g_ota_cmds[] = {
     {"check", ota_cmd_check, "ota check [tf_path] | ota check <offset> <size>"},
     {"request", ota_cmd_request, "ota request [tf_path] | ota request <offset> <size>"},
     {"start", ota_cmd_start, "ota start [tf_path] | ota start <offset> <size>"},
     {"failure", ota_cmd_failure, "ota failure"},
+    {"reboot", ota_cmd_reboot, "ota reboot"},
     {"help", ota_cmd_help, NULL},
 };
 
