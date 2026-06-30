@@ -423,23 +423,23 @@ static void pdk_audio_send_task(void *pvParameters)
 
                 static int audio_send_fail_cnt = 0;
 
-                LOGE("[HANGCHK][audio_send] before session_voice_send_audio bytes=%d pcm_send_en=%d avail=%u",
-                     ico_encoded_len, pcm_send_en, (unsigned)bytes_available);
                 ret = session_voice_send_audio(ico, ico_encoded_len);
-                LOGE("[HANGCHK][audio_send] after session_voice_send_audio ret=%d fail_cnt=%d", ret,
-                     audio_send_fail_cnt);
                 if ((ret != 0) && (ret != LSC_INVALID_STATE)) {
                     audio_send_fail_cnt++;
+                    LOGE("[HANGCHK][audio_send] send failed ret=%d fail_cnt=%d bytes=%d pcm_send_en=%d avail=%u",
+                         ret, audio_send_fail_cnt, ico_encoded_len, pcm_send_en, (unsigned)bytes_available);
                     /* 其他错误，重试最多2次 */
                     for(int retry = 0; retry < 2; retry++){
                         LOGW("session_voice_send_audio failed, retrying...");
                         vTaskDelay(pdMS_TO_TICKS(20));
-                        LOGE("[HANGCHK][audio_send] retry=%d before session_voice_send_audio bytes=%d", retry,
-                             ico_encoded_len);
                         ret = session_voice_send_audio(ico, ico_encoded_len);
-                        LOGE("[HANGCHK][audio_send] retry=%d after session_voice_send_audio ret=%d fail_cnt=%d",
-                             retry, ret, audio_send_fail_cnt);
+                        if (ret != 0) {
+                            LOGE("[HANGCHK][audio_send] retry=%d failed ret=%d fail_cnt=%d", retry, ret,
+                                 audio_send_fail_cnt);
+                        }
                         if (ret == 0) {
+                            LOGE("[HANGCHK][audio_send] recovered after retry=%d fail_cnt=%d", retry,
+                                 audio_send_fail_cnt);
                             audio_send_fail_cnt = 0;
                             break;
                         }
@@ -449,9 +449,15 @@ static void pdk_audio_send_task(void *pvParameters)
                         }
                     }
                 } else if (ret == 0) {
+                    if (audio_send_fail_cnt > 0) {
+                        LOGE("[HANGCHK][audio_send] recovered fail_cnt=%d", audio_send_fail_cnt);
+                    }
                     audio_send_fail_cnt = 0;
                 } else {
                     audio_send_fail_cnt++;
+                    if ((audio_send_fail_cnt % 20) == 1) {
+                        LOGE("[HANGCHK][audio_send] invalid state ret=%d fail_cnt=%d", ret, audio_send_fail_cnt);
+                    }
                 }
                 ico_encoded_len = 0;
             }

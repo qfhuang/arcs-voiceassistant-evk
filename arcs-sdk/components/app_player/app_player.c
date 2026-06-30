@@ -1405,15 +1405,24 @@ int app_player_write_stream(app_player_t *player, const uint8_t *data, uint32_t 
 
     LISA_LOGI(TAG, "Write stream: %s, size=%u, timeout=%u", player->name, size, timeout_ms);
 
-    LISA_LOGE(TAG, "[HANGCHK][app_stream] before operation_lock player=%s size=%u timeout=%u stream=%d preparing=%d",
-              player->name, size, timeout_ms, player->is_stream_mode, player->is_preparing);
+    bool hang_trace = player->is_preparing || size == 0;
+    if (hang_trace) {
+        LISA_LOGE(TAG, "[HANGCHK][app_stream] before operation_lock player=%s size=%u timeout=%u stream=%d preparing=%d",
+                  player->name, size, timeout_ms, player->is_stream_mode, player->is_preparing);
+    }
     PLAYER_MUTEX_LOCK(player->operation_lock, LISA_OS_WAIT_FOREVER);
-    LISA_LOGE(TAG, "[HANGCHK][app_stream] after operation_lock player=%s", player->name);
+    if (hang_trace) {
+        LISA_LOGE(TAG, "[HANGCHK][app_stream] after operation_lock player=%s", player->name);
+    }
 
     // 调用 core 层写入流数据（纯播放控制）
-    LISA_LOGE(TAG, "[HANGCHK][app_stream] before core_write player=%s size=%u", player->name, size);
+    if (hang_trace) {
+        LISA_LOGE(TAG, "[HANGCHK][app_stream] before core_write player=%s size=%u", player->name, size);
+    }
     int ret = app_player_core_stream_write(player, data, size, timeout_ms);
-    LISA_LOGE(TAG, "[HANGCHK][app_stream] after core_write player=%s ret=%d", player->name, ret);
+    if (hang_trace || ret < 0) {
+        LISA_LOGE(TAG, "[HANGCHK][app_stream] after core_write player=%s ret=%d", player->name, ret);
+    }
     if (ret < 0) {
         LISA_LOGE(TAG, "Write stream failed: app_player_core_stream_write error %d", ret);
         PLAYER_MUTEX_UNLOCK(player->operation_lock);

@@ -483,10 +483,15 @@ int app_player_core_stream_write(app_player_t *player, const uint8_t *data, size
         return -1;
     }
 
-    LISA_LOGE(TAG, "[HANGCHK][core_stream] before core_lock player=%s size=%zu timeout=%u stream=%d preparing=%d",
-              player->name, size, timeout_ms, player->is_stream_mode, player->is_preparing);
+    bool hang_trace = player->is_preparing || size == 0;
+    if (hang_trace) {
+        LISA_LOGE(TAG, "[HANGCHK][core_stream] before core_lock player=%s size=%zu timeout=%u stream=%d preparing=%d",
+                  player->name, size, timeout_ms, player->is_stream_mode, player->is_preparing);
+    }
     PLAYER_MUTEX_LOCK(player->core_lock, LISA_OS_WAIT_FOREVER);
-    LISA_LOGE(TAG, "[HANGCHK][core_stream] after core_lock player=%s", player->name);
+    if (hang_trace) {
+        LISA_LOGE(TAG, "[HANGCHK][core_stream] after core_lock player=%s", player->name);
+    }
 
     if (!player->is_stream_mode) {
         LISA_LOGE(TAG, "Core stream write failed: not in stream mode");
@@ -500,10 +505,14 @@ int app_player_core_stream_write(app_player_t *player, const uint8_t *data, size
     LISA_LOGI(TAG, "Core stream write: data=%p, size=%zu, timeout=%u, is_first_write=%d", data, size, timeout_ms, is_first_write);
 
     // 调用底层写入接口
-    LISA_LOGE(TAG, "[HANGCHK][core_stream] before put_stream player=%s hld=%p data=%p size=%zu first=%d",
-              player->name, player->hld, data, size, is_first_write);
+    if (hang_trace) {
+        LISA_LOGE(TAG, "[HANGCHK][core_stream] before put_stream player=%s hld=%p data=%p size=%zu first=%d",
+                  player->name, player->hld, data, size, is_first_write);
+    }
     int ret = lisa_player_put_stream_data(player->hld, (uint8_t *)data, size, timeout_ms);
-    LISA_LOGE(TAG, "[HANGCHK][core_stream] after put_stream player=%s ret=%d", player->name, ret);
+    if (hang_trace || ret < 0) {
+        LISA_LOGE(TAG, "[HANGCHK][core_stream] after put_stream player=%s ret=%d", player->name, ret);
+    }
     if (ret < 0) {
         LISA_LOGE(TAG, "Core stream write failed: %d", ret);
         PLAYER_MUTEX_UNLOCK(player->core_lock);
