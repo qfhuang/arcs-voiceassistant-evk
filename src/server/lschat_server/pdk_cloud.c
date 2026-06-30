@@ -421,14 +421,26 @@ static void pdk_audio_send_task(void *pvParameters)
             ico_encoded_len += ico_frame_len;
             if((ico_encoded_len + 40 >= AUDIO_STREAM_ICO_FRAME_SIZE) || (bytes_available < (AUDIO_STREAM_PCM_FRAME_SIZE << 1))){
 
+                static int audio_send_fail_cnt = 0;
+
+                LOGE("[HANGCHK][audio_send] before session_voice_send_audio bytes=%d pcm_send_en=%d avail=%u",
+                     ico_encoded_len, pcm_send_en, (unsigned)bytes_available);
                 ret = session_voice_send_audio(ico, ico_encoded_len);
+                LOGE("[HANGCHK][audio_send] after session_voice_send_audio ret=%d fail_cnt=%d", ret,
+                     audio_send_fail_cnt);
                 if ((ret != 0) && (ret != LSC_INVALID_STATE)) {
+                    audio_send_fail_cnt++;
                     /* 其他错误，重试最多2次 */
                     for(int retry = 0; retry < 2; retry++){
                         LOGW("session_voice_send_audio failed, retrying...");
                         vTaskDelay(pdMS_TO_TICKS(20));
+                        LOGE("[HANGCHK][audio_send] retry=%d before session_voice_send_audio bytes=%d", retry,
+                             ico_encoded_len);
                         ret = session_voice_send_audio(ico, ico_encoded_len);
+                        LOGE("[HANGCHK][audio_send] retry=%d after session_voice_send_audio ret=%d fail_cnt=%d",
+                             retry, ret, audio_send_fail_cnt);
                         if (ret == 0) {
+                            audio_send_fail_cnt = 0;
                             break;
                         }
                         if (ret == LSC_INVALID_STATE) {
@@ -436,6 +448,10 @@ static void pdk_audio_send_task(void *pvParameters)
                             break;
                         }
                     }
+                } else if (ret == 0) {
+                    audio_send_fail_cnt = 0;
+                } else {
+                    audio_send_fail_cnt++;
                 }
                 ico_encoded_len = 0;
             }

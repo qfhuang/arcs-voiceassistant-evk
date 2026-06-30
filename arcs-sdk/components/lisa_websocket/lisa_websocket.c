@@ -498,6 +498,12 @@ static int lisa_websocket_msg_send_proc(lisa_ws_t *ins, noPollConn *nopoll_conn)
 {
     lisa_ws_msg_t msg;
     uint8_t cnt = WS_SEND_RETRY_COUNT;
+    int pending = nopoll_conn_pending_write_bytes(nopoll_conn);
+    int waiting = lisa_queue_waiting(ins->tx_msg_queue);
+
+    if (pending > 0 || waiting >= WS_QUEUE_COUNT - 10) {
+        LISA_NLOGE("[HANGCHK][ws_proc] enter pending=%d waiting=%d", pending, waiting);
+    }
 
     /* pending msg send first */
     while (nopoll_conn_pending_write_bytes(nopoll_conn) && cnt--) {
@@ -511,7 +517,11 @@ static int lisa_websocket_msg_send_proc(lisa_ws_t *ins, noPollConn *nopoll_conn)
 
     int err = lisa_queue_pop(ins->tx_msg_queue, &msg, sizeof(lisa_ws_msg_t), 20);
     if (err == 0 && msg.m_msg != NULL) {
+        LISA_NLOGE("[HANGCHK][ws_proc] before send type=%d size=%d waiting=%d pending=%d", msg.m_type, msg.m_size,
+                   lisa_queue_waiting(ins->tx_msg_queue), nopoll_conn_pending_write_bytes(nopoll_conn));
         lisa_websocket_msg_send(nopoll_conn, &msg);
+        LISA_NLOGE("[HANGCHK][ws_proc] after send type=%d size=%d waiting=%d pending=%d", msg.m_type, msg.m_size,
+                   lisa_queue_waiting(ins->tx_msg_queue), nopoll_conn_pending_write_bytes(nopoll_conn));
         lisa_mem_free(msg.m_msg);
     }
 
@@ -810,7 +820,10 @@ lisa_ws_err_e lisa_ws_send_binary(lisa_ws_t *ins, const void *buf, uint32_t len)
         return LISA_WS_COMMON_ERR;
     }
 
-    if (lisa_queue_waiting(ins->tx_msg_queue) >= WS_QUEUE_COUNT - 5) {
+    int waiting = lisa_queue_waiting(ins->tx_msg_queue);
+    if (waiting >= WS_QUEUE_COUNT - 5) {
+        LISA_NLOGE("[HANGCHK][ws_send_binary] queue full waiting=%d limit=%d conn=%p ws_conn=%d len=%u", waiting,
+                   WS_QUEUE_COUNT, ins->nopoll_conn, ins->ws_conn, len);
         LISA_NLOGE("queue has more data, ignore this frame");
         return LISA_WS_COMMON_ERR;
     }
