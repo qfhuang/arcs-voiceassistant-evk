@@ -483,15 +483,7 @@ int app_player_core_stream_write(app_player_t *player, const uint8_t *data, size
         return -1;
     }
 
-    bool hang_trace = player->is_preparing || size == 0;
-    if (hang_trace) {
-        LISA_LOGE(TAG, "[HANGCHK][core_stream] before core_lock player=%s size=%zu timeout=%u stream=%d preparing=%d",
-                  player->name, size, timeout_ms, player->is_stream_mode, player->is_preparing);
-    }
     PLAYER_MUTEX_LOCK(player->core_lock, LISA_OS_WAIT_FOREVER);
-    if (hang_trace) {
-        LISA_LOGE(TAG, "[HANGCHK][core_stream] after core_lock player=%s", player->name);
-    }
 
     if (!player->is_stream_mode) {
         LISA_LOGE(TAG, "Core stream write failed: not in stream mode");
@@ -502,15 +494,18 @@ int app_player_core_stream_write(app_player_t *player, const uint8_t *data, size
     // 记录是否是首次写入（用于后续等待 prepare）
     bool is_first_write = (player->is_preparing && data != NULL && size > 0);
 
-    LISA_LOGI(TAG, "Core stream write: data=%p, size=%zu, timeout=%u, is_first_write=%d", data, size, timeout_ms, is_first_write);
+    if (is_first_write || size == 0) {
+        LISA_LOGI(TAG, "Core stream write: data=%p, size=%zu, timeout=%u, is_first_write=%d", data, size,
+                  timeout_ms, is_first_write);
+    }
 
     // 调用底层写入接口
-    if (hang_trace) {
+    if (is_first_write || size == 0) {
         LISA_LOGE(TAG, "[HANGCHK][core_stream] before put_stream player=%s hld=%p data=%p size=%zu first=%d",
                   player->name, player->hld, data, size, is_first_write);
     }
     int ret = lisa_player_put_stream_data(player->hld, (uint8_t *)data, size, timeout_ms);
-    if (hang_trace || ret < 0) {
+    if (is_first_write || size == 0 || ret < 0) {
         LISA_LOGE(TAG, "[HANGCHK][core_stream] after put_stream player=%s ret=%d", player->name, ret);
     }
     if (ret < 0) {

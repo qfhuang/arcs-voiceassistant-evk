@@ -524,15 +524,7 @@ static int lisa_websocket_msg_send_proc(lisa_ws_t *ins, noPollConn *nopoll_conn)
 
     int err = lisa_queue_pop(ins->tx_msg_queue, &msg, sizeof(lisa_ws_msg_t), 20);
     if (err == 0 && msg.m_msg != NULL) {
-        if (trace_send) {
-            LISA_NLOGE("[HANGCHK][ws_proc] before send type=%d size=%d waiting=%d pending=%d", msg.m_type, msg.m_size,
-                       lisa_queue_waiting(ins->tx_msg_queue), nopoll_conn_pending_write_bytes(nopoll_conn));
-        }
         lisa_websocket_msg_send(nopoll_conn, &msg);
-        if (trace_send) {
-            LISA_NLOGE("[HANGCHK][ws_proc] after send type=%d size=%d waiting=%d pending=%d", msg.m_type, msg.m_size,
-                       lisa_queue_waiting(ins->tx_msg_queue), nopoll_conn_pending_write_bytes(nopoll_conn));
-        }
         lisa_mem_free(msg.m_msg);
     }
 
