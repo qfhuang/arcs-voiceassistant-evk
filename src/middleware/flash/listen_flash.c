@@ -2,13 +2,19 @@
 #include "listen_flash.h"
 #include "arcs_ap_base.h"
 
+#if defined(CONFIG_LISA_FLASH_ARCS_ADDR_BYTES)
+#define LISTEN_FLASH_ADDR_BYTES CONFIG_LISA_FLASH_ARCS_ADDR_BYTES
+#else
+#define LISTEN_FLASH_ADDR_BYTES 3
+#endif
+
 FLASH_DEV s_app_flash_dev = {
     .base_addr = CMN_FLASHC_BASE,
     .d_width = 4,
     .sclk_div = 0xFF, //divider is 1
     .run_mod = RUN_WITHOUT_INT,
     .timeout = 2000000,
-    .addr_bytes = 3,
+    .addr_bytes = LISTEN_FLASH_ADDR_BYTES,
     .addr_auto = 0,
 };
 

@@ -103,10 +103,17 @@ cJSON_Hooks cjson_hooks = {
 #define NVDS_FLASH_SIZE           (0x8000)
 #endif
 
+#if defined(CONFIG_LISA_FLASH_ARCS_ADDR_BYTES)
+#define ARCS_NVS_FLASH_ADDR_BYTES CONFIG_LISA_FLASH_ARCS_ADDR_BYTES
+#else
+#define ARCS_NVS_FLASH_ADDR_BYTES 3
+#endif
+
 struct nvs_fs arcs_nvs_fs;
 FLASH_DEV arcs_flash_dev = {.base_addr = CMN_FLASHC_BASE,
                             .d_width = 4,
                             .sclk_div = 0xFF, // divider is 1
+                            .addr_bytes = ARCS_NVS_FLASH_ADDR_BYTES,
                             .run_mod = RUN_WITHOUT_INT,
                             .timeout = 0x180000};
 int arcs_nvs_init(void)

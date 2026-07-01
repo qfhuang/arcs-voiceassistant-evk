@@ -10,13 +10,19 @@
 #include "spiflash.h"
 #include "storage_ops.h"
 
+#if defined(CONFIG_LISA_FLASH_ARCS_ADDR_BYTES)
+#define PM_FLASH_ADDR_BYTES CONFIG_LISA_FLASH_ARCS_ADDR_BYTES
+#else
+#define PM_FLASH_ADDR_BYTES 3
+#endif
+
 static FLASH_DEV s_pm_flash_dev = {
     .base_addr  = CMN_FLASHC_BASE,
     .d_width    = 4,
     .sclk_div   = 0xFF,
     .run_mod    = RUN_WITHOUT_INT,
     .timeout    = 2000000,
-    .addr_bytes = 3,
+    .addr_bytes = PM_FLASH_ADDR_BYTES,
     .addr_auto  = 0,
 };
 static int s_pm_flash_ready = 0;
