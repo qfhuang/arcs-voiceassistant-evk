@@ -198,6 +198,15 @@ int app_player_destroy(app_player_t *player);
 int app_player_register_callback(app_player_t *player, app_player_event_cb_t event_cb, void *user_data);
 
 /**
+ * @brief   设置当前播放器实例的 HTTP 底层 read 超时重试次数
+ * @param   player 播放器实例
+ * @param   count 重试次数，0 为非法参数；默认值与底层 READ_RETRY_CNT 一致
+ * @return  APP_PLAYER_OK 成功，其他表示错误
+ * @note    建议在 app_player_play/app_player_play_ex 前调用；只影响当前实例后续 HTTP/HTTPS 播放。
+ */
+int app_player_set_http_read_retry_count(app_player_t *player, uint32_t count);
+
+/**
  * @brief   播放指定 URL
  * @param   player 播放器实例
  * @param   url 播放地址（支持 http://, https://等）

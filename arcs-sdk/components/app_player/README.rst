@@ -260,6 +260,8 @@ Kconfig 配置
      - 销毁播放器实例
    * - ``app_player_register_callback()``
      - 注册事件回调
+   * - ``app_player_set_http_read_retry_count()``
+     - 设置当前实例 HTTP read 超时重试次数
    * - ``app_player_play()``
      - 播放指定 URL
    * - ``app_player_play_ex()``

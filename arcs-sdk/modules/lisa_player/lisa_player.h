@@ -122,6 +122,15 @@ void lisa_player_destory(PLAYER_HANDLE h);
 PlayerErr lisa_player_set_callback(PLAYER_HANDLE h, player_callback cb);
 
 /**
+ * @brief 设置当前播放器实例的 HTTP 底层 read 超时重试次数
+ * @param h 句柄
+ * @param count 重试次数，0 为非法参数；默认值为 READ_RETRY_CNT
+ * @return PlayerErr
+ * @note 需要在 lisa_player_seturl 前调用。
+ */
+PlayerErr lisa_player_set_http_read_retry_count(PLAYER_HANDLE h, uint32_t count);
+
+/**
  * @brief 设置资源路径
  * @param h 句柄
  * @param url 资源路径

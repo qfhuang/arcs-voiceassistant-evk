@@ -63,6 +63,7 @@ static int g_system_volume = 50;
 #define PLAYER_TASK_STACK_SIZE  4096
 #define PLAYER_TASK_PRIORITY    (configMAX_PRIORITIES / 2)
 #define MUSIC_PLAYER_PREPARED_COUNT 32
+#define TTS_PLAYER_HTTP_RECV_RETRY_COUNT   (12)
 
 static QueueHandle_t s_player_queue = NULL;
 static TaskHandle_t  s_player_task  = NULL;
@@ -489,6 +490,7 @@ int pdk_player_platform_init(void)
         LOGE("Failed to create tts player");
         return -1;
     }
+    app_player_set_http_read_retry_count(tts_player,TTS_PLAYER_HTTP_RECV_RETRY_COUNT);
 
     music_player = app_player_create("music");
     if (music_player == NULL) {
