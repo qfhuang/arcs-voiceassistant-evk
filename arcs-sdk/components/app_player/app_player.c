@@ -766,6 +766,34 @@ int app_player_register_callback(app_player_t *player, app_player_event_cb_t eve
     return APP_PLAYER_OK;
 }
 
+int app_player_set_http_read_retry_count(app_player_t *player, uint32_t count)
+{
+    if (!player) {
+        LISA_LOGE(TAG, "Set http read retry count failed: player is NULL");
+        return APP_PLAYER_ERR_INVALID_PARAM;
+    }
+
+    if (count == 0) {
+        LISA_LOGE(TAG, "Set http read retry count failed: count is 0");
+        return APP_PLAYER_ERR_INVALID_PARAM;
+    }
+
+    PLAYER_MUTEX_LOCK(player->operation_lock, LISA_OS_WAIT_FOREVER);
+    PlayerErr ret = lisa_player_set_http_read_retry_count(player->hld, count);
+    PLAYER_MUTEX_UNLOCK(player->operation_lock);
+
+    if (ret == PLAYER_OK) {
+        LISA_LOGI(TAG, "Set http read retry count: %s count=%u", player->name, count);
+        return APP_PLAYER_OK;
+    }
+
+    LISA_LOGE(TAG, "Set http read retry count failed: lisa_player error %d", ret);
+    if (ret == PLAYER_INVALID_STATE) {
+        return APP_PLAYER_ERR_INVALID_STATE;
+    }
+    return APP_PLAYER_ERR_INVALID_PARAM;
+}
+
 // 注意：__player_prepare_check 已移到 app_player_core.c 作为 app_player_core_prepare_check
 
 /**
