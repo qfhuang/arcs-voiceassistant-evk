@@ -10,6 +10,7 @@
 #include "lisa_queue.h"
 #include "lisa_semaphore.h"
 #include "lisa_mutex.h"
+#include "lisa_time.h"
 
 #include <string.h>
 #include <stdint.h>
@@ -17,6 +18,17 @@
 #include <stdbool.h>
 
 #define SSE_PENDING_MAX_SIZE 8192U
+
+static uint32_t s_last_chunk_ms;
+static uint32_t s_last_event_ms;
+static uint32_t s_event_seq;
+
+static uint32_t stream_text_delta_ms(uint32_t now, uint32_t *last_ms)
+{
+	uint32_t delta = (*last_ms == 0U) ? 0U : now - *last_ms;
+	*last_ms = now;
+	return delta;
+}
 
 static inline uint8_t iscrlf(char c)
 {
@@ -109,7 +121,11 @@ static int sse_dispatch_event(char *event, sse_evt_cb_t cb, void *user)
 	}
 
 	if (is_done) {
-		LISA_NLOGI("sse event done");
+		uint32_t now = (uint32_t)lisa_os_get_tick_ms();
+		uint32_t delta = stream_text_delta_ms(now, &s_last_event_ms);
+		LISA_NLOGI("stream_txt sse done #%u, delta:%u ms", s_event_seq + 1U, delta);
+		s_event_seq = 0U;
+		s_last_event_ms = 0U;
 		cb(SSE_EVT_DONE, NULL, user);
 		return 0;
 	}
@@ -119,12 +135,16 @@ static int sse_dispatch_event(char *event, sse_evt_cb_t cb, void *user)
 			data = "";
 			data_len = 0;
 		}
-		LISA_NLOGI("sse event data, len:%u, text:%.*s", data_len, (int)data_len, data);
+		uint32_t now = (uint32_t)lisa_os_get_tick_ms();
+		uint32_t delta = stream_text_delta_ms(now, &s_last_event_ms);
+		s_event_seq++;
+		LISA_NLOGI("stream_txt sse data #%u, len:%u, delta:%u ms, text:%.*s",
+			   s_event_seq, data_len, delta, (int)data_len, data);
 		cb(SSE_EVT_DATA, data, user);
 		return 0;
 	}
 
-	LISA_NLOGW("ignore unknown sse event: %s", event);
+	LISA_NLOGW("stream_txt ignore unknown sse event: %s", event);
 	return 0;
 }
 
@@ -200,7 +220,7 @@ static int sse_evt_parse_chunk(struct lsc_stream_text_request_ctx *ctx, const ch
 	}
 
 	if (flush && ctx->pending_len > 0U) {
-		LISA_NLOGW("flush incomplete sse event, len:%u, text:%.*s",
+		LISA_NLOGW("stream_txt flush incomplete sse event, len:%u, text:%.*s",
 			   ctx->pending_len, (int)ctx->pending_len, ctx->pending);
 		sse_dispatch_event(ctx->pending, ctx->cb, ctx->user);
 		ctx->pending_len = 0;
@@ -224,11 +244,13 @@ static int http_on_chunk_handle(lisa_http_data_t *http_data)
 	}
 
 	if (http_data->buf == NULL || http_data->len <= 0) {
-		LISA_NLOGW("empty sse chunk, len:%d", http_data->len);
+		LISA_NLOGW("stream_txt empty http chunk, len:%d", http_data->len);
 		return 0;
 	}
 
-	LISA_NLOGI("sse chunk received, len:%d", http_data->len);
+	uint32_t now = (uint32_t)lisa_os_get_tick_ms();
+	uint32_t delta = stream_text_delta_ms(now, &s_last_chunk_ms);
+	LISA_NLOGI("stream_txt http chunk, len:%d, delta:%u ms", http_data->len, delta);
 	sse_evt_parse_chunk(ctx, http_data->buf, (uint32_t)http_data->len, false);
 
 	if (ctx->exit_sem && (lisa_semaphore_take(ctx->exit_sem, 0) == 0)) {
@@ -309,6 +331,10 @@ int lsc_stream_text_request_start(struct lsc_stream_text_request_ctx *ctx, uint3
 	req.headers = NULL;
 	req.user = ctx;
 
+	s_last_chunk_ms = 0U;
+	s_last_event_ms = 0U;
+	s_event_seq = 0U;
+	LISA_NLOGI("stream_txt request start, timeout:%u s, url:%s", timeout, ctx->url);
 	lisa_http_t *http = lisa_http_init(&req);
 	if (http == NULL) {
 		return -1;
@@ -317,6 +343,7 @@ int lsc_stream_text_request_start(struct lsc_stream_text_request_ctx *ctx, uint3
 	int err = lisa_http_perform_chunked_with_cb(http, http_on_chunk_handle);
 	sse_evt_parse_chunk(ctx, NULL, 0, true);
 	lisa_http_cleanup(http);
+	LISA_NLOGI("stream_txt request end, err:%d", err);
 
 	return err;
 }

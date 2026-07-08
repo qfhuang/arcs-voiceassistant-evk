@@ -5,6 +5,7 @@
 #include "lsc_errno.h"
 #include "lisa_log.h"
 #include "lisa_thread.h"
+#include "lisa_time.h"
 
 #include "lsc_session_voice.h"
 #include "lsc_stream_text_thread.h"
@@ -73,8 +74,12 @@ static void stream_text_cb_handle(int evt, const char *data, void *user)
     static uint8_t is_first = 1;
     static uint32_t seq = 0;
     static uint32_t total_len = 0;
+    static uint32_t last_evt_ms = 0;
 
     int len = data ? strlen(data) + 1 : 0;
+    uint32_t now = (uint32_t)lisa_os_get_tick_ms();
+    uint32_t delta = last_evt_ms == 0 ? 0 : now - last_evt_ms;
+    last_evt_ms = now;
 
     switch (evt) {
     case SSE_EVT_DATA:
@@ -91,22 +96,24 @@ static void stream_text_cb_handle(int evt, const char *data, void *user)
         if (len > 0) {
             total_len += (uint32_t)(len - 1);
         }
-        LOGI("cloud tts text data #%u, len=%d, total=%u, text=%.*s",
-             seq, len > 0 ? len - 1 : 0, total_len, len > 0 ? len - 1 : 0, data ? data : "");
+        LOGI("stream_txt cloud data #%u, len=%d, total=%u, delta=%u ms, text=%.*s",
+             seq, len > 0 ? len - 1 : 0, total_len, delta, len > 0 ? len - 1 : 0, data ? data : "");
         if (pdk_msg_pub(PDK_MSG_CLOUD_TTS_TEXT_UPDATE, (void *)data, len) != 0) {
             LOGE("pub cloud tts text data failed, seq=%u", seq);
         }
         break;
     case SSE_EVT_DONE:
-        LOGI("cloud tts text done, frames=%u, total=%u", seq, total_len);
+        LOGI("stream_txt cloud done, frames=%u, total=%u, delta=%u ms", seq, total_len, delta);
         is_first = 1;
+        last_evt_ms = 0;
         if (pdk_msg_pub(PDK_MSG_CLOUD_TTS_TEXT_END, NULL, 0) != 0) {
             LOGE("pub cloud tts text end failed");
         }
         break;
     case SSE_EVT_ABORT:
-        LOGW("cloud tts text abort, frames=%u, total=%u", seq, total_len);
+        LOGW("stream_txt cloud abort, frames=%u, total=%u, delta=%u ms", seq, total_len, delta);
         is_first = 1;
+        last_evt_ms = 0;
         break;
     default:
         break;
