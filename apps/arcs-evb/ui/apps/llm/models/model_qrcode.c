@@ -588,9 +588,12 @@ int model_qrcode_get_config_data(qrcode_data_t *data)
 
     data->status = QR_STATUS_CONNECTED;
     if (g_qrcode_ctx.role_setting_qrcode_img_raw == NULL) {
-        data->top_text = "二维码加载中, 请稍后";
+        data->top_text = DEFAULT_NOT_CONNECTED_TEXT;
         data->bottom_text = "";
-        data->qr_image = NULL;
+        data->qr_image = &ble_qr;
+#ifdef LISA_UI_PLATFORM_ARCS
+        lisa_ble_adv_start(0, LISA_BLE_ADV_GEN);
+#endif
         return 0;
     }
 
