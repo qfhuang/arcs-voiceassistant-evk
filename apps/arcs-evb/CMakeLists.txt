@@ -149,6 +149,8 @@ _evb_add_partition_pack_targets(${PROJECT_NAME} ${PROJECT_NAME})
 target_sources(
     ${PROJECT_NAME} PRIVATE
     main.c
+    app_power_latch.c
+    app_ec801e_power.c
     ble_netcfg_adv.c
     ble_netcfg_auth.c
     pdk_player.c
