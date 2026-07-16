@@ -167,9 +167,43 @@ static void jpeg_img_format_switch(csk_dma_2d_image_cfg_t *img_cfg, uint8_t inpu
     }
 }
 
+static inline void yuv422_unpack_pair(const uint8_t *src,
+                                      jpeg_yuv422_order_t order,
+                                      uint8_t *y0, uint8_t *y1,
+                                      uint8_t *cb, uint8_t *cr)
+{
+    switch (order) {
+    case JPEG_YUV422_ORDER_UYVY:
+        *cb = src[0];
+        *y0 = src[1];
+        *cr = src[2];
+        *y1 = src[3];
+        break;
+    case JPEG_YUV422_ORDER_YVYU:
+        *y0 = src[0];
+        *cr = src[1];
+        *y1 = src[2];
+        *cb = src[3];
+        break;
+    case JPEG_YUV422_ORDER_VYUY:
+        *cr = src[0];
+        *y0 = src[1];
+        *cb = src[2];
+        *y1 = src[3];
+        break;
+    case JPEG_YUV422_ORDER_YUYV:
+    default:
+        *y0 = src[0];
+        *cb = src[1];
+        *y1 = src[2];
+        *cr = src[3];
+        break;
+    }
+}
+
 /**
- * @brief 将 YUYV 格式转换为 JPEG MCU 块格式（软件实现，参考ls_jpeg.c）
- * @param yuyv_data 输入的 YUYV 交叉数据
+ * @brief 将 YUV422 打包格式转换为 JPEG MCU 块格式（软件实现，参考ls_jpeg.c）
+ * @param yuv422_data 输入的 YUV422 交叉数据
  * @param width 图像宽度
  * @param height 图像高度
  * @param width_align 对齐后的宽度
@@ -178,16 +212,15 @@ static void jpeg_img_format_switch(csk_dma_2d_image_cfg_t *img_cfg, uint8_t inpu
  * @param sampling_v 垂直采样块大小（YUV422为8）
  * @param mcu_data 输出的MCU块数据
  */
-static void yuyv_to_jpeg_mcu(const uint8_t *yuyv_data, int width, int height, 
-                             int width_align, int height_align,
-                             int sampling_h, int sampling_v, uint8_t *mcu_data)
+static void yuv422_to_jpeg_mcu(const uint8_t *yuv422_data, int width, int height,
+                               int width_align, int height_align,
+                               int sampling_h, int sampling_v,
+                               jpeg_yuv422_order_t yuv422_order,
+                               uint8_t *mcu_data)
 {
     int32_t i, j, w, h;
-    uint8_t pixel_bw = 2; /* YUV422 YUYV格式每个像素2字节 */
+    uint8_t pixel_bw = 2; /* YUV422格式每个像素2字节 */
     int32_t yb[8][16], cbb[8][8], crb[8][8];
-    int32_t *c0 = NULL;
-    int32_t *c1 = NULL;
-    int32_t *c2 = NULL;
     uint32_t pix_index;
     uint32_t mcu_index = 0;
     uint32_t block_offset = (width_align - sampling_h) * pixel_bw;
@@ -204,27 +237,20 @@ static void yuyv_to_jpeg_mcu(const uint8_t *yuyv_data, int width, int height,
             /* 提取8x16块的YUV数据 */
             for(i = 0; i < sampling_v;)
             {
-                c0 = &yb[i][0];
-                c1 = &cbb[i][0];
-                c2 = &crb[i][0];
-                for(j = 0; j < sampling_h; j++)
+                for(j = 0; j < sampling_h; j += 2)
                 {
-                    /* YUYV格式: Y0 U0 Y1 V0 | Y2 U1 Y3 V1 | ... */
-                    *c0++ = yuyv_data[pix_index];  /* Y */
-                    
-                    /* 色度分量每2个像素采样一次 */
-                    if (0 == j % 2)
-                        *c1++ = yuyv_data[pix_index + 1];  /* U */
-                    else
-                        *c2++ = yuyv_data[pix_index + 1];  /* V */
-                    
-                    if (w < width)
-                    {
-                        pix_index += pixel_bw;
-                    }
+                    uint8_t y0, y1, cb, cr;
+                    yuv422_unpack_pair(&yuv422_data[pix_index], yuv422_order,
+                                       &y0, &y1, &cb, &cr);
+                    yb[i][j] = y0;
+                    yb[i][j + 1] = y1;
+                    cbb[i][j / 2] = cb;
+                    crb[i][j / 2] = cr;
+
+                    pix_index += pixel_bw * 2;
                 }
                 i++;
-                
+
                 /* 处理垂直边界padding */
                 if (padding_v && (h + i) >= height)
                 {
@@ -247,7 +273,7 @@ static void yuyv_to_jpeg_mcu(const uint8_t *yuyv_data, int width, int height,
                     mcu_data[mcu_index++] = yb[i][j];
                 }
             }
-            
+
             /* 输出第二个Y块 (8x8) */
             for(i = 0; i < 8; i++)
             {
@@ -300,6 +326,8 @@ int32_t jpeg_encoder_init(jpeg_enc_ctx_t *ctx, jpeg_enc_cfg_t *cfg)
             return -1;
         }
     }
+
+    ctx->yuv422_order = cfg->yuv422_order;
 
     /* 配置JPEG参数 */
     ctx->jpeg_cfg.mode = JPEG_MODE_ENCODE;
@@ -680,15 +708,16 @@ int32_t jpeg_encoder_encode(jpeg_enc_ctx_t *ctx, void *in_buf, void *out_buf, ui
     xSemaphoreTake(jpeg_dma_sem, 0);
 
 #if USE_SOFTWARE_YUV_CONVERSION
-    /* 软件模式：CPU将 YUYV 格式转换为 JPEG MCU 块格式 */
-    yuyv_to_jpeg_mcu((const uint8_t *)in_buf, 
-                     ctx->jpeg_cfg.img_width, 
-                     ctx->jpeg_cfg.img_height,
-                     ctx->jpeg_cfg.img_width_align,
-                     ctx->jpeg_cfg.img_height_align,
-                     ctx->jpeg_cfg.sampling_h,
-                     ctx->jpeg_cfg.sampling_v,
-                     ctx->mcu_buffer);
+    /* 软件模式：CPU将 YUV422 打包格式转换为 JPEG MCU 块格式 */
+    yuv422_to_jpeg_mcu((const uint8_t *)in_buf,
+                       ctx->jpeg_cfg.img_width,
+                       ctx->jpeg_cfg.img_height,
+                       ctx->jpeg_cfg.img_width_align,
+                       ctx->jpeg_cfg.img_height_align,
+                       ctx->jpeg_cfg.sampling_h,
+                       ctx->jpeg_cfg.sampling_v,
+                       ctx->yuv422_order,
+                       ctx->mcu_buffer);
     
     /* 刷新Cache，确保数据写入内存 */
     HAL_FlushDCache_by_Addr((uint32_t*)ctx->mcu_buffer, ctx->jpeg_cfg.pixel_size);

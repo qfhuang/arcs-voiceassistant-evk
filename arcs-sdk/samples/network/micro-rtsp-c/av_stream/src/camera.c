@@ -18,6 +18,8 @@
 /* 硬件JPEG编码头文件 */
 #include "jpeg_encoder_ext.h"
 
+#define RTSP_CAMERA_YUV422_ORDER JPEG_YUV422_ORDER_YUYV
+
 /* 硬件JPEG编码全局变量 */
 static jpeg_enc_ctx_t g_jpeg_encoder_ctx;
 static uint8_t *g_hw_jpeg_output_buffer = NULL;
@@ -311,6 +313,7 @@ static int jpeg_init(void)
         .width = g_camera_width,
         .height = g_camera_height,
         .input_format = 0x00,  /* YUV422格式 */
+        .yuv422_order = RTSP_CAMERA_YUV422_ORDER,
     };
     g_jpeg_encoder_ctx.in_ch = dma_2d_ch6;
     g_jpeg_encoder_ctx.out_ch = dma_2d_ch8;
@@ -406,6 +409,13 @@ int camera_init(void)
         LOGE("Failed to setup camera: %d", ret);
         return -1;
     }
+
+    ret = lisa_camera_set_pixformat(g_camera_dev, LISA_CAMERA_PIXFMT_YUV422);
+    if (ret != LISA_DEVICE_OK) {
+        LOGE("Failed to set camera pixel format to YUV422: %d", ret);
+        return -1;
+    }
+    LOGI("Camera pixel format set to YUV422");
 
     /* 获取摄像头能力 */
     lisa_camera_capabilities_t caps;

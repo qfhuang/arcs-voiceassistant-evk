@@ -16,11 +16,19 @@ extern "C" {
 #include "Driver_DMA2D.h"
 #include "Driver_GPDMA.h"
 
+typedef enum {
+    JPEG_YUV422_ORDER_YUYV = 0, /* Y0 Cb Y1 Cr */
+    JPEG_YUV422_ORDER_UYVY,     /* Cb Y0 Cr Y1 */
+    JPEG_YUV422_ORDER_YVYU,     /* Y0 Cr Y1 Cb */
+    JPEG_YUV422_ORDER_VYUY,     /* Cr Y0 Cb Y1 */
+} jpeg_yuv422_order_t;
+
 /* JPEG编码器配置 */
 typedef struct {
     uint16_t width;
     uint16_t height;
     uint8_t input_format;  /* JPEG_PIXEL_FORMAT_YUV422, JPEG_PIXEL_FORMAT_RGB888等 */
+    jpeg_yuv422_order_t yuv422_order;
 } jpeg_enc_cfg_t;
 
 /* JPEG编码器上下文 */
@@ -39,6 +47,7 @@ typedef struct {
     uint8_t *planar_buffer_ori;     /* 硬件平面格式转换缓冲区（原始指针）*/
     uint32_t pipo_buf_len;
     uint32_t ecs_len;
+    jpeg_yuv422_order_t yuv422_order;
     uint8_t initialized;
 } jpeg_enc_ctx_t;
 
