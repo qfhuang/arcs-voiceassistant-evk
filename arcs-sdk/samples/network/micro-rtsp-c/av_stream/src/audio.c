@@ -2,8 +2,8 @@
 #include <string.h>
 #include <FreeRTOS.h>
 #include <task.h>
-#include <queue.h>
 #include "lisa_audio.h"
+#include "sysheap.h"
 
 #define TAG "audio"
 #include <lisa_log.h>
@@ -12,8 +12,11 @@
 static lisa_device_t *g_audio_dev = NULL;
 static uint8_t g_audio_buffer[AUDIO_FRAME_SIZE];      // μ-law 编码后的缓冲区
 
-/* 音频队列相关 */
-static QueueHandle_t g_audio_queue = NULL;            // 音频数据队列
+/* 音频 PSRAM 环形缓冲 */
+static audio_frame_t *g_audio_ring = NULL;
+static uint32_t g_audio_read_idx = 0;
+static uint32_t g_audio_write_idx = 0;
+static uint32_t g_audio_count = 0;
 static volatile bool g_is_streaming = false;          // 推流状态标志
 
 /**
@@ -39,20 +42,29 @@ static uint8_t pcm16_to_ulaw(int16_t pcm_val)
     return ulaw;
 }
 
+static void audio_ring_reset(void)
+{
+    UBaseType_t saved = taskENTER_CRITICAL_FROM_ISR();
+
+    g_audio_read_idx = 0;
+    g_audio_write_idx = 0;
+    g_audio_count = 0;
+
+    taskEXIT_CRITICAL_FROM_ISR(saved);
+}
+
 /**
- * @brief 音频回调函数 - 从麦克风接收原始PCM数据并放入队列
+ * @brief 音频回调函数 - 从麦克风接收原始PCM数据并放入PSRAM环形缓冲
  */
 static void audio_callback(const lisa_audio_event_t *event, void *user_data)
 {
-    BaseType_t xHigherPriorityTaskWoken = pdFALSE;
-
     /* 只有在推流状态下才处理录音数据 */
     if (!g_is_streaming) {
         return;
     }
 
     /* 处理录音数据 */
-    if (event->record_buffer && event->record_samples > 0 && g_audio_queue != NULL) {
+    if (event->record_buffer && event->record_samples > 0 && g_audio_ring != NULL) {
         uint32_t samples = event->record_samples;
 
         /* 限制最大样本数 */
@@ -60,24 +72,22 @@ static void audio_callback(const lisa_audio_event_t *event, void *user_data)
             samples = AUDIO_FRAME_SIZE;
         }
 
-        /* 准备音频帧数据 - 只存储原始PCM数据 */
-        audio_frame_t frame;
-        frame.samples = samples;
-        frame.timestamp = xTaskGetTickCount() * portTICK_PERIOD_MS;
+        UBaseType_t saved = taskENTER_CRITICAL_FROM_ISR();
+        audio_frame_t *frame = &g_audio_ring[g_audio_write_idx];
 
-        /* 复制原始PCM数据 */
-        memcpy(frame.pcm_data, event->record_buffer, samples * sizeof(int16_t));
+        frame->samples = samples;
+        frame->timestamp = xTaskGetTickCount() * portTICK_PERIOD_MS;
+        memcpy(frame->pcm_data, event->record_buffer, samples * sizeof(int16_t));
 
-        /* 尝试将数据放入队列(非阻塞) */
-        if (xQueueSendFromISR(g_audio_queue, &frame, &xHigherPriorityTaskWoken) != pdTRUE) {
-            LOGI("Audio queue full, dropping oldest frame");
-            /* 队列满,丢弃最旧的数据 */
-            audio_frame_t dummy;
-            xQueueReceiveFromISR(g_audio_queue, &dummy, &xHigherPriorityTaskWoken);
-            xQueueSendFromISR(g_audio_queue, &frame, &xHigherPriorityTaskWoken);
+        g_audio_write_idx = (g_audio_write_idx + 1) % AUDIO_QUEUE_LENGTH;
+        if (g_audio_count < AUDIO_QUEUE_LENGTH) {
+            g_audio_count++;
+        } else {
+            /* 环形缓冲满时覆盖最旧帧，保持最新音频低延迟。 */
+            g_audio_read_idx = (g_audio_read_idx + 1) % AUDIO_QUEUE_LENGTH;
         }
 
-        portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
+        taskEXIT_CRITICAL_FROM_ISR(saved);
     }
 }
 
@@ -91,13 +101,17 @@ int audio_init(void)
 
     LOGI("=== Initializing Audio Module ===");
 
-    /* 创建音频队列 */
-    g_audio_queue = xQueueCreate(AUDIO_QUEUE_LENGTH, sizeof(audio_frame_t));
-    if (g_audio_queue == NULL) {
-        LOGE("Failed to create audio queue");
+    /* 音频缓存放在 PSRAM，避免 FreeRTOS queue 数据区占用内部 SRAM heap。 */
+    g_audio_ring = psram_calloc_align(4, AUDIO_QUEUE_LENGTH, sizeof(audio_frame_t));
+    if (g_audio_ring == NULL) {
+        LOGE("Failed to allocate audio ring buffer in PSRAM");
         return -1;
     }
-    LOGI("Audio queue created successfully");
+    audio_ring_reset();
+    LOGI("Audio ring buffer allocated in PSRAM: frames=%u, frame_size=%u, total=%u",
+         (unsigned)AUDIO_QUEUE_LENGTH,
+         (unsigned)sizeof(audio_frame_t),
+         (unsigned)(AUDIO_QUEUE_LENGTH * sizeof(audio_frame_t)));
 
     /* 初始化音频设备 */
     g_audio_dev = lisa_device_get(AUDIO_DEVICE_NAME);
@@ -167,41 +181,52 @@ void audio_stop_streaming(void)
 }
 
 /**
- * @brief 从队列获取PCM音频数据并编码为 μ-law
+ * @brief 从音频缓存获取PCM音频数据并编码为 μ-law
  * @param buffer 输出缓冲区指针
  * @param len 输出数据长度
  * @return 0:成功, -1:失败
  */
 int audio_capture_frame(uint8_t **buffer, uint32_t *len)
 {
-    static audio_frame_t frame;
+    audio_frame_t *frame;
+    uint32_t samples;
 
-    /* 从队列中读取音频帧(非阻塞) */
-    if (g_audio_queue == NULL || xQueueReceive(g_audio_queue, &frame, 0) != pdTRUE) {
-        return -1;  /* 队列为空或未初始化 */
+    UBaseType_t saved = taskENTER_CRITICAL_FROM_ISR();
+
+    if (g_audio_ring == NULL || g_audio_count == 0) {
+        taskEXIT_CRITICAL_FROM_ISR(saved);
+        return -1;  /* 缓冲为空或未初始化 */
+    }
+
+    frame = &g_audio_ring[g_audio_read_idx];
+    samples = frame->samples;
+    g_audio_read_idx = (g_audio_read_idx + 1) % AUDIO_QUEUE_LENGTH;
+    g_audio_count--;
+
+    taskEXIT_CRITICAL_FROM_ISR(saved);
+
+    if (samples > AUDIO_FRAME_SIZE) {
+        samples = AUDIO_FRAME_SIZE;
     }
 
     /* 将 PCM 数据转换为 μ-law */
-    for (uint32_t i = 0; i < frame.samples; i++) {
-        g_audio_buffer[i] = pcm16_to_ulaw(frame.pcm_data[i]);
+    for (uint32_t i = 0; i < samples; i++) {
+        g_audio_buffer[i] = pcm16_to_ulaw(frame->pcm_data[i]);
     }
 
     *buffer = g_audio_buffer;
-    *len = frame.samples;
+    *len = samples;
 
     return 0;
 }
 
 /**
- * @brief 清空音频队列
+ * @brief 清空音频缓存
  */
 void audio_clear_queue(void)
 {
-    if (g_audio_queue != NULL) {
-        audio_frame_t dummy;
-        while (xQueueReceive(g_audio_queue, &dummy, 0) == pdTRUE) {
-            /* 清空队列 */
-        }
-        LOGI("Audio queue cleared");
+    if (g_audio_ring != NULL) {
+        audio_ring_reset();
+        LOGI("Audio ring buffer cleared");
     }
 }
