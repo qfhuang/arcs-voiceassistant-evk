@@ -1,0 +1,3 @@
+tests:
+  apps.pb3_power_key:
+    build_only: true
