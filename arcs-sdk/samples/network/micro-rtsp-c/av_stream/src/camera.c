@@ -34,7 +34,7 @@ static uint32_t g_hw_jpeg_output_size = 0;
 #define DVP_DEVICE       "dvp0"
 #define DMA_CHANNEL      2
 
-/* 摄像头引脚定义 (ARCS_EVB) */
+/* 摄像头引脚定义 */
 #ifdef CONFIG_BOARD_ARCS_EVB
 #define CAM_PWDN_PIN    7
 #define CAM_HSYNC_PIN   10
@@ -49,6 +49,9 @@ static uint32_t g_hw_jpeg_output_size = 0;
 #define CAM_D5_PIN      18
 #define CAM_D6_PIN      19
 #define CAM_D7_PIN      20
+#elif defined(CONFIG_BOARD_ARCS_MINI)
+#define CAM_RST_PIN     0
+#define CAM_MCLK_PIN    26
 #endif
 
 /* 摄像头全局变量 */
@@ -360,9 +363,31 @@ int camera_init(void)
     }
     LOGI("%s device ready", CAMERA_DEVICE);
 
-    /* 配置 GPIO */
+    /* 配置板级摄像头控制 GPIO */
     lisa_device_t *gpioa = lisa_device_get("gpioa");
+#ifdef CONFIG_BOARD_ARCS_EVB
     lisa_gpio_configure(gpioa, 23, LISA_GPIO_CONFIG_OUTPUT_HIGH);
+#elif defined(CONFIG_BOARD_ARCS_MINI)
+    if (!lisa_device_ready(gpioa)) {
+        LOGE("Error: %s device not ready", "gpioa");
+        return -1;
+    }
+
+    ret = lisa_gpio_configure(gpioa, CAM_RST_PIN, LISA_GPIO_CONFIG_OUTPUT_LOW);
+    if (ret != LISA_DEVICE_OK) {
+        LOGE("Failed to assert camera reset: %d", ret);
+        return -1;
+    }
+    vTaskDelay(pdMS_TO_TICKS(5));
+
+    ret = lisa_gpio_write_pin(gpioa, CAM_RST_PIN, LISA_GPIO_HIGH);
+    if (ret != LISA_DEVICE_OK) {
+        LOGE("Failed to release camera reset: %d", ret);
+        return -1;
+    }
+    vTaskDelay(pdMS_TO_TICKS(10));
+    LOGI("Camera reset released (GPIOA_%02d)", CAM_RST_PIN);
+#endif
 
     /* 获取 I2C 设备 */
     lisa_device_t *i2c_dev = lisa_device_get("i2c0");
@@ -384,6 +409,21 @@ int camera_init(void)
             .i2c_dev = i2c_dev,
         },
         .xclk_freq_hz = 25000000,
+        .fb_count = 3,
+        .enable_hmirror = false,
+        .enable_vflip = false,
+        .enable_colorbar = false,
+    };
+#elif defined(CONFIG_BOARD_ARCS_MINI)
+    /* ARCS-Mini: PWDN is fixed low on the board; GPIOA_0 controls sensor reset. */
+    lisa_camera_config_t config = {
+        .hw_config = {
+            .mclk_pad = CSK_IOMUX_PAD_A,
+            .mclk_pin = CAM_MCLK_PIN,
+            .xclk_delay_us = 1000,
+            .i2c_dev = i2c_dev,
+        },
+        .xclk_freq_hz = 12000000,
         .fb_count = 3,
         .enable_hmirror = false,
         .enable_vflip = false,
