@@ -1,0 +1,3 @@
+tests:
+  labs.lnn.thinker_resnet18_rtsp:
+    build_only: true
