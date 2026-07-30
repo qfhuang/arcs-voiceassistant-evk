@@ -45,7 +45,7 @@ int main(int argc, char **argv)
         return -1;
     }
 
-    if (xTaskCreate(lnn_task_camera, "lnn_camera", 4096, NULL, configMAX_PRIORITIES - 3, NULL) != pdPASS) {
+    if (xTaskCreate(lnn_task_camera, "lnn_camera", 4096, NULL, configMAX_PRIORITIES - 2, NULL) != pdPASS) {
         LOGE("create camera task failed");
         return -1;
     }
