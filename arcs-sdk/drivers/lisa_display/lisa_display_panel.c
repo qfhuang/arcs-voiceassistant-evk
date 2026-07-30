@@ -249,6 +249,8 @@ void panel_set_mem_area(lisa_display_panel_t *panel, lisa_display_panel_mem_area
     y[3] = ((new_y + new_h - 1) & 0xff);
 }
 
+#if !CONFIG_LISA_DISPLAY_DISABLE_ROTATION
+
 #ifndef CONFIG_ROTATE_BUF_MAX_HEIGHT
 #define ROTATE_BUF_MAX_HEIGHT 16
 #else
@@ -542,3 +544,26 @@ static int panel_send_data_with_sram_rotate(lisa_display_panel_t *panel, uint16_
 
     return LISA_DEVICE_OK;
 }
+
+#else
+
+int panel_rotate_init(lisa_display_panel_t *panel)
+{
+    panel->rotate_ctx = NULL;
+    return LISA_DEVICE_OK;
+}
+
+static int panel_send_data_with_sram_rotate(lisa_display_panel_t *panel, uint16_t x, uint16_t y,
+                                            uint16_t w, uint16_t h, const void *bitmap)
+{
+    (void)panel;
+    (void)x;
+    (void)y;
+    (void)w;
+    (void)h;
+    (void)bitmap;
+    LISA_LOGE(LOG_TAG, "display rotation is disabled");
+    return LISA_DEVICE_ERR_INVALID;
+}
+
+#endif

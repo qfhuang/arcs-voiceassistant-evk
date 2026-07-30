@@ -12,6 +12,14 @@ menuconfig LISA_DISPLAY_DEVICE
 
 if LISA_DISPLAY_DEVICE
 
+config LISA_DISPLAY_DISABLE_ROTATION
+	bool "Disable display pixel rotation"
+	default n
+	help
+		Remove the software/CPDMA pixel rotation path and its SRAM ping-pong
+		buffers. Enable this only when the panel is always used in its native
+		orientation.
+
 config LISA_DISPLAY_TE_SYNC
 	bool "Enable TE (Tearing Effect) Sync Support"
 	help
@@ -36,6 +44,7 @@ endchoice
 
 config LISA_DISPLAY_CPDMA_ROTATE
 	bool "Enable CPDMA-based display rotation"
+	depends on !LISA_DISPLAY_DISABLE_ROTATION
 	help
 		Enable this option to use CPDMA for hardware-accelerated display rotation.
 		This provides better performance than SRAM-based rotation.
