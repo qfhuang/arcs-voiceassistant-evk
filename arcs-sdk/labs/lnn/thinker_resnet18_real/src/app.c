@@ -40,10 +40,15 @@ static lv_img_dsc_t preview_dsc;
 static lv_indev_drv_t touch_indev_drv;
 #endif
 
-static uint16_t preview_buf[PREVIEW_WIDTH * PREVIEW_HEIGHT]
+static uint16_t preview_buf[2][PREVIEW_WIDTH * PREVIEW_HEIGHT]
     __attribute__((section(".psram.bss"), aligned(64)));
 
 static volatile bool preview_dirty;
+static volatile uint8_t preview_active_index;
+static volatile uint8_t preview_staging_index = 1U;
+static volatile uint32_t camera_frame_count;
+static volatile uint32_t preview_publish_count;
+static volatile uint32_t preview_display_count;
 static volatile bool preview_frozen;
 static volatile bool recognize_requested;
 static volatile bool request_in_flight;
@@ -171,18 +176,27 @@ static uint16_t rgb565_window_get_pixel(const rgb565_window_t *window, uint32_t 
     return window->pixels[(window->y + y) * window->stride + window->x + x];
 }
 
-static void scale_rgb565_to_preview(const rgb565_window_t *src)
+static bool scale_rgb565_to_preview(const rgb565_window_t *src)
 {
+    if (preview_dirty) {
+        return false;
+    }
+
+    uint8_t staging_index = preview_staging_index;
+    uint16_t *dst = preview_buf[staging_index];
+
     for (uint32_t y = 0; y < PREVIEW_HEIGHT; y++) {
         for (uint32_t x = 0; x < PREVIEW_WIDTH; x++) {
             uint32_t src_x = x * src->width / PREVIEW_WIDTH;
             uint32_t src_y = y * src->height / PREVIEW_HEIGHT;
-            preview_buf[y * PREVIEW_WIDTH + x] = rgb565_window_get_pixel(src, src_x, src_y);
+            dst[y * PREVIEW_WIDTH + x] = rgb565_window_get_pixel(src, src_x, src_y);
         }
     }
 
-    HAL_FlushDCache_by_Addr((uint32_t *)preview_buf, sizeof(preview_buf));
+    HAL_FlushDCache_by_Addr((uint32_t *)dst, sizeof(preview_buf[staging_index]));
+    preview_publish_count++;
     preview_dirty = true;
+    return true;
 }
 
 static void update_control_states(bool ap_ready)
@@ -240,8 +254,8 @@ static lv_obj_t *create_screen(void)
     preview_dsc.header.cf = LV_IMG_CF_TRUE_COLOR;
     preview_dsc.header.w = PREVIEW_WIDTH;
     preview_dsc.header.h = PREVIEW_HEIGHT;
-    preview_dsc.data = (uint8_t *)preview_buf;
-    preview_dsc.data_size = sizeof(preview_buf);
+    preview_dsc.data = (uint8_t *)preview_buf[preview_active_index];
+    preview_dsc.data_size = sizeof(preview_buf[preview_active_index]);
 
     preview_obj = lv_img_create(screen);
     lv_obj_set_pos(preview_obj, 0, 0);
@@ -361,12 +375,24 @@ void lnn_task_ui(void *arg)
     lv_task_handler();
     lisa_display_blanking_off(display_device);
     TickType_t last_result_poll = 0;
+    TickType_t last_fps_log = xTaskGetTickCount();
+    uint32_t last_camera_frames = 0;
+    uint32_t last_published_frames = 0;
+    uint32_t last_displayed_frames = 0;
 
     while (1) {
         if (preview_dirty) {
+            taskENTER_CRITICAL();
+            uint8_t ready_index = preview_staging_index;
+            preview_staging_index = preview_active_index;
+            preview_active_index = ready_index;
             preview_dirty = false;
+            taskEXIT_CRITICAL();
+
+            preview_dsc.data = (uint8_t *)preview_buf[preview_active_index];
             lv_img_set_src(preview_obj, &preview_dsc);
             lv_obj_invalidate(preview_obj);
+            preview_display_count++;
         }
 
         TickType_t now = xTaskGetTickCount();
@@ -375,8 +401,23 @@ void lnn_task_ui(void *arg)
             refresh_status_from_ap();
         }
 
+        if ((now - last_fps_log) >= pdMS_TO_TICKS(2000)) {
+            uint32_t captured = camera_frame_count;
+            uint32_t published = preview_publish_count;
+            uint32_t displayed = preview_display_count;
+            LOGI("preview fps: capture=%u publish=%u display=%u", (captured - last_camera_frames) / 2U,
+                 (published - last_published_frames) / 2U, (displayed - last_displayed_frames) / 2U);
+            last_camera_frames = captured;
+            last_published_frames = published;
+            last_displayed_frames = displayed;
+            last_fps_log = now;
+        }
+
         uint32_t wait_time = lv_task_handler();
-        lisa_thread_mdelay(wait_time > 0U ? wait_time : 5U);
+        if (wait_time == 0U || wait_time > 20U) {
+            wait_time = 20U;
+        }
+        lisa_thread_mdelay(wait_time);
     }
 }
 
@@ -596,6 +637,7 @@ void lnn_task_camera(void *arg)
             lisa_thread_mdelay(100);
             continue;
         }
+        camera_frame_count++;
 
         if (fb->format == LISA_CAMERA_PIXFMT_RGB565 && fb->buf != NULL) {
             rgb565_window_t window = make_rgb565_center_window((const uint16_t *)fb->buf, fb->width, fb->height);
