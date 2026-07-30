@@ -117,5 +117,7 @@ bool lnn_ap_take_status_dirty(void);
 
 int lnn_display_touch_init(void);
 int lnn_camera_init(void);
+int lnn_request_recognition(void);
+void lnn_resume_preview(void);
 void lnn_task_ui(void *arg);
 void lnn_task_camera(void *arg);

@@ -18,6 +18,7 @@ target_sources(${PROJECT_NAME} PRIVATE
     src/ipc_client.c
     src/ipc_shared.c
     src/main.c
+    src/shell_cmd.c
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE

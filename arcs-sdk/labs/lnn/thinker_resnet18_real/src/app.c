@@ -222,14 +222,11 @@ static void recognize_event_cb(lv_event_t *e)
         return;
     }
 
-    if (!lnn_ap_ready_for_request() || recognize_requested || request_in_flight || preview_frozen) {
-        return;
+    if (lnn_request_recognition() == 0) {
+        lv_label_set_text(status_label, "capturing...");
+        lv_label_set_text(result_label, "--");
+        update_control_states(false);
     }
-
-    recognize_requested = true;
-    lv_label_set_text(status_label, "capturing...");
-    lv_label_set_text(result_label, "--");
-    update_control_states(false);
 }
 
 static void preview_event_cb(lv_event_t *e)
@@ -238,10 +235,35 @@ static void preview_event_cb(lv_event_t *e)
         return;
     }
 
+    lnn_resume_preview();
+    update_control_states(false);
+}
+
+int lnn_request_recognition(void)
+{
+    if (!lnn_ap_ready_for_request()) {
+        return -1;
+    }
+
+    int ret = 0;
+    taskENTER_CRITICAL();
+    if (recognize_requested || request_in_flight || preview_frozen) {
+        ret = -2;
+    } else {
+        recognize_requested = true;
+    }
+    taskEXIT_CRITICAL();
+
+    return ret;
+}
+
+void lnn_resume_preview(void)
+{
+    taskENTER_CRITICAL();
     preview_frozen = false;
     recognize_requested = false;
+    taskEXIT_CRITICAL();
     lnn_ap_mark_status_dirty();
-    update_control_states(false);
 }
 
 static lv_obj_t *create_screen(void)
@@ -324,6 +346,9 @@ static void refresh_status_from_ap(void)
 
     if (status.seq != last_logged_seq || status.state != last_logged_state) {
         LOGI("ap shared status seq=%u state=%u message=%s", status.seq, status.state, status.message);
+        if (status.state == LNN_RESNET18_REAL_STATE_DONE) {
+            LOGI("recognition result: %s score=%d", status.result_text, (int)status.result_score);
+        }
         last_logged_seq = status.seq;
         last_logged_state = status.state;
     }
