@@ -30,7 +30,12 @@
 
 #ifdef CONFIG_BOARD_ARCS_EVB
 
+#define LCD_SPI_DEVICE            "spi1"
+#define LCD_CS_GPIO_DEVICE        "gpiob"
+#define LCD_DC_GPIO_DEVICE        "gpiob"
+#define LCD_RST_GPIO_DEVICE       "gpioa"
 #define LCD_CS_PIN                5
+#define LCD_PWM_CHANNEL           0
 #define LCD_SPI_CLK_PIN           3
 #define LCD_SPI_DATA_PIN          1
 
@@ -60,6 +65,18 @@
 #define TOUCH_INT_PORT            CSK_IOMUX_PAD_A
 #define TOUCH_INT_PIN             24
 #define TOUCH_INT_FUNC            0
+
+#elif defined(CONFIG_BOARD_ARCS_MINI)
+
+#define LCD_SPI_DEVICE            "spi0"
+#define LCD_CS_GPIO_DEVICE        "gpioa"
+#define LCD_DC_GPIO_DEVICE        "gpioa"
+#define LCD_RST_GPIO_DEVICE       "gpiob"
+#define LCD_CS_PIN                22
+#define LCD_PWM_CHANNEL           1
+
+#define CAM_RST_PIN               0
+#define CAM_MCLK_PIN              26
 
 #endif
 
