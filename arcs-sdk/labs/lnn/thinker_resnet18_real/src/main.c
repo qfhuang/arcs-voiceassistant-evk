@@ -6,6 +6,7 @@
 #define LOG_TAG "lnn_real_cp"
 
 #include <lisa_log.h>
+#include <lisa_shell.h>
 
 #include "FreeRTOS.h"
 #include "task.h"
@@ -39,6 +40,12 @@ int main(int argc, char **argv)
     if (lnn_ipc_mutex_init() != 0) {
         return -1;
     }
+
+    if (lisa_shell_init() != 0) {
+        LOGE("initialize shell failed");
+        return -1;
+    }
+    LOGI("shell ready: use lnn_run or lnn_preview");
 
     if (xTaskCreate(lnn_task_ui, "lnn_ui", 4096, NULL, configMAX_PRIORITIES - 2, NULL) != pdPASS) {
         LOGE("create UI task failed");
