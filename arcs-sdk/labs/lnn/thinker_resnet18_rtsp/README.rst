@@ -42,6 +42,9 @@ LNN/Thinker 图像推理：
 
 .. code-block:: text
 
+   CP WFRAM:  0x20000000 .. 0x20010000
+   AP SRAM:   0x20010000 .. 0x20023000
+   CP SRAM:   0x20023000 .. 0x20040000
    AP PSRAM:  0x28000000 .. 0x28700000
    CP PSRAM:  0x28800000 .. 0x29000000
    IPC RAM:   0x2004D000 .. 0x20050000
@@ -53,6 +56,10 @@ LNN/Thinker 图像推理：
 
 AP 是启动核，初始化共享状态后从 ``0x30200000`` 启动 CP。必须烧录
 ``merged.bin``，不能只烧录 CP 镜像。
+
+CP Wi-Fi RAM 配置为 64 KiB，AP 通用 heap 配置为 16 KiB，使 WFRAM、AP SRAM
+和 CP SRAM 在 ``0x20010000``、``0x20023000`` 两个边界首尾相接。Thinker 的
+模型工作区使用独立的 PSRAM 和 APRAM 内存池，不占用这块通用 heap。
 
 配置
 ----
