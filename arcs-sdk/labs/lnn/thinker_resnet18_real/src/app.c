@@ -11,6 +11,7 @@
 #include <lisa_camera.h>
 #include <lisa_device.h>
 #include <lisa_display.h>
+#include <lisa_gpio.h>
 #include <lisa_log.h>
 #include <lisa_thread.h>
 #include <lisa_touch.h>
@@ -26,14 +27,18 @@
 
 static lisa_device_t *display_device;
 static lisa_device_t *camera_device;
+#ifdef CONFIG_BOARD_ARCS_EVB
 static lisa_device_t *touch_device;
+#endif
 static lv_obj_t *preview_obj;
 static lv_obj_t *result_label;
 static lv_obj_t *status_label;
 static lv_obj_t *recognize_btn;
 static lv_obj_t *preview_btn;
 static lv_img_dsc_t preview_dsc;
+#ifdef CONFIG_BOARD_ARCS_EVB
 static lv_indev_drv_t touch_indev_drv;
+#endif
 
 static uint16_t preview_buf[PREVIEW_WIDTH * PREVIEW_HEIGHT]
     __attribute__((section(".psram.bss"), aligned(64)));
@@ -42,15 +47,18 @@ static volatile bool preview_dirty;
 static volatile bool preview_frozen;
 static volatile bool recognize_requested;
 static volatile bool request_in_flight;
+#ifdef CONFIG_BOARD_ARCS_EVB
 static volatile uint16_t touch_last_x;
 static volatile uint16_t touch_last_y;
 static volatile uint8_t touch_last_state = LV_INDEV_STATE_REL;
+#endif
 
 static uint32_t min_u32(uint32_t a, uint32_t b)
 {
     return a < b ? a : b;
 }
 
+#ifdef CONFIG_BOARD_ARCS_EVB
 static void touch_transform_coordinates(lv_coord_t *x, lv_coord_t *y)
 {
     if (x == NULL || y == NULL) {
@@ -138,6 +146,7 @@ static int touch_interrupt_init(lisa_device_t *touch_dev)
     LOGI("touch interrupt mode enabled");
     return 0;
 }
+#endif
 
 static rgb565_window_t make_rgb565_center_window(const uint16_t *src, uint32_t width, uint32_t height)
 {
@@ -375,24 +384,29 @@ int lnn_display_touch_init(void)
 {
     lv_init();
 
-    lisa_device_t *gpioa_dev = lisa_device_get("gpioa");
-    lisa_device_t *gpiob_dev = lisa_device_get("gpiob");
+    lisa_device_t *cs_gpio_dev = lisa_device_get(LCD_CS_GPIO_DEVICE);
+    lisa_device_t *dc_gpio_dev = lisa_device_get(LCD_DC_GPIO_DEVICE);
+    lisa_device_t *rst_gpio_dev = lisa_device_get(LCD_RST_GPIO_DEVICE);
 
     lisa_display_config_t display_config = {
         .bus_type = LISA_DISPLAY_BUS_SPI_4WIRE,
         .bus_config = {.spi_4wire =
                            {
-                               .spi_dev = lisa_device_get("spi1"),
-                               .cs_gpio = gpiob_dev,
+                               .spi_dev = lisa_device_get(LCD_SPI_DEVICE),
+                               .cs_gpio = cs_gpio_dev,
                                .cs_pin = LCD_CS_PIN,
-                               .dc_gpio = gpiob_dev,
+                               .dc_gpio = dc_gpio_dev,
                                .dc_pin = LCD_CD_PIN,
                                .spi_freq = 50 * 1000 * 1000,
                            }},
         .backlight = {.type = LISA_DISPLAY_BACKLIGHT_TYPE_PWM,
                       .blacklight_polarity = LISA_DISPLAY_BLACKLIGHT_POLARITY_LOW,
-                      .config.pwm = {.channel = 0, .dev = lisa_device_get("pwm0"), .freq = 2000}},
-        .rst_gpio = gpioa_dev,
+                      .config.pwm = {
+                          .channel = LCD_PWM_CHANNEL,
+                          .dev = lisa_device_get("pwm0"),
+                          .freq = 2000,
+                      }},
+        .rst_gpio = rst_gpio_dev,
         .rst_pin = LCD_RST_PIN,
     };
 
@@ -409,6 +423,7 @@ int lnn_display_touch_init(void)
     }
     lv_port_disp_init(display_device);
 
+#ifdef CONFIG_BOARD_ARCS_EVB
     touch_device = lisa_device_get(TOUCH_DEVICE);
     if (!lisa_device_ready(touch_device)) {
         LOGE("%s device not ready", TOUCH_DEVICE);
@@ -426,9 +441,9 @@ int lnn_display_touch_init(void)
         .config = {.i2c =
                        {
                            .i2c_dev = i2c_dev,
-                           .int_gpio = gpioa_dev,
+                           .int_gpio = lisa_device_get("gpioa"),
                            .int_pin = TOUCH_INT_PIN,
-                           .rst_gpio = gpioa_dev,
+                           .rst_gpio = lisa_device_get("gpioa"),
                            .rst_pin = TOUCH_RST_PIN,
                        }},
     };
@@ -443,6 +458,7 @@ int lnn_display_touch_init(void)
     if (ret != 0) {
         return ret;
     }
+#endif
 
     lisa_display_set_brightness(display_device, 90);
 
@@ -451,6 +467,8 @@ int lnn_display_touch_init(void)
 
 int lnn_camera_init(void)
 {
+    int ret;
+
     camera_device = lisa_device_get(CAMERA_DEVICE);
     if (!lisa_device_ready(camera_device)) {
         LOGE("%s device not ready", CAMERA_DEVICE);
@@ -463,6 +481,30 @@ int lnn_camera_init(void)
         return -1;
     }
 
+#ifdef CONFIG_BOARD_ARCS_MINI
+    lisa_device_t *gpioa_dev = lisa_device_get("gpioa");
+    if (!lisa_device_ready(gpioa_dev)) {
+        LOGE("gpioa device not ready");
+        return -1;
+    }
+
+    ret = lisa_gpio_configure(gpioa_dev, CAM_RST_PIN, LISA_GPIO_CONFIG_OUTPUT_LOW);
+    if (ret != LISA_DEVICE_OK) {
+        LOGE("camera reset assert failed: %d", ret);
+        return -1;
+    }
+    vTaskDelay(pdMS_TO_TICKS(5));
+
+    ret = lisa_gpio_write_pin(gpioa_dev, CAM_RST_PIN, LISA_GPIO_HIGH);
+    if (ret != LISA_DEVICE_OK) {
+        LOGE("camera reset release failed: %d", ret);
+        return -1;
+    }
+    vTaskDelay(pdMS_TO_TICKS(10));
+    LOGI("camera reset released: GPIOA_%u", CAM_RST_PIN);
+#endif
+
+#ifdef CONFIG_BOARD_ARCS_EVB
     lisa_camera_config_t config = {
         .hw_config = {
             .mclk_pad = CSK_IOMUX_PAD_A,
@@ -479,8 +521,26 @@ int lnn_camera_init(void)
         .enable_vflip = false,
         .enable_colorbar = false,
     };
+#elif defined(CONFIG_BOARD_ARCS_MINI)
+    /* ARCS Mini keeps PWDN low on-board and controls the sensor through GPIOA_0 reset. */
+    lisa_camera_config_t config = {
+        .hw_config = {
+            .mclk_pad = CSK_IOMUX_PAD_A,
+            .mclk_pin = CAM_MCLK_PIN,
+            .xclk_delay_us = 1000,
+            .i2c_dev = i2c_dev,
+        },
+        .xclk_freq_hz = 18000000,
+        .fb_count = 3,
+        .enable_hmirror = false,
+        .enable_vflip = false,
+        .enable_colorbar = false,
+    };
+#else
+#error "Unsupported board for thinker_resnet18_real camera"
+#endif
 
-    int ret = lisa_camera_setup(camera_device, &config);
+    ret = lisa_camera_setup(camera_device, &config);
     if (ret != LISA_DEVICE_OK) {
         LOGE("camera setup failed: %d", ret);
         return -1;
