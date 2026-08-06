@@ -74,13 +74,11 @@ static int app_ec801e_auto_power_on(void)
 {
 #if defined(CONFIG_APP_4G_USB_ECM_MODE) && CONFIG_APP_4G_USB_ECM_MODE
     /*
-     * Customer board wiring:
-     * - module off: PA23 HIGH >= 500 ms powers EC801E on
-     * - module on:  PA23 HIGH >= 650 ms powers EC801E off
-     * Keep the boot pulse between those thresholds so an already-on module is
-     * not intentionally powered down.
+     * Defer the power pulse until the USB AT backend has confirmed that the
+     * module is not already present. This lets a suspend/retention wake reuse
+     * the existing USB ECM/AT session instead of toggling the module first.
      */
-    (void)app_ec801e_power_on();
+    LOGI("Defer EC801E power-on until USB AT probe fails");
 #endif
     return 0;
 }
