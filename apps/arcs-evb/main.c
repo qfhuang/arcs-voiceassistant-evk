@@ -29,6 +29,7 @@
 #include "pdk_player_comm.h"
 #include "app_player.h"
 #include "lisa_ble_api.h"
+#include "startup_trace.h"
 
 extern void listen_set_volume(int volume);
 extern uint8_t app_ble_adv_start(uint8_t adv_id, uint8_t adv_type);
@@ -76,11 +77,13 @@ static void button_changed(void *unused, uint32_t msg_id, void *data, uint32_t l
 
 int main(int argc, char **argv)
 {
+    startup_trace_mark("app.main.begin");
     LOGI("Application version: %s-%s", PROJECT_VERSION_STR, PROJECT_VERSION_COMMIT);
 
     uboot_wdt_feed();
 
     evb_ble_auth_info_init();
+    startup_trace_mark("app.auth_info.done");
 
 #if CONFIG_MIDDLEWARE_ALARM
     pdk_msg_sub(PDK_MSG_SYSTEM_NETWORK_PROBE_SUCCESS, pdk_system_network_probe_success, NULL);
@@ -99,6 +102,7 @@ int main(int argc, char **argv)
 #if CONFIG_APPLICATION_UI
     extern int lisa_ui_init(void);
     lisa_ui_init();
+    startup_trace_mark("app.ui_init.done");
 #endif
     vTaskDelay(pdMS_TO_TICKS(3000));
     while (1) {

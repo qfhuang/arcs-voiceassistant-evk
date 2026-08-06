@@ -17,6 +17,7 @@
 #include "usbh_serial.h"
 
 #include "ec801e_usb_at_parse.h"
+#include "startup_trace.h"
 
 #define EC801E_USB_VID                  0x2c7c
 #define EC801E_USB_PID_ECM              0x0903
@@ -336,21 +337,26 @@ int ec801e_usb_prepare_for_ecm(void)
     struct ec801e_usb_at_port port = { 0 };
     bool rebooted = false;
 
+    startup_trace_mark("ecm.at.prepare.begin");
+
     while (1) {
         bool needs_reboot = false;
 
         ec801e_usb_at_open_wait(&port);
+        startup_trace_mark("ecm.at.interface_open");
 
         if (ec801e_usb_at_session_ready(port.serial) < 0) {
             ec801e_usb_at_close(&port);
             vTaskDelay(pdMS_TO_TICKS(EC801E_USB_AT_SCAN_DELAY_MS));
             continue;
         }
+        startup_trace_mark("ecm.at.session_ready");
 
         if (ec801e_usb_at_fix_usb_mode(port.serial, &needs_reboot) < 0) {
             ec801e_usb_at_close(&port);
             return -1;
         }
+        startup_trace_mark("ecm.at.usb_mode_checked");
 
         if (needs_reboot) {
             if (rebooted) {
@@ -376,6 +382,8 @@ int ec801e_usb_prepare_for_ecm(void)
             ec801e_usb_at_close(&port);
             return -1;
         }
+
+        startup_trace_mark("ecm.at.netcard_ready");
 
         ec801e_usb_at_close(&port);
         printf("[AT] EC801E USB AT preparation complete\r\n");

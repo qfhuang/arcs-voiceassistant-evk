@@ -3,6 +3,7 @@ add_subdirectory(ota)
 
 listenai_library_sources(
     platform.c
+    startup_trace.c
     remote_logger.c
 )
 

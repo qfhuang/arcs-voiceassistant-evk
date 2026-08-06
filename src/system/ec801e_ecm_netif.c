@@ -30,6 +30,7 @@
 
 #include "ec801e_ecm_netif.h"
 #include "ec801e_usb_at.h"
+#include "startup_trace.h"
 #if defined(CONFIG_LISA_NET) && CONFIG_LISA_NET
 #include "netdev_lwip.h"
 #endif
@@ -64,6 +65,12 @@ static void usbh_event_handler(uint8_t busid, uint8_t hub_index, uint8_t hub_por
 {
     LISA_LOGI(LOG_TAG, "USB bus=%u hub=%u port=%u intf=%u event=%u",
               busid, hub_index, hub_port, intf, event);
+
+    if (event == USBH_EVENT_DEVICE_CONFIGURED) {
+        startup_trace_mark("ecm.usb.device_configured");
+    } else if (event == USBH_EVENT_INTERFACE_START) {
+        startup_trace_mark("ecm.usb.interface_started");
+    }
 }
 
 static void usb_host_ensure_initialized(void)
@@ -72,10 +79,12 @@ static void usb_host_ensure_initialized(void)
         return;
     }
 
+    startup_trace_mark("ecm.usb_host.init.begin");
     lwip_ensure_initialized();
     LISA_LOGI(LOG_TAG, "Initializing USB host for EC801E ECM/AT backend");
     usbh_initialize(EC801E_USB_HOST_BUSID, EC801E_USB_HOST_BASE, usbh_event_handler);
     s_usb_host_initialized = true;
+    startup_trace_mark("ecm.usb_host.init.done");
 }
 
 #if defined(CONFIG_LISA_NET) && CONFIG_LISA_NET
@@ -166,6 +175,7 @@ static void ec801e_ecm_task(void *arg)
     bool waiting_logged = false;
 
     (void)arg;
+    startup_trace_mark("ecm.task.begin");
 
     while (1) {
         struct netif *netif = NULL;
@@ -179,6 +189,7 @@ static void ec801e_ecm_task(void *arg)
             }
             prepared = true;
             waiting_logged = false;
+            startup_trace_mark("ecm.at.prepare.done");
         }
 
         if (!ec801e_ecm_netif_ready(&netif)) {
@@ -202,6 +213,7 @@ static void ec801e_ecm_task(void *arg)
             ec801e_ecm_log_netif_info(netif);
             ec801e_ecm_update_netdev(netif);
             pdk_msg_pub(PDK_MSG_SYSTEM_NETWORK_IP_READY, NULL, 0);
+            startup_trace_mark("ecm.dhcp.ip_ready");
             ip_ready_published = true;
             waiting_logged = false;
         }

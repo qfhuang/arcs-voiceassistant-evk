@@ -48,6 +48,7 @@
 #include "romfs.h"
 #include <string.h>
 #include "app_usb.h"
+#include "startup_trace.h"
 
 #if CONFIG_DISK_MEM_SERVER
 #include "disk_mem.h"
@@ -129,6 +130,7 @@ int arcs_nvs_init(void)
 
 static int pdk_platform_critic_init(void)
 {
+    startup_trace_mark("platform.critic.begin");
     LISA_LOGI(TAG,"Solution build time: %s %s", __DATE__, __TIME__);
     // struct ipc_master_cb_tag ipc_cb = {
     //     .wifi_tx_data_cfm   = NULL,
@@ -147,10 +149,13 @@ static int pdk_platform_critic_init(void)
 
     ic_message_init();
     LISA_LOGI(TAG, "IC message init end");
+    startup_trace_mark("platform.critic.ic_message_init");
 
     while (!ic_message_remote_is_connected(IC_MESSAGE_ID_ACOMP));
+    startup_trace_mark("platform.critic.remote_acomp_connected");
 #if CONFIG_ACOMP
     acomp_init();
+    startup_trace_mark("platform.critic.acomp_init");
 #endif
 }
 SYS_INIT(pdk_platform_critic_init, SYS_INIT_LEVEL_PRE_APPLICATION, 40);
@@ -158,6 +163,8 @@ SYS_INIT(pdk_platform_critic_init, SYS_INIT_LEVEL_PRE_APPLICATION, 40);
 static int pdk_platform_init(void)
 {
     int ret;
+
+    startup_trace_mark("platform.begin");
 
     
     // uint32_t time = xTaskGetTickCount();
@@ -179,6 +186,7 @@ static int pdk_platform_init(void)
 #endif
 
 #if CONFIG_FILE_SYSTEM && CONFIG_LISA_SDMMC_DEVICE
+    startup_trace_mark("storage.begin");
     lisa_sdmmc_probe(lisa_device_get("sdmmc0"));
     disk_init(NULL);
 #if CONFIG_LVFS
@@ -199,6 +207,7 @@ static int pdk_platform_init(void)
     } else {
         LOGI("Mounted %s successfully\n", SDMMC_MOUNT_POINT);
     }
+    startup_trace_mark("storage.mount.done");
 #if CONFIG_DISK_MEM_SERVER
     disk_mem_urpc_init();
     LISA_LOGI(TAG, "disk_mem_urpc_init done");
@@ -206,6 +215,7 @@ static int pdk_platform_init(void)
 #endif
 
     // Check if KV storage is already initialized (e.g., from factory reset)
+    startup_trace_mark("config.begin");
     lisa_kv_init();    
     app_datas_init();
 #ifdef CONFIG_CHERRYUSB_DEVICE
@@ -223,6 +233,7 @@ static int pdk_platform_init(void)
 #endif
 #endif
     arcs_nvs_init();
+    startup_trace_mark("config.done");
     #if CONFIG_SAL_USING_POSIX
      /* Initialize network device subsystem */
     netdev_init();
@@ -244,9 +255,11 @@ static int pdk_platform_init(void)
 #endif
 
 #if CONFIG_LISA_MODEM
+    startup_trace_mark("network.modem.begin");
 #if CONFIG_CHERRYUSB_HOST_CDC_ECM
 #if defined(CONFIG_CHERRYUSB_HOST_CDC_ECM_NETIF) && CONFIG_CHERRYUSB_HOST_CDC_ECM_NETIF
     (void)ec801e_ecm_netif_init();
+    startup_trace_mark("network.ecm_init.returned");
 #else
     extern bool lisa_modem_usb_at_init(void);
     if (lisa_modem_usb_at_init()) {
@@ -259,11 +272,13 @@ static int pdk_platform_init(void)
     }
 #endif
 #endif
+    startup_trace_mark("network.modem.init.returned");
  
 #if CONFIG_LISA_BLUETOOTH && CONFIG_PDK_AUTO_INIT_BLUETOOTH
     LISA_LOGI(TAG, "BLE init start\n");
     lisa_bluetooth_init(NULL);
     LISA_LOGI(TAG, "BLE init end\n");
+    startup_trace_mark("bluetooth.done");
 #endif
     // // Wifi预初始化
     // ls_wifi_init(NULL);
@@ -301,7 +316,9 @@ static int pdk_platform_init(void)
     }
 
 #if CONFIG_ACOMP
+    startup_trace_mark("acomp.begin");
     acomp_init();
+    startup_trace_mark("acomp.init.done");
 #if CONFIG_ACOMP_LOGGER
     acomp_logger_init();
     acomp_logger_start();
@@ -399,6 +416,7 @@ static int pdk_platform_init(void)
             vTaskDelay(100);
         }
     }
+    startup_trace_mark("wakeup_service.start.done");
 #endif
 #endif
 
@@ -412,6 +430,7 @@ static int pdk_platform_init(void)
 #endif
 
 #if CONFIG_MIDDLEWARE_TONE && CONFIG_PDK_AUTO_INIT_TONE
+    startup_trace_mark("tone.begin");
     if (romfs) {
         const char *tone_path = "zh-CN/tone.bin";
         if (strcmp(locale, "en-GB") == 0) {
@@ -440,12 +459,15 @@ static int pdk_platform_init(void)
     }
 
     LISA_LOGI(TAG, "tone init end");
+    startup_trace_mark("tone.done");
 #endif
 
     pdk_msg_pub(PDK_MSG_PLATFORM_READY, NULL, 0);
+    startup_trace_mark("platform.ready.message_published");
 
     // app_ble_adv_start(0, BLE_ADV_GEN);
     LISA_LOGI(TAG, "==== Application Ready!!!=====\n");
+    startup_trace_mark("platform.ready");
 
     if (romfs) {
         romfs_deinit(&romfs);
