@@ -29,7 +29,7 @@
 #define EC801E_USB_AT_POLL_INTERVAL_MS  20
 #define EC801E_USB_AT_CMD_TIMEOUT_MS    3000
 #define EC801E_USB_AT_LINK_TIMEOUT_MS   15000
-#define EC801E_USB_AT_POWER_RETRY_MS    12000
+#define EC801E_USB_AT_POWER_RETRY_MS    3000
 
 extern int app_ec801e_power_on(void) __attribute__((weak));
 
